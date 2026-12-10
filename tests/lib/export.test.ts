@@ -431,7 +431,7 @@ describe("static build script", () => {
     ).resolves.toContain("2026-05-06T19-12-00-000Z");
     await expect(
       readFile(join(staticOutputDirectory, "index.html"), "utf8")
-    ).resolves.toContain("<title>Visual Bench</title>");
+    ).resolves.toContain("<title>Visual LLM Bench · eeshans.com</title>");
     await expect(
       readFile(join(staticOutputDirectory, "index.html"), "utf8")
     ).resolves.toContain('data-static-build="true"');

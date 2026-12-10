@@ -103,11 +103,18 @@ export function Sidebar({
 
   return (
     <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 flex-col gap-4 overflow-y-auto border-r bg-background px-3 py-4 md:flex">
-      <div className="flex items-center justify-between px-2.5">
-        <Link to="/" className="text-body font-semibold tracking-tight">
-          Visual Bench
+      <div className="flex flex-col gap-0.5 px-2.5">
+        <Link to="/" className="text-body font-semibold tracking-tight text-foreground">
+          Visual LLM Bench
         </Link>
-        {IS_STATIC_MODE && <Badge tone="neutral">Public</Badge>}
+        <a
+          href="https://eeshans.com"
+          target="_blank"
+          rel="noreferrer"
+          className="w-fit text-label text-muted-foreground transition-colors hover:text-foreground"
+        >
+          by <span className="font-medium text-ink-2 underline decoration-border underline-offset-3 hover:text-primary-text hover:decoration-primary">eeshans.com</span>
+        </a>
       </div>
 
       {!IS_STATIC_MODE && (

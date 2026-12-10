@@ -1,4 +1,6 @@
 import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { ArrowUpRight } from "lucide-react";
+import { IS_STATIC_MODE } from "@/api";
 import { cn } from "@/lib/utils";
 
 export type Tone = "neutral" | "accent" | "good" | "warn" | "bad";
@@ -66,9 +68,21 @@ export function Page({
           </div>
           {subtitle && <p className="mt-0.5 text-meta text-muted-foreground">{subtitle}</p>}
         </div>
-        {actions && (
+        {(actions || IS_STATIC_MODE) && (
           <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
             {actions}
+            {IS_STATIC_MODE && (
+              <a
+                href="https://eeshans.com"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex h-7 items-center gap-1 rounded-lg border bg-card px-2.5 text-label text-muted-foreground shadow-(--shadow-card) transition-colors hover:border-primary/40 hover:text-foreground"
+              >
+                <span>by</span>
+                <span className="font-medium text-foreground">eeshans.com</span>
+                <ArrowUpRight className="size-3 text-muted-foreground" strokeWidth={1.75} aria-hidden />
+              </a>
+            )}
           </div>
         )}
       </header>
