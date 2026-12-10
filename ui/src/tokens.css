@@ -1,0 +1,61 @@
+/* Exact OKLCH colour tokens from personal-app/app/ui/src/tokens.css */
+:root {
+  color-scheme: light;
+  --background: oklch(0.972 0.002 90);
+  --card: oklch(1 0 0);
+  --popover: oklch(1 0 0);
+  --well: oklch(0.955 0.002 90);
+  --muted: oklch(0.945 0.002 90);
+  --accent: oklch(0.93 0.002 90);
+  --foreground: oklch(0.205 0.006 270);
+  --ink-2: oklch(0.39 0.006 270);
+  --ink-3: oklch(0.52 0.006 270);
+  --ink-4: oklch(0.68 0.005 270);
+  --border: oklch(0.2 0.01 270 / 9%);
+  --input: oklch(0.2 0.01 270 / 16%);
+  --primary: oklch(0.54 0.19 259);
+  --primary-foreground: oklch(1 0 0);
+  --primary-soft: oklch(0.54 0.19 259 / 10%);
+  --primary-text: oklch(0.47 0.19 259);
+  --ring: oklch(0.54 0.19 259 / 45%);
+  --good: oklch(0.64 0.16 150);
+  --good-soft: oklch(0.64 0.16 150 / 13%);
+  --good-text: oklch(0.45 0.12 150);
+  --warn: oklch(0.76 0.15 75);
+  --warn-soft: oklch(0.76 0.15 75 / 17%);
+  --warn-text: oklch(0.48 0.11 65);
+  --bad: oklch(0.61 0.21 26);
+  --bad-soft: oklch(0.61 0.21 26 / 10%);
+  --bad-text: oklch(0.5 0.19 27);
+  --shadow-card: 0 0 0 1px oklch(0.2 0.01 270 / 7%), 0 1px 2px oklch(0.2 0.01 270 / 5%);
+  --shadow-float: 0 0 0 1px oklch(0.2 0.01 270 / 8%), 0 4px 14px oklch(0.2 0.01 270 / 10%), 0 14px 32px oklch(0.2 0.01 270 / 8%);
+}
+
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.175 0.004 270);
+  --card: oklch(0.215 0.004 270);
+  --popover: oklch(0.25 0.005 270);
+  --well: oklch(0.145 0.004 270);
+  --muted: oklch(0.29 0.005 270);
+  --accent: oklch(0.32 0.005 270);
+  --foreground: oklch(0.94 0.003 270);
+  --ink-2: oklch(0.8 0.004 270);
+  --ink-3: oklch(0.66 0.005 270);
+  --ink-4: oklch(0.5 0.005 270);
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(1 0 0 / 16%);
+  --primary: oklch(0.66 0.17 259);
+  --primary-foreground: oklch(0.16 0.01 270);
+  --primary-soft: oklch(0.66 0.17 259 / 18%);
+  --primary-text: oklch(0.78 0.12 259);
+  --ring: oklch(0.66 0.17 259 / 55%);
+  --good-soft: oklch(0.64 0.16 150 / 18%);
+  --good-text: oklch(0.8 0.15 150);
+  --warn-soft: oklch(0.76 0.15 75 / 18%);
+  --warn-text: oklch(0.84 0.13 80);
+  --bad-soft: oklch(0.61 0.21 26 / 18%);
+  --bad-text: oklch(0.78 0.14 25);
+  --shadow-card: 0 0 0 1px oklch(1 0 0 / 7%);
+  --shadow-float: 0 0 0 1px oklch(1 0 0 / 10%), 0 8px 28px oklch(0 0 0 / 50%);
+}

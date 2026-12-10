@@ -54,7 +54,8 @@ test("the explicit adapter is scoped to the selected model and respects a later 
     if (original === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = original;
   }
-  const context = { model: { ...model, provider: "omlx" }, ui: { setStatus() {} } };
+  const statusUpdates = [];
+  const context = { model: { ...model, provider: "omlx" }, ui: { setStatus: (key, text) => statusUpdates.push([key, text]) } };
   const event = { payload: { model: model.id, max_tokens: 4096, reasoning_effort: "high" } };
   const request = handlers.get("before_provider_request");
   assert.equal(request(event, { ...context, model: { ...context.model, provider: "cloud" } }), undefined);
@@ -64,7 +65,63 @@ test("the explicit adapter is scoped to the selected model and respects a later 
   handlers.get("thinking_level_select")({}, context);
   assert.equal(request(event, context).reasoning_effort, "high");
   assert.equal(request(event, context).max_tokens, undefined);
+  assert.deepEqual(statusUpdates, [
+    ["bench-local", "Local settings: output server; thinking server"],
+    ["bench-local", "Local settings: output server; thinking Pi"],
+  ]);
 });
+
+for (const mode of [
+  { name: "server-managed output", maxTokens: undefined, policy: serverPolicy },
+  { name: "explicit Pi maxTokens", maxTokens: 4096, policy: { output: "pi", thinking: "server" } },
+]) {
+  test(`ollama with unadvertised contextWindow (${mode.name}): real Pi completes multi-turn without NaN or false compaction`, { timeout: 30_000 }, async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "bench-local-noctx-wire-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const requests = [];
+    const server = createServer(async (req, res) => {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const payload = JSON.parse(Buffer.concat(chunks).toString());
+      requests.push(payload);
+      const delta = requests.length === 1 ? {
+        role: "assistant", tool_calls: [{ index: 0, id: "write-1", type: "function", function: {
+          name: "write", arguments: JSON.stringify({ path: "ok.txt", content: "done\n" }),
+        } }],
+      } : { role: "assistant", content: "Done." };
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end(`data: ${JSON.stringify({ id: "reply", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: requests.length === 1 ? "tool_calls" : "stop" }], usage: { prompt_tokens: 500, completion_tokens: 40, total_tokens: 540 } })}\n\ndata: [DONE]\n\n`);
+    });
+    await new Promise((done) => server.listen(0, "127.0.0.1", done));
+    t.after(() => new Promise((done) => server.close(done)));
+    const model = {
+      provider: "ollama", id: "inkling-2-mini:latest", name: "inkling-2-mini:latest", api: "openai-completions",
+      baseUrl: `http://127.0.0.1:${server.address().port}/v1`, input: ["text", "image"], reasoning: true,
+      ...(mode.maxTokens ? { maxTokens: mode.maxTokens } : {}),
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      localDiscovery: true, localModelPolicy: mode.policy,
+    };
+    const env = { ...process.env, PI_CODING_AGENT_DIR: root };
+    await exec(process.execPath, [resolve("src/pi-run-config.mjs")], {
+      env: { ...env, BENCH_PI_LOCAL_MODEL: JSON.stringify({ model, auth: { apiKey: "local-test" } }) },
+    });
+    const pending = exec(process.execPath, [
+      resolve("node_modules/@earendil-works/pi-coding-agent/dist/cli.js"),
+      "--print", "--mode", "json", "--no-extensions", "--extension", resolve("src/pi-extensions/local-models.mjs"),
+      "--no-skills", "--no-prompt-templates", "--no-context-files", "--no-approve", "--no-session",
+      "--tools", "write", "--provider", "ollama", "--model", model.id, "Write ok.txt.",
+    ], { cwd: root, env, timeout: 20_000, maxBuffer: 2_000_000 });
+    pending.child.stdin.end();
+    const { stdout } = await pending;
+    assert.equal(await readFile(join(root, "ok.txt"), "utf8"), "done\n");
+    // Exactly 2 turns (tool call + final answer) — no spurious turn-1 auto-compaction call.
+    assert.equal(requests.length, 2, stdout.slice(-2000));
+    for (const request of requests) {
+      if (mode.maxTokens) assert.equal(request.max_tokens ?? request.max_completion_tokens, mode.maxTokens);
+      else assert.equal(request.max_tokens ?? request.max_completion_tokens, undefined);
+    }
+  });
+}
 
 for (const provider of ["omlx", "ollama"]) {
   test(`${provider}: real Pi sends server-managed requests and completes a large tool write`, { timeout: 30_000 }, async (t) => {

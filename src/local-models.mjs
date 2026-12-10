@@ -67,7 +67,11 @@ export async function discoverLocalProviders(modelRuntime, configs = {}, options
         const override = config.modelOverrides?.[entry.id] ?? {};
         const metadata = entry.metadata;
         const sampling = { ...raw.samplingParams, ...override.samplingParams };
-        const contextWindow = raw.contextWindow ?? metadata.contextWindow;
+        const contextWindow = positive(raw.contextWindow)
+          ? raw.contextWindow
+          : positive(metadata.contextWindow)
+            ? metadata.contextWindow
+            : undefined;
         const input = raw.input ?? metadata.input;
         const model = {
           ...metadata, ...raw,
@@ -81,9 +85,11 @@ export async function discoverLocalProviders(modelRuntime, configs = {}, options
               || ["thinking", "reasoning_effort", "enable_thinking", "chat_template_kwargs", "chat_template_args"].some((key) => Object.hasOwn(sampling, key)) ? "pi" : "server",
           },
         };
-        // Missing metadata is not permission to invent a usable Pi model.
-        if (!positive(override.contextWindow ?? contextWindow) || !Array.isArray(override.input ?? input)) {
-          model.unavailableReason = "Server did not advertise context/input metadata; configure those fields explicitly in Pi.";
+        // Missing input metadata is not permission to invent a usable Pi model.
+        // An unadvertised contextWindow stays undefined (never fabricated); Pi
+        // runs with auto-compaction disabled until the server or Pi supplies one.
+        if (!Array.isArray(override.input ?? input)) {
+          model.unavailableReason = "Server did not advertise input metadata; configure input explicitly in Pi.";
         }
         return model;
       });

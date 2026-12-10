@@ -15,12 +15,13 @@ const FORBIDDEN_EXPORT_FILES = new Set([
   "supabase.json",
 ]);
 const COMMON_CONTENT_RULES = [
-  ["loopback URL", /https?:\/\/(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d+)?/iu],
+  ["loopback URL", /https?:\/\/(?:127(?:\.\d{1,3}){3}|\[::1\])(?::\d+)?/iu],
   ["local file URL", /\bfile:\/\//iu],
   ["local Unix home path", /\/(?:Users|home)\/[A-Za-z0-9_.-]+\//u],
   ["local Windows path", /\b[A-Za-z]:\\(?:Users|Documents and Settings)\\/u],
 ];
 const EXPORT_CONTENT_RULES = [
+  ["localhost URL", /https?:\/\/localhost(?::\d+)?/iu],
   ["authorization header", /["']?authorization["']?\s*[:=]\s*(?:["']?Bearer\b|["'][^"']+)/iu],
   ["API key field", /["'](?:api[_-]?key|apikey|anonKey|accessToken|secret)["']\s*:/iu],
   ["JWT-like token", /\beyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\b/u],

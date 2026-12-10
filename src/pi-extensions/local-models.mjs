@@ -36,16 +36,18 @@ export default async function localModels(pi) {
   ));
   // Dynamic registration preserves absent metadata; models.json alone fills it in.
   pi.registerProvider(provider, { models: [model] });
+  const contextNote = model.contextWindow === 0 ? "; context unadvertised (auto-compaction off)" : "";
+  const statusLine = (thinking) => `Local settings: output ${policy.output}; thinking ${thinking}${contextNote}`;
   let started = false;
   let thinkingSelected = false;
   pi.on("session_start", (_event, ctx) => {
     started = true;
-    ctx.ui.setStatus("bench-local", `Local settings: output ${policy.output}; thinking ${policy.thinking}`);
+    ctx.ui.setStatus("bench-local", statusLine(policy.thinking));
   });
   pi.on("thinking_level_select", (_event, ctx) => {
     if (started && ctx.model?.provider === provider && ctx.model.id === model.id) {
       thinkingSelected = true;
-      ctx.ui.setStatus("bench-local", `Local settings: output ${policy.output}; thinking Pi`);
+      ctx.ui.setStatus("bench-local", statusLine("Pi"));
     }
   });
   pi.on("before_provider_request", (event, ctx) => {

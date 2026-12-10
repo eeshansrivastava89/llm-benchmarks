@@ -70,9 +70,38 @@ test("missing metadata remains unknown and unavailable, not fabricated", async (
   const runtime = await fixture(t, configs);
   const [result] = await discoverLocalProviders(runtime, configs, { fetchImpl: async () => Response.json({ data: [{ id: "unknown" }] }) });
   assert.equal(result.backend.status, "online");
-  assert.match(result.models[0].unavailableReason, /did not advertise/);
+  assert.match(result.models[0].unavailableReason, /did not advertise input/);
   for (const field of ["contextWindow", "input", "maxTokens", "reasoning"]) assert.equal(result.models[0][field], undefined);
   assert.deepEqual(runtime.getModels("local"), []);
+});
+
+test("ollama: unadvertised context_length stays undefined and available when input is advertised", async (t) => {
+  const configs = {
+    ollama: {
+      ...provider,
+      modelOverrides: { overridden: { contextWindow: 262144 } },
+    },
+  };
+  const runtime = await fixture(t, configs);
+  const [result] = await discoverLocalProviders(runtime, configs, {
+    fetchImpl: async (url) => {
+      if (url.pathname === "/v1/models") return Response.json({ data: [{ id: "inkling-2-mini:latest" }, { id: "overridden" }] });
+      assert.equal(url.pathname, "/api/show");
+      return Response.json({
+        capabilities: ["completion", "vision", "tools", "thinking"],
+        model_info: { "general.architecture": "inkling2_loop", "inkling2_loop.block_count": 24 },
+      });
+    },
+  });
+  const unadvertised = result.models.find((m) => m.id === "inkling-2-mini:latest");
+  assert.equal(unadvertised.unavailableReason, undefined);
+  assert.equal(unadvertised.contextWindow, undefined);
+  assert.deepEqual(unadvertised.input, ["text", "image"]);
+  assert.equal(unadvertised.reasoning, true);
+  assert.deepEqual(unadvertised.localModelPolicy, { output: "server", thinking: "server" });
+  const overridden = result.models.find((m) => m.id === "overridden");
+  assert.equal(overridden.unavailableReason, undefined);
+  assert.equal(overridden.contextWindow, 262144);
 });
 
 test("keyless servers with advertised metadata need no static models or dummy key", async (t) => {

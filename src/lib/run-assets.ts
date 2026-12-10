@@ -1,6 +1,6 @@
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
-import { assertSafeRunAssetPath, isPathInside, resolveRunAssetPath } from "./asset-paths";
+import { assertSafeRunAssetPath, isPathInside, resolveRunAssetPath } from "./asset-paths.ts";
 
 const DEFAULT_RUNS_ROOT = join(process.cwd(), "runs");
 

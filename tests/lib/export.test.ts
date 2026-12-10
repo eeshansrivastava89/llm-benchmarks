@@ -471,7 +471,7 @@ describe("static build script", () => {
     ).resolves.toContain("2026-05-06T19-12-00-000Z");
     await expect(
       readFile(join(staticOutputDirectory, "index.html"), "utf8")
-    ).resolves.toContain("a side quest by eeshans.com");
+    ).resolves.toContain("<title>Visual Bench</title>");
     await expect(
       readFile(join(staticOutputDirectory, "index.html"), "utf8")
     ).resolves.toContain('data-static-build="true"');
@@ -521,8 +521,7 @@ describe("static build script", () => {
       readFile(join(staticOutputDirectory, "export", "manifest.json"), "utf8")
     ).resolves.toContain("2026-05-06T19-12-00-000Z");
     const pageHtml = await readFile(join(staticOutputDirectory, "index.html"), "utf8");
-    expect(pageHtml).toContain('href="https://inspect.example/results"');
-    expect(pageHtml).toContain('target="_blank" rel="noopener noreferrer"');
-    expect(pageHtml).toContain("Inspect results");
+    expect(pageHtml).toContain('data-static-build="true"');
+    expect(pageHtml).not.toContain("Inspect results");
   }, 30_000);
 });

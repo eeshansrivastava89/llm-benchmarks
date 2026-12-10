@@ -1,60 +1,39 @@
 # AGENTS.md
 
-Project-specific instructions for coding agents working on the unified benchmark suite.
+Project-specific instructions for coding agents working on Visual Bench.
 
 ## Product boundary
 
-`bench` is the single workflow for Inspect, Visual, and Data Science benchmarks. Pi is the source of truth for provider connections, model settings, cloud catalogs, and authentication. Local servers are the source of truth for installed models and default generation settings. Bench discovers their live inventory/metadata and passes the selected definition through private per-run Pi configuration, never a global catalog sync. Do not invent token limits, sampling values, or capabilities. The explicit local Pi adapter removes implicit generation controls while preserving explicit Pi settings; cloud behavior stays unchanged. Inspect remains the source of truth for Inspect tasks and `.eval` logs. The visual application remains the source of truth for Markdown benchmark prompts, run preparation, capture, scoring, and gallery exports.
+Visual Bench is a local-first web application for running, streaming, inspecting, comparing, and publishing visual HTML/Canvas benchmarks. Pi (`@earendil-works/pi-coding-agent`) is the source of truth for provider connections, model settings, cloud catalogs, and authentication. Local servers (Ollama, oMLX) are the source of truth for installed models and default generation settings. Visual Bench discovers their live inventory/metadata and runs headless Pi RPC (`--mode rpc`) inside OS-enforced write confinement (`sandbox-exec` on macOS, `bwrap` on Linux) with private per-run Pi configuration — never a global catalog sync and never fabricating token limits, sampling values, or capabilities.
 
-Do not restore the old offgrid/minimal-ai runner or create duplicate provider, prompt, run-path, metadata, or asset logic.
+Inspect AI, Python/`uv`, Data Science benchmarks, Astro, and the old CLI/TUI are retired. Do not reintroduce them.
+
+## Design system
+
+The UI strictly follows `~/dev/personal-app`'s design system (`ui/src/tokens.css`, `ui/src/styles.css`, `Geist Variable` / `Geist Mono Variable`, `ui/src/components/shell.tsx`, left rail on desktop + bottom `TabBar` on phone, light + dark OKLCH tokens, single blue accent, status colors strictly for status, centered modals on desktop / bottom sheets on phone).
 
 ## Data and archive safety
 
-This repository is authoritative. It must not depend on the archived `/Users/eeshans/dev/local-llm-visual-benchmark` checkout for running, viewing, capturing, scoring, testing, or publishing. Treat that checkout as read-only historical evidence; do not commit, stash, clean, reformat, regenerate, or delete anything there.
-
-Historical `runs/` and `comparison-exports/` are ignored local data but must be preserved. `public/export/` is the tracked publish-safe gallery snapshot.
-
-Never copy or commit `.env`, provider credentials, root dependency environments, caches, build output, or agent context directories.
+Historical `runs/` (212+ visual runs) and `comparison-exports/` are ignored local data and must always be preserved. `public/export/` is the legacy tracked gallery snapshot; new publishing uses incremental Cloudflare R2 media sync + runtime `manifest.json`. Never copy or commit `.env`, provider credentials, caches, or build output.
 
 ## Repository layout
 
-- `bin/bench.mjs` and `src/*.mjs` — Bench CLI, provider discovery, Inspect planning, and lifecycle handling
-- `src/bench_inspect/` — project-local Inspect compatibility hooks
-- `src/lib/`, `src/server/`, `src/pages/`, `src/components/`, `src/styles/` — visual/data-science application
-- `benchmarks/*.py` — local Inspect tasks
-- `benchmarks/*.md` — visual/data-science benchmark definitions
-- `test/` — Bench Node tests
-- `tests/` — visual Vitest and Playwright tests
-- `logs/` — ignored Inspect logs
-- `runs/` — ignored visual/data-science runs
-- `public/export/` — tracked public gallery snapshot
+- `server/` — Node 22+ Hono HTTP/SSE server, confined Pi RPC runner (`pi-rpc-runner.ts`), incremental R2 publisher (`r2-publish.ts`), and benchmark prompt store
+- `ui/` — React 19 + TypeScript + Vite + Tailwind v4 + TanStack Router/Query web app (builds to `ui/dist` locally and `dist-static` for the read-only public gallery)
+- `src/` — shared Pi provider discovery, local model policy/lifecycle, write confinement, dependency freshness, and visual capture/export modules (`src/lib/`)
+- `benchmarks/*.md` — visual benchmark Markdown prompt definitions
+- `deploy/` — macOS `launchd` LaunchAgent plist + installer (`deploy/install.sh`)
+- `scripts/` — static gallery build & privacy audit
+- `test/` & `tests/` — Node and Vitest suites
+- `runs/` — ignored local visual benchmark runs
 
 ## Validation
 
-Use the narrow command while iterating, then run aggregate checks before committing:
-
 ```bash
-npm run check:bench
-npm run check:visual
-npm run check
-npm run test:bench
-npm run test:visual
-npm test
-uv lock --check
+npm run check       # tsc --noEmit
+npm test            # Node server/Pi tests + Vitest unit/API tests
+npm run build       # Vite production UI build (ui/dist)
+npm run build:static # Read-only public gallery build + privacy audit (dist-static)
 ```
 
-Use `npm run build:static` when changing the viewer, export pipeline, or deployment; it builds from the tracked export without refreshing it. Avoid `npm run publish` unless the public export should be regenerated and committed.
-
-## Publishing
-
-`npm run publish` refreshes `public/export/`, runs aggregate checks and tests, and creates the static build. Public exports must not include raw generated HTML, prepared prompts, raw responses, logs, command files, local URLs, local paths, or secrets.
-
-## End-to-end bug fixes
-
-When a bug is reported, trace the behavior through the full Bench workflow before changing code. Identify the root cause and check adjacent paths that share it; fix the underlying contract or shared logic rather than patching only the observed symptom. First present the root-cause analysis and minimal proposed fix, including uncertainty and validation scope, then wait for the user's approval before implementing the fix. Keep fixes coherent and small (DRY/KISS), with regression coverage for the reported behavior and relevant related cases. Validate the affected path end to end when practical.
-
-Do not hardcode provider, model, server, path, generation, or capability assumptions where Pi, the local server, Inspect, or the visual application is the source of truth. Do not add silent fallbacks that conceal missing metadata, unsupported behavior, or failures; report the issue explicitly instead. Preserve intentional, documented defaults.
-
-## Keep changes focused
-
-Preserve the native Inspect and visual result formats. Prefer shared domain modules over parallel implementations, and do not add compatibility paths for the retired multi-repository workflow.
+For live end-to-end verification, use a cloud model (e.g., `ollama-cloud/deepseek-v4.1-flash:1017` via Pi) — never load or test against local Ollama/oMLX models during automated runs.

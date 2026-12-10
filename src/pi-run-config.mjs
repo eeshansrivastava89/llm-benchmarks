@@ -24,10 +24,24 @@ if (payload) {
       ? []
       : [...(config.providers[provider]?.models ?? []).filter((entry) => entry?.id !== definition.id), definition],
   };
+  const hasContextWindow = Number.isSafeInteger(definition.contextWindow) && definition.contextWindow > 0;
+  const piModel = {
+    ...definition,
+    baseUrl: auth?.baseUrl ?? definition.baseUrl,
+    // Pi's `<= 0` guards (clampMaxTokensToContext, getContextUsage) treat 0 as
+    // "unknown window", whereas undefined produces NaN. Pair with compaction off
+    // so Pi never treats `contextTokens > 0 - reserveTokens` as a threshold hit.
+    ...(localDiscovery && !hasContextWindow ? { contextWindow: 0 } : {}),
+  };
   await writeFile(join(directory, "models.json"), JSON.stringify(config), { mode: 0o600 });
   await writeFile(join(directory, "bench-local-model.json"), JSON.stringify({
-    provider, model: { ...definition, baseUrl: auth?.baseUrl ?? definition.baseUrl }, policy: localModelPolicy,
+    provider, model: piModel, policy: localModelPolicy,
   }), { mode: 0o600 });
+  if (localDiscovery && !hasContextWindow) {
+    const settings = await readJson(join(directory, "settings.json"));
+    settings.compaction = { ...settings.compaction, enabled: false };
+    await writeFile(join(directory, "settings.json"), JSON.stringify(settings), { mode: 0o600 });
+  }
   if (auth?.apiKey) {
     const credentials = await readJson(join(directory, "auth.json"));
     credentials[provider] = { type: "api_key", key: literal(auth.apiKey) };

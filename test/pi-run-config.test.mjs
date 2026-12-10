@@ -52,6 +52,26 @@ test("private Pi config round-trips the selected model and resolved credentials 
   for (const file of ["models.json", "auth.json", "bench-local-model.json"]) {
     assert.equal((await stat(join(directory, file))).mode & 0o777, 0o600);
   }
+  await assert.rejects(stat(join(directory, "settings.json")), { code: "ENOENT" });
+});
+
+test("unadvertised local contextWindow uses Pi's unknown-window sentinel and disables compaction", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "bench-pi-config-noctx-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const model = {
+    provider: "ollama", id: "inkling-2-mini:latest", name: "inkling-2-mini:latest", api: "openai-completions",
+    baseUrl: "http://127.0.0.1:11434/v1", input: ["text", "image"], reasoning: true,
+    localDiscovery: true, localModelPolicy: { output: "server", thinking: "server" },
+    backend: { location: "local", status: "online" },
+  };
+  await exec(process.execPath, [fileURLToPath(new URL("../src/pi-run-config.mjs", import.meta.url))], {
+    env: { ...process.env, PI_CODING_AGENT_DIR: directory, BENCH_PI_LOCAL_MODEL: JSON.stringify({ model, auth: { apiKey: "local" } }) },
+  });
+  const manifest = JSON.parse(await readFile(join(directory, "bench-local-model.json"), "utf8"));
+  assert.equal(manifest.model.contextWindow, 0);
+  const settings = JSON.parse(await readFile(join(directory, "settings.json"), "utf8"));
+  assert.deepEqual(settings, { compaction: { enabled: false } });
+  assert.equal((await stat(join(directory, "settings.json"))).mode & 0o777, 0o600);
 });
 
 test("extension-registered providers receive the selected definition in the static config", async (t) => {

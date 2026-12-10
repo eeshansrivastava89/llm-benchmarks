@@ -1,8 +1,8 @@
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { listRunMetadata } from "./runs";
-import type { RunCaptureAsset, RunMetadata, ViewportSettings } from "./types";
+import { listRunMetadata } from "./runs.ts";
+import type { RunCaptureAsset, RunMetadata, ViewportSettings } from "./types.ts";
 import {
   assertFileExists,
   assertVideoHasVisibleFrames,
@@ -14,9 +14,9 @@ import {
   isAnimationFrameRateAcceptable,
   launchWithBrowserInstall,
   parseFrameRateFromError
-} from "./capture-validation";
-import { toRunError } from "./error-utils";
-import type { AnimationFrameRateMeasurement, CapturePage } from "./capture-validation";
+} from "./capture-validation.ts";
+import { toRunError } from "./error-utils.ts";
+import type { AnimationFrameRateMeasurement, CapturePage } from "./capture-validation.ts";
 
 
 const DEFAULT_VIEWPORT: ViewportSettings = {

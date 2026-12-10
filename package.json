@@ -1,6 +1,6 @@
 {
   "name": "llm-benchmarks",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "repository": {
@@ -11,43 +11,56 @@
   "bugs": {
     "url": "https://github.com/eeshansrivastava89/llm-benchmarks/issues"
   },
-  "bin": {
-    "bench": "./bin/bench.mjs"
-  },
   "scripts": {
-    "bench": "node ./bin/bench.mjs",
-    "dev": "astro dev",
-    "build": "astro build",
-    "preview": "astro preview",
+    "dev": "node --watch server/index.ts",
+    "dev:ui": "vite",
+    "start": "node server/index.ts",
+    "build": "vite build",
     "build:static": "node scripts/build-static.mjs",
     "audit:static": "node scripts/audit-static-build.mjs",
-    "publish": "node scripts/publish.mjs",
-    "report": "uv run --group report python scripts/build_benchmark_report.py",
-    "check:bench": "node scripts/check-syntax.mjs && uv run python -m compileall -q ./src/bench_inspect ./src/bench_analysis ./benchmarks ./scripts",
-    "check:visual": "astro check && tsc --noEmit",
-    "check": "npm run check:bench && npm run check:visual",
-    "test:bench": "node --test ./test/*.test.mjs && uv run --group report python -m unittest discover -s test -p 'test_*.py'",
-    "test:visual": "vitest run",
-    "test": "npm run test:bench && npm run test:visual",
+    "check": "tsc --noEmit",
+    "test:server": "node --test ./test/*.test.mjs",
+    "test:unit": "vitest run",
+    "test": "npm run test:server && npm run test:unit",
     "test:e2e": "playwright test"
   },
   "engines": {
     "node": ">=22.19.0"
   },
   "dependencies": {
-    "@astrojs/check": "^0.9.10",
-    "@astrojs/node": "^11.1.6",
-    "@earendil-works/pi-coding-agent": "1.1.0",
-    "@earendil-works/pi-tui": "1.1.0",
-    "@tailwindcss/vite": "4.3.0",
-    "astro": "^7.3.8",
-    "smol-toml": "1.9.1",
-    "tailwindcss": "^4.3.0",
-    "typescript": "^6.0.3"
+    "@aws-sdk/client-s3": "^3.1000.0",
+    "@earendil-works/pi-coding-agent": "^1.6.0",
+    "@fontsource-variable/geist": "^5.3.0",
+    "@fontsource-variable/geist-mono": "^5.3.0",
+    "@hono/node-server": "^1.19.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/react-query": "^5.90.0",
+    "@tanstack/react-router": "^1.160.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "hono": "^4.12.0",
+    "lucide-react": "^1.68.0",
+    "radix-ui": "^1.4.3",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-hotkeys-hook": "^5.2.0",
+    "react-markdown": "^10.1.0",
+    "react-resizable-panels": "^4.0.0",
+    "remark-gfm": "^4.0.1",
+    "tailwind-merge": "^3.5.0",
+    "tailwindcss": "^4.3.5",
+    "tw-animate-css": "^1.4.0",
+    "typescript": "^6.0.3",
+    "vaul": "^1.1.2",
+    "vite": "^8.3.0",
+    "zod": "^4.3.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.60.0",
     "@types/node": "^25.8.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
     "vitest": "^4.1.6"
   },
   "overrides": {

@@ -1,8 +1,21 @@
 {
-  "extends": "astro/tsconfigs/strict",
   "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "allowJs": true,
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
     "allowImportingTsExtensions": true,
-    "types": ["vitest/globals", "node"]
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "types": ["node", "vite/client"],
+    "paths": {
+      "@/*": ["./ui/src/*"]
+    }
   },
-  "include": [".astro/types.d.ts", "src/**/*", "tests/**/*"]
+  "include": ["server/**/*.ts", "src/lib/**/*.ts", "ui/src/**/*.ts", "ui/src/**/*.tsx", "tests/**/*.ts", "vite.config.ts", "vitest.config.ts"]
 }

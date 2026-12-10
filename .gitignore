@@ -34,6 +34,7 @@ __pycache__/
 /.astro/
 /dist/
 /dist-static/
+/ui/dist/
 /test-results/
 /playwright-report/
 *.log
@@ -49,10 +50,12 @@ app/**/.frames-*/
 app/**/*.mov
 app/**/*.webm
 
-# Local agent context
+# Local agent context & internal working docs
 .claude/
 .codex/
 .pi/
+/internal-docs/
+/internal-mockups/
 
 # OS files
 .DS_Store

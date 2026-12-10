@@ -10,7 +10,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 
-import { isMissingPathError } from "./error-utils";
+import { isMissingPathError } from "./error-utils.ts";
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);

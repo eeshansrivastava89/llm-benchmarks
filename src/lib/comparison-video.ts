@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { isPathInside } from "./asset-paths";
-import { listRunMetadata } from "./runs";
-import { stackTone } from "./stack-tones";
-import type { RunMetadata } from "./types";
+import { isPathInside } from "./asset-paths.ts";
+import { listRunMetadata } from "./runs.ts";
+import { stackTone } from "./stack-tones.ts";
+import type { RunMetadata } from "./types.ts";
 
 const execFileAsync = promisify(execFile);
 const DEFAULT_WIDTH = 1920;
