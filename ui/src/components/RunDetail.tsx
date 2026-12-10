@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { api, IS_STATIC_MODE, queryClient, useBenchmarks, useProviders, type EnrichedRun } from "@/api";
 import { cn, formatShortDate } from "@/lib/utils";
+import { ScaledHtmlFrame } from "./ScaledHtmlFrame";
 import { Badge, Btn, ErrorNote, Key, ModalSheet } from "./shell";
 
 export function RunDetail({
@@ -169,11 +170,10 @@ export function RunDetail({
             ) : (
               <div className="aspect-video w-full overflow-hidden rounded-xl bg-[#0b0d12] shadow-(--shadow-card)">
                 {tab === "html" && run.urls.html ? (
-                  <iframe
-                    sandbox="allow-scripts"
+                  <ScaledHtmlFrame
                     src={run.urls.html}
                     title={run.model.id}
-                    className="size-full border-0"
+                    viewport={run.settings?.preview?.viewport}
                   />
                 ) : run.urls.preview ? (
                   <img src={run.urls.preview} alt={run.model.id} className="size-full object-contain" />

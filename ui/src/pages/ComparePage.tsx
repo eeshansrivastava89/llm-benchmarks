@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 
 import { useBenchmarks, useRuns } from "@/api";
 import { cn, formatShortDate } from "@/lib/utils";
+import { ScaledHtmlFrame } from "@/components/ScaledHtmlFrame";
 import { Badge, Btn, Empty, Page } from "@/components/shell";
 
 export function ComparePage({
@@ -160,12 +161,11 @@ export function ComparePage({
 
                 <div className="aspect-video w-full bg-[#0b0d12]">
                   {mode === "html" && run.urls.html ? (
-                    <iframe
+                    <ScaledHtmlFrame
                       key={`${run.runDirectory}-${reloadKey}`}
-                      sandbox="allow-scripts"
                       src={run.urls.html}
                       title={run.model.id}
-                      className="size-full border-0"
+                      viewport={run.settings?.preview?.viewport}
                     />
                   ) : run.urls.preview ? (
                     <img src={run.urls.preview} alt={run.model.id} className="size-full object-cover" />

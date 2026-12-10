@@ -7,6 +7,7 @@ import remarkGfm from "remark-gfm";
 import { api, queryClient, useLive } from "@/api";
 import { cn } from "@/lib/utils";
 import type { LiveStep } from "../../../server/pi-rpc-runner.ts";
+import { ScaledHtmlFrame } from "@/components/ScaledHtmlFrame";
 import { Badge, Btn, Count, Empty, ErrorNote, Key, Page, Status } from "@/components/shell";
 
 export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
@@ -461,13 +462,22 @@ export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
                 )}
               >
                 {previewTab === "html" && htmlUrl ? (
-                  <iframe
-                    key={htmlUrl}
-                    sandbox="allow-scripts"
-                    src={htmlUrl}
-                    title="Sandboxed live HTML preview"
-                    className="size-full border-0"
-                  />
+                  previewFit === "16:9" ? (
+                    <ScaledHtmlFrame
+                      key={htmlUrl}
+                      src={htmlUrl}
+                      title="Sandboxed live HTML preview"
+                      viewport={live.run?.settings?.preview?.viewport}
+                    />
+                  ) : (
+                    <iframe
+                      key={htmlUrl}
+                      sandbox="allow-scripts"
+                      src={htmlUrl}
+                      title="Sandboxed live HTML preview"
+                      className="size-full border-0"
+                    />
+                  )
                 ) : previewUrl ? (
                   <img src={previewUrl} alt="Captured preview" className="size-full object-contain" />
                 ) : (

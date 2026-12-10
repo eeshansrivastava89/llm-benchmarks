@@ -5,6 +5,7 @@ import { Search } from "lucide-react";
 import { IS_STATIC_MODE, useBenchmarks, useRuns, type EnrichedRun } from "@/api";
 import { cn, formatShortDate } from "@/lib/utils";
 import { RunDetail } from "@/components/RunDetail";
+import { ScaledHtmlFrame } from "@/components/ScaledHtmlFrame";
 import { Badge, Btn, Count, Empty, ErrorNote, Key, Page, Status } from "@/components/shell";
 
 export function GalleryPage({
@@ -262,7 +263,6 @@ function RunCard({
 }) {
   const hoverTimerRef = useRef<number | null>(null);
   const [livePreview, setLivePreview] = useState(false);
-  const [iframeLoaded, setIframeLoaded] = useState(false);
   const backend = run.runner?.backendLabel ?? run.runner?.modelSource ?? "Unrecorded";
   const fps = run.capture?.preview?.quality?.measuredFps ?? run.capture?.video?.quality?.measuredFps;
 
@@ -287,7 +287,6 @@ function RunCard({
       hoverTimerRef.current = null;
     }
     setLivePreview(false);
-    setIframeLoaded(false);
   };
 
   return (
@@ -306,15 +305,13 @@ function RunCard({
           <div className="grid size-full place-items-center text-label text-faint">No preview captured</div>
         )}
         {livePreview && run.urls.html && (
-          <iframe
-            sandbox="allow-scripts"
+          <ScaledHtmlFrame
             src={run.urls.html}
             title={`${run.model.id} live preview`}
-            onLoad={() => setIframeLoaded(true)}
-            className={cn(
-              "pointer-events-none absolute inset-0 size-full border-0 transition-opacity duration-150",
-              iframeLoaded ? "opacity-100" : "opacity-0",
-            )}
+            viewport={run.settings?.preview?.viewport}
+            interactive={false}
+            fadeIn
+            className="absolute inset-0"
           />
         )}
         <div className="pointer-events-none absolute inset-x-2 top-2 flex items-center justify-between">
