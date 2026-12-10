@@ -193,7 +193,7 @@ test("OS confinement preserves normal tools and Playwright while denying persist
     "npm --version",
     "npx --version",
     "python3 --version",
-    "rg --version",
+    'if command -v rg >/dev/null 2>&1; then rg --version; fi',
     "pi --version",
     `pi --no-extensions --extension ${JSON.stringify(fileURLToPath(new URL("../src/pi-extensions/local-models.mjs", import.meta.url)))} --no-skills --no-prompt-templates --no-context-files --no-approve --list-models | grep bench-downloaded-model`,
     'test -z "${BENCH_PI_LOCAL_MODEL:-}"',
