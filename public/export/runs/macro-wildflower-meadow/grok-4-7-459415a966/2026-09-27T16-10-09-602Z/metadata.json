@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/macro-wildflower-meadow/grok-4-7-459415a966/2026-09-27T16-10-09-602Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

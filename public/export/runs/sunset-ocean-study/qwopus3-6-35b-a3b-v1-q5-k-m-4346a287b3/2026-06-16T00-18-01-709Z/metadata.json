@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/sunset-ocean-study/qwopus3-6-35b-a3b-v1-q5-k-m-4346a287b3/2026-06-16T00-18-01-709Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

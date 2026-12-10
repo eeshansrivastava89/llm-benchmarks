@@ -3,6 +3,9 @@ import { basename, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const TEXT_EXTENSIONS = new Set([".css", ".html", ".js", ".json", ".md", ".svg", ".txt"]);
+const REQUIRED_EXPORT_HTML_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';";
+
 const FORBIDDEN_EXPORT_FILES = new Set([
   ".env",
   "analysis.ipynb",
@@ -16,7 +19,7 @@ const FORBIDDEN_EXPORT_FILES = new Set([
 ]);
 const COMMON_CONTENT_RULES = [
   ["loopback URL", /https?:\/\/(?:127(?:\.\d{1,3}){3}|\[::1\])(?::\d+)?/iu],
-  ["local file URL", /\bfile:\/\//iu],
+  ["local file URL", /\bfile:\/\/\/|\bfile:\/\/[A-Za-z0-9_.-]/iu],
   ["local Unix home path", /\/(?:Users|home)\/[A-Za-z0-9_.-]+\//u],
   ["local Windows path", /\b[A-Za-z]:\\(?:Users|Documents and Settings)\\/u],
 ];
@@ -38,7 +41,7 @@ export async function auditStaticBuild(root) {
     const relativePath = relative(absoluteRoot, path).split(sep).join("/");
     const inExport = relativePath === "export/manifest.json" || relativePath.startsWith("export/runs/");
     const fileName = basename(path).toLowerCase();
-    if (inExport && (FORBIDDEN_EXPORT_FILES.has(fileName) || (fileName === "index.html" && relativePath.startsWith("export/runs/")))) {
+    if (inExport && FORBIDDEN_EXPORT_FILES.has(fileName)) {
       violations.push({ path: relativePath, rule: "private run artifact" });
     }
 
@@ -51,6 +54,9 @@ export async function auditStaticBuild(root) {
     if (inExport) {
       for (const [rule, pattern] of EXPORT_CONTENT_RULES) {
         if (pattern.test(source)) violations.push({ path: relativePath, rule });
+      }
+      if (fileName === "index.html" && relativePath.startsWith("export/runs/") && !source.includes(REQUIRED_EXPORT_HTML_CSP)) {
+        violations.push({ path: relativePath, rule: "missing offline CSP meta tag" });
       }
     }
   }

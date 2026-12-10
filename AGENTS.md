@@ -14,13 +14,13 @@ The UI strictly follows `~/dev/personal-app`'s design system (`ui/src/tokens.css
 
 ## Data and archive safety
 
-Historical `runs/` (212+ visual runs) and `comparison-exports/` are ignored local data and must always be preserved. `public/export/` is the legacy tracked gallery snapshot; new publishing uses incremental Cloudflare R2 media sync + runtime `manifest.json`. Never copy or commit `.env`, provider credentials, caches, or build output.
+Historical `runs/` (214+ visual runs) are ignored local data and must always be preserved. `public/export/` holds the tracked public gallery snapshot (`manifest.json`, compact 960px WebP thumbnails, and offline-CSP-hardened HTML for GitHub Pages). Never copy or commit `.env`, provider credentials, caches, or build output.
 
 ## Repository layout
 
-- `server/` — Node 22+ Hono HTTP/SSE server, confined Pi RPC runner (`pi-rpc-runner.ts`), incremental R2 publisher (`r2-publish.ts`), and benchmark prompt store
+- `server/` — Node 22+ Hono HTTP/SSE server, confined Pi RPC runner (`pi-rpc-runner.ts`), static gallery exporter (`publish.ts`), and benchmark prompt store
 - `ui/` — React 19 + TypeScript + Vite + Tailwind v4 + TanStack Router/Query web app (builds to `ui/dist` locally and `dist-static` for the read-only public gallery)
-- `src/` — shared Pi provider discovery, local model policy/lifecycle, write confinement, dependency freshness, and visual capture/export modules (`src/lib/`)
+- `src/` — shared Pi provider discovery, local model policy/lifecycle, write confinement, dependency freshness, and snapshot/export modules (`src/lib/`)
 - `benchmarks/*.md` — visual benchmark Markdown prompt definitions
 - `deploy/` — macOS `launchd` LaunchAgent plist + installer (`deploy/install.sh`)
 - `scripts/` — static gallery build & privacy audit

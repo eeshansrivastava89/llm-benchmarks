@@ -5,7 +5,7 @@ import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { backendIdentity, isBackendKey } from "../src/lib/backend-labels.ts";
-import { captureSingleRunMedia, DEFAULT_VIDEO_DURATION_MS } from "../src/lib/capture-media.ts";
+import { captureSingleRunMedia } from "../src/lib/capture-media.ts";
 import { prepareRun } from "../src/lib/prompt-prep.ts";
 import { markRunFailed, readRunMetadata, updateRunMetadata } from "../src/lib/runs.ts";
 import type { BenchmarkRecord, RunIsolationMetadata, RunMetadata } from "../src/lib/types.ts";
@@ -108,7 +108,6 @@ export interface StartRunRequest {
 export interface LiveRunnerOptions {
   rootDir: string;
   runsRoot: string;
-  captureVideoDurationMs?: number;
   env?: NodeJS.ProcessEnv;
   piCliPath?: string;
   captureSingleRun?: typeof captureSingleRunMedia;
@@ -166,7 +165,6 @@ export function createLfLineSplitter(onLine: (line: string) => void): (chunk: Bu
 export class LiveRunManager extends EventEmitter {
   private readonly rootDir: string;
   private readonly runsRoot: string;
-  private readonly captureVideoDurationMs: number;
   private readonly env: NodeJS.ProcessEnv;
   private readonly piCliPath: string;
   private readonly captureSingleRun: typeof captureSingleRunMedia;
@@ -184,7 +182,6 @@ export class LiveRunManager extends EventEmitter {
     super();
     this.rootDir = resolve(options.rootDir);
     this.runsRoot = resolve(options.runsRoot);
-    this.captureVideoDurationMs = options.captureVideoDurationMs ?? DEFAULT_VIDEO_DURATION_MS;
     this.env = options.env ?? process.env;
     this.piCliPath =
       options.piCliPath ??
@@ -728,23 +725,24 @@ export class LiveRunManager extends EventEmitter {
 
       if (htmlExists) {
         this.snapshot.status = "capturing";
-        this.snapshot.activity = "Capturing preview.png + 60fps preview.mp4…";
+        this.snapshot.activity = "Capturing snapshot & measuring FPS…";
         this.emitState();
         try {
           const captureResult = await this.captureSingleRun({
             runsRoot: this.runsRoot,
             runDirectory: ctx.runDirectory,
             force: true,
-            videoDurationMs: this.captureVideoDurationMs,
           });
           this.snapshot.run = captureResult.runs.find((r) => resolve(r.runDirectory) === resolve(ctx.runDirectory)) ?? updated;
-          const fps = this.snapshot.run?.capture?.video?.quality?.measuredFps;
+          const fps =
+            this.snapshot.run?.capture?.preview?.quality?.measuredFps ??
+            this.snapshot.run?.capture?.video?.quality?.measuredFps;
           this.pushStep({
             id: `cap-ok-${Date.now()}`,
             turn: this.snapshot.turn,
             kind: "system",
             tone: "good",
-            body: `Captured preview.png + preview.mp4${fps ? ` (${fps} fps)` : ""} · Gallery updated live.`,
+            body: `Captured preview.png${fps ? ` (${fps} fps)` : ""} · Gallery updated live.`,
             at: Date.now(),
           });
         } catch (error) {

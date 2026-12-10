@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/sakura/glm-5-3-9691a990ed/2026-09-14T08-23-44-632Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

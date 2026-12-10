@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/sakura/k3-256k/2026-09-14T17-42-56-478Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

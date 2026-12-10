@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html><head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';"><meta charset="utf-8"><title>Sakura</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#e8d8f0}canvas{display:block;width:100vw;height:100vh}</style></head>
+<body><canvas id="c"></canvas>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+let W,H,S,bg,tree;
+let seed=7;function rnd(){seed=(seed*16807)%2147483647;return(seed-1)/2147483646}
+function resize(){
+  const d=Math.min(devicePixelRatio||1,2);
+  W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;ctx.setTransform(d,0,0,d,0,0);
+  S=Math.min(W,H*1.15); // scale unit
+  build();
+}
+function mountain(c,base,amp,col,sd,freq){
+  c.fillStyle=col;c.beginPath();c.moveTo(0,H);
+  for(let x=0;x<=W;x+=4){
+    const y=base-amp*(0.5*Math.sin(x*freq+sd)+0.3*Math.sin(x*freq*2.3+sd*2)+0.2*Math.sin(x*freq*5+sd*3)+0.6);
+    c.lineTo(x,y);}
+  c.lineTo(W,H);c.fill();
+}
+function build(){
+  bg=document.createElement('canvas');bg.width=W;bg.height=H;const c=bg.getContext('2d');
+  let g=c.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#cdbdf0');g.addColorStop(.5,'#eccbe8');g.addColorStop(1,'#ffe3ea');
+  c.fillStyle=g;c.fillRect(0,0,W,H);
+  // sun glow top right
+  g=c.createRadialGradient(W*.85,H*.08,0,W*.85,H*.08,Math.max(W,H)*.7);
+  g.addColorStop(0,'rgba(255,248,225,.95)');g.addColorStop(.15,'rgba(255,236,215,.55)');g.addColorStop(1,'rgba(255,230,230,0)');
+  c.fillStyle=g;c.fillRect(0,0,W,H);
+  // mountains
+  const gy=H*.86;
+  mountain(c,H*.58,H*.14,'rgba(190,175,225,.6)',1,.004);
+  mountain(c,H*.66,H*.12,'rgba(200,180,220,.7)',4,.005);
+  mountain(c,H*.74,H*.09,'rgba(215,190,220,.85)',9,.007);
+  // mist
+  for(let i=0;i<3;i++){const y=H*(.6+i*.08);
+    g=c.createLinearGradient(0,y-40,0,y+40);
+    g.addColorStop(0,'rgba(255,240,248,0)');g.addColorStop(.5,'rgba(255,240,248,.5)');g.addColorStop(1,'rgba(255,240,248,0)');
+    c.fillStyle=g;c.fillRect(0,y-40,W,80);}
+  // ground
+  g=c.createLinearGradient(0,gy,0,H);g.addColorStop(0,'#f1d3df');g.addColorStop(1,'#d9b8d4');
+  c.fillStyle=g;c.beginPath();c.moveTo(0,gy+8);c.quadraticCurveTo(W/2,gy-14,W,gy+8);c.lineTo(W,H);c.lineTo(0,H);c.fill();
+  // tree
+  seed=11;
+  const groundY=gy-2, cx=W/2, th=Math.min(H*.42,W*.5);
+  const branches=[],blooms=[];
+  function grow(x,y,a,len,w,d){
+    const x2=x+Math.cos(a)*len,y2=y+Math.sin(a)*len;
+    branches.push([x,y,x2,y2,w]);
+    if(d==0||len<4){
+      for(let i=0;i<7;i++)blooms.push([x2+(rnd()-.5)*th*.1,y2+(rnd()-.5)*th*.1,th*(.018+rnd()*.02)]);
+      return;}
+    const n=d>3?2:(rnd()<.4?3:2);
+    for(let i=0;i<n;i++){
+      const da=(i-(n-1)/2)*(.5+rnd()*.3)+(rnd()-.5)*.3;
+      grow(x2,y2,a+da,len*(.72+rnd()*.1),w*.68,d-1);
+    }
+  }
+  // trunk with slight curve
+  const tw=th*.035;
+  c.lineCap='round';
+  grow(cx,groundY,-Math.PI/2+.05,th*.3,tw,6);
+  // clamp bloom positions into safe area
+  const mx=W*.1,my=H*.06;
+  let minx=1e9,maxx=-1e9,miny=1e9,maxy=-1e9;
+  blooms.forEach(b=>{minx=Math.min(minx,b[0]);maxx=Math.max(maxx,b[0]);miny=Math.min(miny,b[1]);maxy=Math.max(maxy,b[1]);});
+  // fit: scale about base so canopy fits
+  const availW=W-2*mx-th*.1,availH=groundY-my-th*.1;
+  const k=Math.min(1,availW/(maxx-minx),availH/(groundY-miny));
+  const T=p=>[cx+(p[0]-cx)*k,groundY+(p[1]-groundY)*k];
+  // shadow
+  c.fillStyle='rgba(150,110,150,.25)';c.beginPath();c.ellipse(cx,groundY+4,th*.35*k,th*.03,0,0,7);c.fill();
+  c.strokeStyle='#3a2b38';c.lineCap='round';
+  branches.forEach(b=>{const p=T(b),q=T([b[2],b[3]]);c.lineWidth=Math.max(.8,b[4]*k);c.beginPath();c.moveTo(p[0],p[1]);c.lineTo(q[0],q[1]);c.stroke();});
+  // blossoms
+  const cols=['rgba(255,214,228,.55)','rgba(255,236,242,.55)','rgba(250,190,214,.5)','rgba(255,248,250,.55)'];
+  blooms.forEach((b,i)=>{const p=T(b);c.fillStyle=cols[i%4];c.beginPath();c.arc(p[0],p[1],b[2]*k*1.1,0,7);c.fill();});
+  // fine blossom dots
+  for(let i=0;i<blooms.length*6;i++){const b=blooms[(rnd()*blooms.length)|0],p=T(b);
+    const r=b[2]*k*1.5;c.fillStyle=cols[i%4].replace('.55','.9').replace('.5)','.9)');
+    c.beginPath();c.arc(p[0]+(rnd()-.5)*r*2,p[1]+(rnd()-.5)*r*2,1+rnd()*2.2,0,7);c.fill();}
+  tree={groundY,cx,k,th,minx:T([minx,0])[0],maxx:T([maxx,0])[0],top:T([0,miny])[1]};
+  initPetals();
+}
+let P=[];
+function mk(p,init){
+  p.x=init?rnd2()*W:(-50+rnd2()*(W+100));
+  p.y=init?rnd2()*H:-20-rnd2()*60;
+  p.z=.35+rnd2()*.65; // depth
+  p.s=(3+rnd2()*4)*p.z*(W<600?.8:1);
+  p.vy=(18+rnd2()*30)*p.z;
+  p.ph=rnd2()*6.28;p.rot=rnd2()*6.28;p.rv=(rnd2()-.5)*3;
+  p.fl=rnd2()*6.28;p.fs=1.5+rnd2()*3;
+  p.c=(rnd2()*4)|0;
+  // spawn from tree canopy sometimes
+  if(!init&&rnd2()<.5&&tree){p.x=tree.minx+rnd2()*(tree.maxx-tree.minx);p.y=tree.top+rnd2()*(tree.groundY-tree.top)*.6;p.vx=0}
+  p.vx=p.vx||0;
+}
+function rnd2(){return Math.random()}
+function initPetals(){const n=W<700?1200:2400;P=[];for(let i=0;i<n;i++){const p={};mk(p,true);P.push(p)}}
+const pc=['255,205,222','255,228,238','255,245,248','250,185,210'];
+let gust=0,gustT=3,last=performance.now(),t=0;
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000);last=now;t+=dt;
+  gustT-=dt;if(gustT<0){gust=30+Math.random()*60;gustT=4+Math.random()*6}
+  gust*=Math.pow(.5,dt/1.2);
+  ctx.drawImage(bg,0,0,W,H);
+  const base=22+10*Math.sin(t*.3)+gust;
+  for(const p of P){
+    const wind=(base+8*Math.sin(t*.9+p.y*.01))*p.z;
+    p.vx+=(wind-p.vx)*dt*1.2;
+    p.fl+=p.fs*dt;
+    p.x+=(p.vx+Math.sin(p.fl)*14*p.z)*dt;
+    p.y+=(p.vy*(1+.25*Math.cos(p.fl*.9))+gust*.1)*dt;
+    p.rot+=p.rv*dt;
+    if(p.y>H*.97||p.x>W+40){mk(p,false);continue}
+    const sx=Math.abs(Math.cos(p.rot*.7+p.ph))*.7+.3;
+    ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.rot);ctx.scale(sx,1);
+    ctx.fillStyle='rgba('+pc[p.c]+','+(.55+.4*p.z)+')';
+    ctx.beginPath();ctx.ellipse(0,0,p.s*.6,p.s,0,0,7);ctx.fill();
+    ctx.restore();
+  }
+  requestAnimationFrame(frame);
+}
+addEventListener('resize',resize);
+resize();requestAnimationFrame(frame);
+</script></body></html>

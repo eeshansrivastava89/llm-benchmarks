@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cherry Blossom Storm</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #1a0a2e; }
+canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+// --- Declarations first (avoids TDZ issues) ---
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H;
+let mountainPaths = [];
+let lastTime = 0;
+const PETALS = [];
+const PARTICLES = [];
+const MAX_PETALS = 600;
+
+// --- Resize ---
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+resize();
+
+window.addEventListener('resize', () => {
+  resize();
+  computeMountains();
+});
+
+// --- Sky gradient ---
+function drawSky() {
+  const g = ctx.createLinearGradient(0, 0, W * 0.3, H);
+  g.addColorStop(0, '#fce4ec');
+  g.addColorStop(0.35, '#f8bbd0');
+  g.addColorStop(0.65, '#e1bee7');
+  g.addColorStop(1, '#b39ddb');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+}
+
+// --- Sunlight from top right ---
+function drawSunlight() {
+  const sx = W * 0.78, sy = H * 0.05;
+  const rg = ctx.createRadialGradient(sx, sy, 0, sx, sy, Math.max(W, H) * 0.6);
+  rg.addColorStop(0, 'rgba(255,248,225,0.35)');
+  rg.addColorStop(0.3, 'rgba(255,243,196,0.12)');
+  rg.addColorStop(1, 'rgba(255,248,225,0)');
+  ctx.fillStyle = rg;
+  ctx.fillRect(0, 0, W, H);
+
+  // sun disc
+  ctx.beginPath();
+  ctx.arc(sx, sy, 22, 0, Math.PI * 2);
+  const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, 22);
+  sg.addColorStop(0, 'rgba(255,252,240,0.9)');
+  sg.addColorStop(1, 'rgba(255,248,230,0.3)');
+  ctx.fillStyle = sg;
+  ctx.fill();
+}
+
+// --- Mountains (pre-computed so they don't flicker) ---
+function computeMountains() {
+  mountainPaths.length = 0;
+  const layers = [
+    { y: H * 0.62, h: H * 0.18, c: 'rgba(158,130,170,0.25)' },
+    { y: H * 0.66, h: H * 0.14, c: 'rgba(180,155,195,0.3)'},
+    { y: H * 0.70, h: H * 0.10, c: 'rgba(200,175,210,0.35)' },
+  ];
+  layers.forEach((l, i) => {
+    const pts = [];
+    const segs = 7;
+    for (let s = 0; s <= segs; s++) {
+      const x = -W * 0.05 + (W * 1.1) * s / segs;
+      const peak = Math.sin(s * 1.3 + i * 2.1) * l.h * (0.4 + 0.6 * ((s * 7 + i * 13) % 17) / 16);
+      pts.push({ x, y: l.y - Math.abs(peak) });
+    }
+    mountainPaths.push({ pts, fillY: l.y + l.h, color: l.c });
+  });
+}
+computeMountains();
+
+function drawMountains() {
+  mountainPaths.forEach(l => {
+    ctx.beginPath();
+    ctx.moveTo(-W * 0.05, l.fillY);
+    l.pts.forEach(p => ctx.lineTo(p.x, p.y));
+    ctx.lineTo(W * 1.05, l.fillY);
+    ctx.closePath();
+    ctx.fillStyle = l.color;
+    ctx.fill();
+  });
+
+  // mist layer
+  const mg = ctx.createLinearGradient(0, H * 0.58, 0, H * 0.72);
+  mg.addColorStop(0, 'rgba(240,230,245,0)');
+  mg.addColorStop(0.5, 'rgba(240,230,245,0.35)');
+  mg.addColorStop(1, 'rgba(240,230,245,0)');
+  ctx.fillStyle = mg;
+  ctx.fillRect(0, H * 0.58, W, H * 0.14);
+}
+
+// --- Tree drawing ---
+function drawTree() {
+  const cx = W * 0.5, baseY = H * 0.82;
+  const trunkH = H * 0.38;
+
+  function branch(x, y, angle, len, depth, maxD) {
+    if (depth > maxD || len < 4) return;
+    const endX = x + Math.cos(angle) * len;
+    const endY = y + Math.sin(angle) * len;
+    const thickness = Math.max(1.5, (maxD - depth) * 1.8);
+
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    const cpx = x + Math.cos(angle) * len * 0.5 + Math.sin(angle) * len * 0.1;
+    const cpy = y + Math.sin(angle) * len * 0.5 - Math.cos(angle) * len * 0.1;
+    ctx.quadraticCurveTo(cpx, cpy, endX, endY);
+    ctx.strokeStyle = `rgba(40,25,45,${0.7 + depth / maxD * 0.3})`;
+    ctx.lineWidth = thickness;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // blossoms on tips and along branches
+    if (depth >= maxD - 1) {
+      const nBlossoms = depth === maxD ? 8 : 4;
+      for (let b = 0; b < nBlossoms; b++) {
+        drawBlossomCluster(
+          endX + (Math.random() - 0.5) * 18,
+          endY + (Math.random() - 0.5) * 12,
+          depth === maxD ? 0.7 + Math.random() * 0.3 : 0.4 + Math.random() * 0.3
+        );
+      }
+    }
+
+    // sub-branches
+    const spread = 0.35 + (maxD - depth) * 0.08;
+    const shrink = 0.62 + Math.random() * 0.12;
+    branch(endX, endY, angle - spread, len * shrink, depth + 1, maxD);
+    branch(endX, endY, angle + spread * 0.7, len * shrink * 0.92, depth + 1, maxD);
+    if (depth < 2 && Math.random() < 0.35) {
+      branch(endX, endY, angle + (Math.random() - 0.5) * 0.4, len * shrink * 0.7, depth + 1, maxD);
+    }
+  }
+
+  // trunk
+  ctx.beginPath();
+  ctx.moveTo(cx - 8, baseY);
+  ctx.quadraticCurveTo(cx - 12, baseY - trunkH * 0.5, cx - 4, baseY - trunkH);
+  ctx.strokeStyle = 'rgba(40,25,45,0.9)';
+  ctx.lineWidth = 14;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+
+  // main branches from trunk top
+  const angles = [-0.6, -0.3, 0.1, 0.45, 0.75];
+  const baseLen = Math.min(W, H) * 0.22;
+  angles.forEach(a => {
+    branch(cx - 4 + (Math.random() - 0.5) * 6, baseY - trunkH + (Math.random() - 0.5) * 15,
+           a - Math.PI / 2, baseLen * (0.85 + Math.random() * 0.3), 0, 5);
+  });
+
+  // ground line
+  const gg = ctx.createLinearGradient(0, H * 0.86, 0, H);
+  gg.addColorStop(0, 'rgba(60,40,65,0)');
+  gg.addColorStop(0.3, 'rgba(60,40,65,0.25)');
+  gg.addColorStop(1, 'rgba(40,28,50,0.4)');
+  ctx.fillStyle = gg;
+  ctx.fillRect(0, H * 0.86, W, H * 0.14);
+}
+
+function drawBlossomCluster(x, y, alpha) {
+  const size = 3 + Math.random() * 5;
+  for (let i = 0; i < 5; i++) {
+    const angle = (i / 5) * Math.PI * 2 + Math.random() * 0.4;
+    const px = x + Math.cos(angle) * size * 0.6;
+    const py = y + Math.sin(angle) * size * 0.6;
+    ctx.beginPath();
+    ctx.arc(px, py, size * 0.5, 0, Math.PI * 2);
+    const pink = 180 + Math.random() * 60;
+    ctx.fillStyle = `hsla(${pink}, 70%, ${85 + Math.random() * 10}%, ${alpha * 0.8})`;
+    ctx.fill();
+  }
+  // center highlight
+  ctx.beginPath();
+  ctx.arc(x, y, size * 0.2, 0, Math.PI * 2);
+  ctx.fillStyle = `rgba(255,240,235,${alpha})`;
+  ctx.fill();
+}
+
+// --- Petals ---
+class Petal {
+  constructor() { this.reset(true); }
+  reset(initial) {
+    this.x = Math.random() * W;
+    this.y = initial ? Math.random() * H : -10;
+    this.size = 3 + Math.random() * 5;
+    this.speedY = 0.4 + Math.random() * 1.2;
+    this.speedX = (Math.random() - 0.5) * 0.6;
+    this.rotation = Math.random() * Math.PI * 2;
+    this.rotSpeed = (Math.random() - 0.5) * 0.04;
+    this.wobblePhase = Math.random() * Math.PI * 2;
+    this.wobbleAmp = 0.3 + Math.random() * 0.8;
+    // pink-white variation
+    const hueShift = Math.random();
+    if (hueShift < 0.4) {
+      this.color = `hsla(345, ${60 + Math.random() * 20}%, ${88 + Math.random() * 8}%, ${0.7 + Math.random() * 0.3})`;
+    } else if (hueShift < 0.7) {
+      this.color = `hsla(355, ${50 + Math.random() * 15}%, ${92 + Math.random() * 6}%, ${0.6 + Math.random() * 0.3})`;
+    } else {
+      this.color = `hsla(${330 + Math.random() * 30}, ${70 + Math.random() * 15}%, ${82 + Math.random() * 10}%, ${0.65 + Math.random() * 0.3})`;
+    }
+    this.opacity = 0.5 + Math.random() * 0.4;
+  }
+  update(time) {
+    // wind: gentle baseline + gusts
+    const gust = Math.sin(time * 0.0008) * 1.2 + Math.sin(time * 0.0023) * 0.6;
+    const baseWind = 0.4;
+    this.speedX += (baseWind + gust - this.speedX) * 0.01;
+
+    // wobble
+    this.wobblePhase += 0.02 + Math.random() * 0.01;
+    const wobble = Math.sin(this.wobblePhase) * this.wobbleAmp;
+
+    this.x += this.speedX + wobble;
+    this.y += this.speedY;
+    this.rotation += this.rotSpeed + gust * 0.005;
+
+    if (this.y > H + 15 || this.x < -20 || this.x > W + 20) {
+      this.reset(false);
+    }
+  }
+  draw() {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.rotation);
+    ctx.fillStyle = this.color;
+    ctx.globalAlpha = this.opacity;
+
+    // petal shape: teardrop / oval
+    ctx.beginPath();
+    ctx.ellipse(0, 0, this.size, this.size * 0.55, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // subtle vein
+    ctx.strokeStyle = `rgba(200,160,180,${this.opacity * 0.3})`;
+    ctx.lineWidth = 0.4;
+    ctx.beginPath();
+    ctx.moveTo(-this.size * 0.6, 0);
+    ctx.lineTo(this.size * 0.6, 0);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+}
+
+for (let i = 0; i < MAX_PETALS; i++) {
+  PETALS.push(new Petal());
+}
+
+// --- Ambient floating particles (pollen/dust) ---
+for (let i = 0; i < 40; i++) {
+  PARTICLES.push({
+    x: Math.random() * W,
+    y: Math.random() * H,
+    size: 0.5 + Math.random() * 1.5,
+    speedX: (Math.random() - 0.5) * 0.3,
+    speedY: (Math.random() - 0.5) * 0.1,
+    alpha: 0.1 + Math.random() * 0.2,
+  });
+}
+
+// --- Animation loop ---
+function animate(time) {
+  const dt = time - lastTime;
+  lastTime = time;
+
+  drawSky();
+  drawSunlight();
+  drawMountains();
+  drawTree();
+
+  // update & draw particles
+  PARTICLES.forEach(p => {
+    p.x += p.speedX + 0.2;
+    p.y += p.speedY;
+    if (p.x > W + 10) p.x = -10;
+    if (p.y > H + 10) p.y = -10;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255,248,235,${p.alpha})`;
+    ctx.fill();
+  });
+
+  // update & draw petals
+  PETALS.forEach(p => {
+    p.update(time);
+    p.draw();
+  });
+
+  requestAnimationFrame(animate);
+}
+
+// force initial draw (headless browsers may not fire rAF immediately)
+animate(performance.now());
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>

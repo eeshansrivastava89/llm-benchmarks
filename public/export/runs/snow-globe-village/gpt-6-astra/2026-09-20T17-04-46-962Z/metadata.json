@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/snow-globe-village/gpt-6-astra/2026-09-20T17-04-46-962Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

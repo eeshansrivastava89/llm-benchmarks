@@ -12,8 +12,7 @@ import { z } from "zod";
 import { checkDependencies, dependencyNotice, readCachedDependencyCheck } from "../src/dependency-versions.mjs";
 import { assertSafeRunAssetPath, isPathInside, resolveRunAssetPath } from "../src/lib/asset-paths.ts";
 import { backendIdentity, isBackendKey } from "../src/lib/backend-labels.ts";
-import { captureMissingRunMedia, captureSingleRunMedia, DEFAULT_VIDEO_DURATION_MS } from "../src/lib/capture-media.ts";
-import { exportComparisonVideo } from "../src/lib/comparison-video.ts";
+import { captureMissingRunMedia, captureSingleRunMedia } from "../src/lib/capture-media.ts";
 import { slugModelId } from "../src/lib/paths.ts";
 import { deleteRunDirectory, listRunMetadata } from "../src/lib/runs.ts";
 import { getSystemStats } from "../src/lib/system-stats.ts";
@@ -22,7 +21,7 @@ import { discoverModels } from "../src/providers.mjs";
 import { assertWriteConfinementAvailable } from "../src/write-confinement.mjs";
 import { listVisualBenchmarks, saveVisualBenchmark } from "./benchmarks-store.ts";
 import { LiveRunManager, readLatestLiveTrace, type StartRunRequest } from "./pi-rpc-runner.ts";
-import { getPublishStatus, runPublish, type ObjectUploader } from "./r2-publish.ts";
+import { getPublishStatus, runPublish } from "./publish.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -35,9 +34,7 @@ export interface ServerDeps {
   env?: NodeJS.ProcessEnv;
   discoverModelsFn?: typeof discoverModels;
   liveManager?: LiveRunManager;
-  r2Uploader?: ObjectUploader;
   openPath?: (target: string) => Promise<void>;
-  captureVideoDurationMs?: number;
 }
 
 interface DiscoveredProviderCache {
@@ -89,10 +86,6 @@ const CaptureSchema = z.object({
   force: z.boolean().optional(),
 });
 
-const CompareExportSchema = z.object({
-  runDirectories: z.array(z.string().min(1)).min(2).max(6),
-});
-
 const RevealSchema = z.object({
   path: z.string().min(1),
 });
@@ -105,7 +98,6 @@ export function createApp(deps: ServerDeps = {}) {
   const env = deps.env ?? process.env;
   const buildId = deps.buildId ?? String(Date.now());
   const discoverModelsFn = deps.discoverModelsFn ?? discoverModels;
-  const captureVideoDurationMs = deps.captureVideoDurationMs ?? DEFAULT_VIDEO_DURATION_MS;
   const openPath = deps.openPath ?? (async (target: string) => { await execFileAsync("open", [target]); });
 
   const sseClients = new Set<(event: string, data: unknown) => void>();
@@ -124,7 +116,6 @@ export function createApp(deps: ServerDeps = {}) {
     new LiveRunManager({
       rootDir,
       runsRoot,
-      captureVideoDurationMs,
       env,
       onRunsChanged: invalidateRuns,
     });
@@ -236,23 +227,16 @@ export function createApp(deps: ServerDeps = {}) {
   app.get("/api/runs", async (c) => {
     const [runs, publish] = await Promise.all([
       getRuns(),
-      getPublishStatus({ rootDir, benchmarkDirectory, runsRoot, env }).catch(() => null),
+      getPublishStatus({ rootDir, benchmarkDirectory, runsRoot }).catch(() => null),
     ]);
     const publishedSet = new Set<string>();
-    // Mark published runs from hash state or legacy export manifest
     try {
-      const stateRaw = await readFile(join(rootDir, ".bench-runtime", "r2-published.json"), "utf8");
-      const parsed = JSON.parse(stateRaw) as { runKeys?: string[] };
-      for (const k of parsed.runKeys ?? []) publishedSet.add(k);
+      const exported = JSON.parse(await readFile(join(rootDir, "public", "export", "manifest.json"), "utf8")) as {
+        runs?: Array<{ benchmark?: { id?: string }; runId?: string }>;
+      };
+      for (const r of exported.runs ?? []) publishedSet.add(`${r.benchmark?.id}::${r.runId}`);
     } catch {
-      try {
-        const legacy = JSON.parse(await readFile(join(rootDir, "public", "export", "manifest.json"), "utf8")) as {
-          runs?: Array<{ benchmark?: { id?: string }; runId?: string }>;
-        };
-        for (const r of legacy.runs ?? []) publishedSet.add(`${r.benchmark?.id}::${r.runId}`);
-      } catch {
-        // no export yet
-      }
+      // no export yet
     }
 
     const enriched = runs.map((run) => {
@@ -264,11 +248,6 @@ export function createApp(deps: ServerDeps = {}) {
         published,
         urls: {
           preview: run.assets.preview ? `/media/${encodePathSegments(relDir)}/${encodeURIComponent(run.assets.preview)}` : null,
-          video: run.assets.videoMp4
-            ? `/media/${encodePathSegments(relDir)}/${encodeURIComponent(run.assets.videoMp4)}`
-            : run.assets.video
-              ? `/media/${encodePathSegments(relDir)}/${encodeURIComponent(run.assets.video)}`
-              : null,
           html: run.assets.html ? `/preview-html/${encodePathSegments(relDir)}/${encodeURIComponent(run.assets.html)}` : null,
         },
       };
@@ -277,7 +256,6 @@ export function createApp(deps: ServerDeps = {}) {
     return c.json({
       runs: enriched,
       unpublishedCount: publish?.unpublishedRuns ?? 0,
-      captureSettings: { videoDurationMs: captureVideoDurationMs },
     });
   });
 
@@ -329,9 +307,8 @@ export function createApp(deps: ServerDeps = {}) {
           runsRoot,
           runDirectory: parsed.data.runDirectory,
           force: parsed.data.force ?? false,
-          videoDurationMs: captureVideoDurationMs,
         })
-      : await captureMissingRunMedia({ runsRoot, videoDurationMs: captureVideoDurationMs });
+      : await captureMissingRunMedia({ runsRoot });
     invalidateRuns();
     return c.json(result);
   });
@@ -469,19 +446,8 @@ export function createApp(deps: ServerDeps = {}) {
     }
   });
 
-  app.post("/api/compare/export", async (c) => {
-    const parsed = CompareExportSchema.safeParse(await readBody(c));
-    if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? "Invalid comparison request" }, 400);
-    const result = await exportComparisonVideo({
-      runsRoot,
-      runDirectories: parsed.data.runDirectories,
-      outputRoot: join(rootDir, "comparison-exports"),
-    });
-    return c.json(result);
-  });
-
   app.get("/api/publish/status", async (c) => {
-    const status = await getPublishStatus({ rootDir, benchmarkDirectory, runsRoot, env });
+    const status = await getPublishStatus({ rootDir, benchmarkDirectory, runsRoot });
     return c.json({ publish: status });
   });
 
@@ -490,8 +456,6 @@ export function createApp(deps: ServerDeps = {}) {
       rootDir,
       benchmarkDirectory,
       runsRoot,
-      env,
-      uploader: deps.r2Uploader,
     });
     broadcast("publish:changed", result);
     broadcast("runs:changed", { at: Date.now() });
@@ -513,9 +477,9 @@ export function createApp(deps: ServerDeps = {}) {
       dependencyNotice: notice,
       dependencies: depRows,
       paths: [
-        { id: "runs", label: "Runs history", path: runsRoot, description: "All local visual runs and captured media" },
+        { id: "runs", label: "Runs history", path: runsRoot, description: "All local visual runs and captured snapshots" },
         { id: "benchmarks", label: "Benchmark prompts", path: benchmarkDirectory, description: "Visual benchmark Markdown definitions" },
-        { id: "exports", label: "Comparison exports", path: join(rootDir, "comparison-exports"), description: "Exported side-by-side MP4 videos" },
+        { id: "export", label: "Public export", path: join(rootDir, "public", "export"), description: "Static WebP + HTML gallery snapshot for GitHub Pages" },
         { id: "pi", label: "Pi configuration", path: piAgentDir, description: "Provider credentials, models, and auth" },
       ],
     });
@@ -534,7 +498,7 @@ export function createApp(deps: ServerDeps = {}) {
     const allowedRoots = [
       runsRoot,
       benchmarkDirectory,
-      resolve(rootDir, "comparison-exports"),
+      resolve(rootDir, "public", "export"),
       piAgentDir,
     ];
     const allowed = allowedRoots.some((base) => target === base || isPathInside(target, base));
@@ -553,7 +517,7 @@ export function createApp(deps: ServerDeps = {}) {
     if (!isPathInside(runDir, runsRoot)) return c.text("Forbidden", 403);
     const filePath = resolveRunAssetPath(runDir, assetName);
     const ext = extname(filePath).toLowerCase();
-    if (![".png", ".jpg", ".jpeg", ".webp", ".mp4", ".webm"].includes(ext)) {
+    if (![".png", ".jpg", ".jpeg", ".webp"].includes(ext)) {
       return c.text("Unsupported media type", 400);
     }
     return serveFileWithRange(c, filePath, contentTypeFor(ext));

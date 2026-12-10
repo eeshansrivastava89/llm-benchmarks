@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/sakura/kimi-k2-6-2a36290594/2026-05-18T08-24-00-234Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

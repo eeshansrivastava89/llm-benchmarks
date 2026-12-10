@@ -1,0 +1,929 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wildflower Meadow</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #6ec8f0;
+  }
+  canvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(function () {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  let W = 0, H = 0, dpr = 1, bg = null;
+
+  function mulberry32(a) {
+    return function () {
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  const FLOWERS = [
+    { type: 'daisy', nx: -0.16, ny: 0.02, r: 0.168, stem: 0.34, phase: 0.4, leaves: 3, variant: 0 },
+    { type: 'poppy', nx: 0.20, ny: -0.16, r: 0.155, stem: 0.38, phase: 1.3, leaves: 3, variant: 0 },
+    { type: 'cosmos', nx: 0.00, ny: -0.48, r: 0.132, stem: 0.40, phase: 2.1, leaves: 3, variant: 0 },
+    { type: 'aster', nx: 0.08, ny: 0.46, r: 0.118, stem: 0.26, phase: 2.8, leaves: 2, variant: 0 },
+    { type: 'cornflower', nx: -0.48, ny: 0.12, r: 0.108, stem: 0.32, phase: 0.9, leaves: 2, variant: 0 },
+    { type: 'buttercup', nx: 0.50, ny: 0.28, r: 0.102, stem: 0.28, phase: 1.7, leaves: 2, variant: 0 },
+    { type: 'poppy', nx: -0.46, ny: -0.40, r: 0.096, stem: 0.36, phase: 3.4, leaves: 2, variant: 1 },
+    { type: 'daisy', nx: 0.46, ny: -0.38, r: 0.090, stem: 0.36, phase: 4.2, leaves: 2, variant: 1 },
+    { type: 'cosmos', nx: -0.30, ny: 0.42, r: 0.096, stem: 0.26, phase: 0.6, leaves: 2, variant: 1 },
+    { type: 'buttercup', nx: 0.32, ny: 0.58, r: 0.078, stem: 0.22, phase: 5.1, leaves: 2, variant: 1 },
+    { type: 'cornflower', nx: 0.74, ny: -0.06, r: 0.080, stem: 0.32, phase: 1.5, leaves: 2, variant: 1 },
+    { type: 'aster', nx: -0.74, ny: -0.04, r: 0.078, stem: 0.32, phase: 2.4, leaves: 2, variant: 1 },
+    { type: 'daisy', nx: 0.70, ny: 0.40, r: 0.072, stem: 0.24, phase: 3.8, leaves: 2, variant: 2 },
+    { type: 'poppy', nx: -0.68, ny: 0.36, r: 0.074, stem: 0.25, phase: 4.6, leaves: 2, variant: 2 },
+    { type: 'bud', nx: -0.04, ny: 0.22, r: 0.048, stem: 0.30, phase: 1.1, leaves: 2, variant: 0 },
+    { type: 'bud', nx: 0.28, ny: -0.02, r: 0.042, stem: 0.30, phase: 2.5, leaves: 1, variant: 1 }
+  ];
+
+  const INSECTS = [
+    { kind: 'butterfly', style: 'monarch', cx: 0.36, cy: 0.22, rx: 0.13, ry: 0.055, speed: 0.46, phase: 0.5, size: 0.078, path: 'eight' },
+    { kind: 'butterfly', style: 'blue', cx: 0.64, cy: 0.34, rx: 0.11, ry: 0.07, speed: 0.52, phase: 2.1, size: 0.068, path: 'loop' },
+    { kind: 'butterfly', style: 'yellow', cx: 0.28, cy: 0.30, rx: 0.09, ry: 0.06, speed: 0.40, phase: 3.6, size: 0.062, path: 'eight' },
+    { kind: 'bee', cx: 0.42, cy: 0.36, rx: 0.10, ry: 0.06, speed: 0.72, phase: 0.4, size: 0.062, path: 'loop' },
+    { kind: 'bee', cx: 0.62, cy: 0.30, rx: 0.09, ry: 0.055, speed: 0.84, phase: 2.2, size: 0.055, path: 'eight' },
+    { kind: 'bee', cx: 0.52, cy: 0.42, rx: 0.08, ry: 0.05, speed: 0.9, phase: 4.0, size: 0.050, path: 'loop' }
+  ];
+
+  let grass = [];
+  let motes = [];
+  let distant = [];
+
+  function buildStatic() {
+    const rand = mulberry32(7);
+    bg = document.createElement('canvas');
+    bg.width = Math.max(1, canvas.width);
+    bg.height = Math.max(1, canvas.height);
+    const b = bg.getContext('2d');
+    b.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const s = Math.min(W, H);
+
+    const sky = b.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, '#3ec6f8');
+    sky.addColorStop(0.28, '#7fd8fb');
+    sky.addColorStop(0.52, '#ffe7a8');
+    sky.addColorStop(0.68, '#d4ef86');
+    sky.addColorStop(1, '#7ac74a');
+    b.fillStyle = sky;
+    b.fillRect(0, 0, W, H);
+
+    const sunX = W * 0.76;
+    const sunY = H * 0.13;
+    const glow = b.createRadialGradient(sunX, sunY, s * 0.02, sunX, sunY, s * 0.62);
+    glow.addColorStop(0, 'rgba(255,255,245,0.98)');
+    glow.addColorStop(0.08, 'rgba(255,214,90,0.85)');
+    glow.addColorStop(0.22, 'rgba(255,190,60,0.32)');
+    glow.addColorStop(0.55, 'rgba(255,210,120,0.08)');
+    glow.addColorStop(1, 'rgba(255,210,120,0)');
+    b.fillStyle = glow;
+    b.fillRect(0, 0, W, H);
+
+    b.save();
+    b.translate(sunX, sunY);
+    b.globalAlpha = 0.09;
+    b.fillStyle = '#ffe082';
+    for (let i = 0; i < 9; i++) {
+      b.rotate(Math.PI / 4.5);
+      b.beginPath();
+      b.moveTo(0, 0);
+      b.lineTo(s * 1.55, s * 0.035);
+      b.lineTo(s * 1.55, -s * 0.035);
+      b.closePath();
+      b.fill();
+    }
+    b.restore();
+
+    b.beginPath();
+    b.arc(sunX, sunY, s * 0.052, 0, Math.PI * 2);
+    b.fillStyle = '#fff8e1';
+    b.fill();
+    b.beginPath();
+    b.arc(sunX, sunY, s * 0.032, 0, Math.PI * 2);
+    b.fillStyle = '#ffffff';
+    b.fill();
+
+    const horizon = H * 0.40;
+    function hill(y, amp, freq, color) {
+      b.beginPath();
+      b.moveTo(0, H);
+      b.lineTo(0, y);
+      for (let x = 0; x <= W; x += 16) {
+        const yy = y
+          + Math.sin(x * freq + 1.2) * amp
+          + Math.sin(x * freq * 0.37 + 0.4) * amp * 0.45;
+        b.lineTo(x, yy);
+      }
+      b.lineTo(W, H);
+      b.closePath();
+      b.fillStyle = color;
+      b.fill();
+    }
+    hill(horizon, s * 0.035, 0.006, '#9ccc65');
+    hill(horizon + s * 0.06, s * 0.045, 0.008, '#7cb342');
+    hill(horizon + s * 0.13, s * 0.04, 0.01, '#66bb3a');
+    hill(H * 0.72, s * 0.03, 0.012, '#57a832');
+
+    const sunPatch = b.createRadialGradient(W * 0.68, H * 0.58, 10, W * 0.68, H * 0.62, s * 0.48);
+    sunPatch.addColorStop(0, 'rgba(255, 236, 150, 0.28)');
+    sunPatch.addColorStop(1, 'rgba(255, 236, 150, 0)');
+    b.fillStyle = sunPatch;
+    b.fillRect(0, 0, W, H);
+
+    distant = [];
+    const colors = ['#ff5252', '#ff4081', '#ffd600', '#7c4dff', '#42a5f5', '#ffffff', '#ff6d00', '#69f0ae'];
+    for (let i = 0; i < 54; i++) {
+      const y = horizon + rand() * (H * 0.95 - horizon);
+      const depth = (y - horizon) / (H - horizon);
+      distant.push({
+        x: rand() * W,
+        y: y,
+        r: (2.5 + depth * 11) * (0.7 + rand() * 0.6),
+        color: colors[(rand() * colors.length) | 0],
+        rot: rand() * 6.28,
+        petals: 5 + ((rand() * 3) | 0),
+        alpha: 0.28 + depth * 0.45
+      });
+    }
+    for (const f of distant) {
+      b.save();
+      b.translate(f.x, f.y);
+      b.rotate(f.rot);
+      b.globalAlpha = f.alpha;
+      b.fillStyle = f.color;
+      for (let i = 0; i < f.petals; i++) {
+        b.rotate((Math.PI * 2) / f.petals);
+        b.beginPath();
+        b.ellipse(0, -f.r * 0.55, f.r * 0.32, f.r * 0.52, 0, 0, Math.PI * 2);
+        b.fill();
+      }
+      b.globalAlpha = Math.min(1, f.alpha + 0.15);
+      b.beginPath();
+      b.arc(0, 0, f.r * 0.28, 0, Math.PI * 2);
+      b.fillStyle = '#ffca28';
+      b.fill();
+      b.restore();
+    }
+
+    b.globalAlpha = 1;
+    b.strokeStyle = 'rgba(46, 110, 30, 0.35)';
+    b.lineCap = 'round';
+    for (let i = 0; i < 80; i++) {
+      const x = rand() * W;
+      const y = horizon + rand() * (H - horizon);
+      const h = 8 + rand() * 22;
+      b.beginPath();
+      b.moveTo(x, y);
+      b.quadraticCurveTo(x + (rand() - 0.5) * 10, y - h * 0.5, x + (rand() - 0.5) * 14, y - h);
+      b.lineWidth = 1 + rand();
+      b.stroke();
+    }
+
+    grass = [];
+    for (let i = 0; i < 64; i++) {
+      const edge = rand() < 0.62;
+      const x = edge ? (rand() < 0.5 ? rand() * 0.2 : 0.8 + rand() * 0.2) : 0.12 + rand() * 0.76;
+      const central = x > 0.28 && x < 0.72;
+      grass.push({
+        x: x,
+        base: 0.78 + rand() * 0.22,
+        h: central ? 0.045 + rand() * 0.07 : 0.08 + rand() * 0.16,
+        lean: (rand() - 0.5) * 0.7,
+        phase: rand() * 6.28,
+        w: 1.1 + rand() * 1.8,
+        shade: rand()
+      });
+    }
+    motes = [];
+    for (let i = 0; i < 26; i++) {
+      motes.push({
+        x: rand(),
+        y: rand(),
+        r: 1.1 + rand() * 2.1,
+        speed: 0.012 + rand() * 0.028,
+        phase: rand() * 6.28,
+        gold: rand() > 0.45
+      });
+    }
+  }
+
+  function traceLeaf(c, len, wid) {
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.bezierCurveTo(wid, -len * 0.22, wid * 0.72, -len * 0.68, wid * 0.08, -len);
+    c.bezierCurveTo(-wid * 0.15, -len * 0.78, -wid * 0.42, -len * 0.28, 0, 0);
+    c.closePath();
+  }
+
+  function drawLeaf(c, len, wid) {
+    traceLeaf(c, len, wid);
+    c.fillStyle = '#2e9a3a';
+    c.fill();
+    c.save();
+    c.clip();
+    c.fillStyle = 'rgba(198, 230, 120, 0.55)';
+    c.beginPath();
+    c.ellipse(wid * 0.25, -len * 0.48, wid * 0.45, len * 0.28, -0.5, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+    c.beginPath();
+    c.moveTo(0, -len * 0.04);
+    c.quadraticCurveTo(wid * 0.08, -len * 0.5, wid * 0.02, -len * 0.92);
+    c.strokeStyle = 'rgba(20, 80, 30, 0.35)';
+    c.lineWidth = Math.max(0.6, wid * 0.08);
+    c.stroke();
+  }
+
+  function qPoint(p0, p1, p2, t) {
+    const u = 1 - t;
+    return {
+      x: u * u * p0.x + 2 * u * t * p1.x + t * t * p2.x,
+      y: u * u * p0.y + 2 * u * t * p1.y + t * t * p2.y
+    };
+  }
+  function qTan(p0, p1, p2, t) {
+    const u = 1 - t;
+    return {
+      x: 2 * u * (p1.x - p0.x) + 2 * t * (p2.x - p1.x),
+      y: 2 * u * (p1.y - p0.y) + 2 * t * (p2.y - p1.y)
+    };
+  }
+
+  function drawStem(c, root, head, cp, stemW, leaves, phase, flutter) {
+    c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(root.x, root.y);
+    c.quadraticCurveTo(cp.x, cp.y, head.x, head.y);
+    c.strokeStyle = '#1f7a32';
+    c.lineWidth = stemW;
+    c.stroke();
+    c.strokeStyle = 'rgba(210, 235, 140, 0.55)';
+    c.lineWidth = Math.max(0.7, stemW * 0.28);
+    c.stroke();
+
+    const p0 = root, p1 = cp, p2 = head;
+    for (let i = 0; i < leaves; i++) {
+      const t = 0.32 + i * 0.18;
+      const p = qPoint(p0, p1, p2, t);
+      const tan = qTan(p0, p1, p2, t);
+      const ang = Math.atan2(tan.y, tan.x);
+      const side = i % 2 === 0 ? 1 : -1;
+      const len = stemW * (7.5 + (i % 3));
+      const wid = stemW * 2.4;
+      c.save();
+      c.translate(p.x, p.y);
+      c.rotate(ang + side * (0.95 + Math.sin(flutter + i) * 0.08));
+      c.scale(side, 1);
+      drawLeaf(c, len, wid);
+      c.restore();
+    }
+    return { p0, p1, p2 };
+  }
+
+  function petalFlutter(i, flutter) {
+    return Math.sin(flutter * 1.15 + i * 1.7) * 0.11;
+  }
+
+  function drawDaisy(c, s, flutter, variant) {
+    const n = variant === 1 ? 16 : 18;
+    const petal = variant === 2 ? '#fff4d6' : '#fffef8';
+    const blush = variant === 1 ? 'rgba(255, 171, 190, 0.45)' : 'rgba(255, 205, 214, 0.38)';
+    for (let i = 0; i < n; i++) {
+      c.save();
+      const len = s * (0.96 + Math.sin(i * 2.2 + 0.5) * 0.06);
+      const wid = s * 0.15;
+      c.rotate((Math.PI * 2 * i) / n + petalFlutter(i, flutter));
+      c.beginPath();
+      c.moveTo(-wid * 0.28, -s * 0.16);
+      c.quadraticCurveTo(wid * 1.05, -len * 0.58, 0, -len);
+      c.quadraticCurveTo(-wid * 1.05, -len * 0.58, wid * 0.28, -s * 0.16);
+      c.closePath();
+      c.fillStyle = petal;
+      c.fill();
+      c.strokeStyle = 'rgba(120, 150, 90, 0.28)';
+      c.lineWidth = Math.max(0.6, s * 0.012);
+      c.stroke();
+      c.beginPath();
+      c.ellipse(0, -len * 0.78, wid * 0.42, wid * 0.55, 0, 0, Math.PI * 2);
+      c.fillStyle = blush;
+      c.fill();
+      c.restore();
+    }
+    c.beginPath();
+    c.arc(0, 0, s * 0.30, 0, Math.PI * 2);
+    c.fillStyle = '#ffb300';
+    c.fill();
+    c.beginPath();
+    c.arc(0, 0, s * 0.22, 0, Math.PI * 2);
+    c.fillStyle = '#ff8f00';
+    c.fill();
+    for (let i = 0; i < 26; i++) {
+      const a = i * 2.399;
+      const rad = s * (0.04 + (i / 26) * 0.2);
+      c.beginPath();
+      c.arc(Math.cos(a) * rad, Math.sin(a) * rad, s * 0.02, 0, Math.PI * 2);
+      c.fillStyle = i % 3 === 0 ? '#e65100' : '#fdd835';
+      c.fill();
+    }
+    c.beginPath();
+    c.arc(-s * 0.06, -s * 0.06, s * 0.06, 0, Math.PI * 2);
+    c.fillStyle = 'rgba(255,255,255,0.45)';
+    c.fill();
+  }
+
+  function drawPoppy(c, s, flutter, variant) {
+    const cols = variant === 1
+      ? ['#ff6d00', '#ff9100', '#ff3d00', '#ffab40', '#f4511e']
+      : variant === 2
+        ? ['#ff4081', '#f50057', '#ff80ab', '#e91e63', '#ff5252']
+        : ['#ff3d4a', '#ff7043', '#f44336', '#ff8a65', '#e53935'];
+    c.save();
+    c.fillStyle = '#2e7d32';
+    for (let i = 0; i < 5; i++) {
+      c.rotate((Math.PI * 2) / 5);
+      c.beginPath();
+      c.ellipse(0, s * 0.18, s * 0.07, s * 0.14, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.restore();
+    const n = 5;
+    for (let i = 0; i < n; i++) {
+      c.save();
+      c.rotate((Math.PI * 2 * i) / n + Math.sin(i + flutter * 0.2) * 0.08 + petalFlutter(i, flutter) * 0.6);
+      const len = s * (1.02 + (i % 2) * 0.06);
+      const wid = s * 0.58;
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.bezierCurveTo(wid * 1.05, -len * 0.12, wid * 1.05, -len * 0.72, wid * 0.12, -len);
+      c.quadraticCurveTo(0, -len * 1.06, -wid * 0.12, -len);
+      c.bezierCurveTo(-wid * 1.05, -len * 0.72, -wid * 0.85, -len * 0.12, 0, 0);
+      c.closePath();
+      c.fillStyle = cols[i];
+      c.fill();
+      c.strokeStyle = 'rgba(255,255,255,0.28)';
+      c.lineWidth = Math.max(0.7, s * 0.015);
+      c.stroke();
+      c.beginPath();
+      c.moveTo(0, -s * 0.12);
+      c.quadraticCurveTo(wid * 0.08, -len * 0.5, 0, -len * 0.86);
+      c.strokeStyle = 'rgba(255,255,255,0.3)';
+      c.lineWidth = Math.max(0.6, s * 0.012);
+      c.stroke();
+      c.restore();
+    }
+    c.beginPath();
+    c.arc(0, 0, s * 0.2, 0, Math.PI * 2);
+    c.fillStyle = '#2a160f';
+    c.fill();
+    c.beginPath();
+    c.arc(0, 0, s * 0.1, 0, Math.PI * 2);
+    c.fillStyle = '#4e342e';
+    c.fill();
+    c.strokeStyle = '#fdd835';
+    c.fillStyle = '#fbc02d';
+    c.lineWidth = Math.max(1, s * 0.016);
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2 + 0.2;
+      c.beginPath();
+      c.moveTo(Math.cos(a) * s * 0.05, Math.sin(a) * s * 0.05);
+      c.lineTo(Math.cos(a) * s * 0.18, Math.sin(a) * s * 0.18);
+      c.stroke();
+      c.beginPath();
+      c.arc(Math.cos(a) * s * 0.18, Math.sin(a) * s * 0.18, s * 0.025, 0, Math.PI * 2);
+      c.fill();
+    }
+  }
+
+  function drawCosmos(c, s, flutter, variant) {
+    const a = variant ? '#ff80ab' : '#ff4081';
+    const bcol = variant ? '#f06292' : '#f50057';
+    c.save();
+    c.fillStyle = '#388e3c';
+    for (let i = 0; i < 6; i++) {
+      c.rotate(Math.PI / 3);
+      c.beginPath();
+      c.ellipse(0, s * 0.12, s * 0.05, s * 0.12, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.restore();
+    for (let i = 0; i < 8; i++) {
+      c.save();
+      c.rotate((Math.PI * 2 * i) / 8 + petalFlutter(i, flutter));
+      const len = s * (1.0 + Math.sin(i * 1.7) * 0.04);
+      c.beginPath();
+      c.moveTo(0, -s * 0.08);
+      c.bezierCurveTo(s * 0.24, -len * 0.32, s * 0.22, -len * 0.78, s * 0.07, -len);
+      c.lineTo(0, -len * 0.88);
+      c.lineTo(-s * 0.07, -len);
+      c.bezierCurveTo(-s * 0.22, -len * 0.78, -s * 0.24, -len * 0.32, 0, -s * 0.08);
+      c.closePath();
+      c.fillStyle = i % 2 ? a : bcol;
+      c.fill();
+      c.beginPath();
+      c.moveTo(0, -s * 0.16);
+      c.lineTo(0, -len * 0.84);
+      c.strokeStyle = 'rgba(255,255,255,0.38)';
+      c.lineWidth = Math.max(0.6, s * 0.014);
+      c.stroke();
+      c.restore();
+    }
+    c.beginPath();
+    c.arc(0, 0, s * 0.15, 0, Math.PI * 2);
+    c.fillStyle = '#fdd835';
+    c.fill();
+    c.strokeStyle = '#f9a825';
+    c.lineWidth = Math.max(0.8, s * 0.015);
+    for (let i = 0; i < 10; i++) {
+      const ang = (i / 10) * Math.PI * 2;
+      c.beginPath();
+      c.moveTo(Math.cos(ang) * s * 0.04, Math.sin(ang) * s * 0.04);
+      c.lineTo(Math.cos(ang) * s * 0.17, Math.sin(ang) * s * 0.17);
+      c.stroke();
+    }
+    c.beginPath();
+    c.arc(0, 0, s * 0.05, 0, Math.PI * 2);
+    c.fillStyle = '#f57f17';
+    c.fill();
+  }
+
+  function drawCornflower(c, s, flutter) {
+    c.beginPath();
+    c.ellipse(0, s * 0.08, s * 0.26, s * 0.16, 0, 0, Math.PI * 2);
+    c.fillStyle = '#2e7d32';
+    c.fill();
+    for (let layer = 0; layer < 2; layer++) {
+      const n = 20;
+      const len = s * (0.72 + layer * 0.26);
+      const col = layer ? '#5c6bc0' : '#3949ab';
+      const tip = layer ? '#c5cae9' : '#9fa8da';
+      for (let i = 0; i < n; i++) {
+        c.save();
+        c.rotate((i / n) * Math.PI * 2 + layer * 0.14 + petalFlutter(i + layer * 3, flutter) * 0.45);
+        c.beginPath();
+        c.moveTo(0, -s * 0.04);
+        c.quadraticCurveTo(s * 0.07, -len * 0.55, 0, -len);
+        c.quadraticCurveTo(-s * 0.07, -len * 0.55, 0, -s * 0.04);
+        c.fillStyle = col;
+        c.fill();
+        c.beginPath();
+        c.moveTo(-s * 0.055, -len + s * 0.08);
+        c.lineTo(0, -len - s * 0.02);
+        c.lineTo(s * 0.055, -len + s * 0.08);
+        c.fillStyle = tip;
+        c.fill();
+        c.restore();
+      }
+    }
+    c.beginPath();
+    c.arc(0, 0, s * 0.13, 0, Math.PI * 2);
+    c.fillStyle = '#1a237e';
+    c.fill();
+    c.beginPath();
+    c.arc(0, 0, s * 0.055, 0, Math.PI * 2);
+    c.fillStyle = '#e8eaf6';
+    c.fill();
+  }
+
+  function drawButtercup(c, s, flutter) {
+    for (let i = 0; i < 5; i++) {
+      c.save();
+      c.rotate((i / 5) * Math.PI * 2 + petalFlutter(i, flutter));
+      c.beginPath();
+      c.ellipse(0, -s * 0.42, s * 0.30, s * 0.40, 0, 0, Math.PI * 2);
+      c.fillStyle = i % 2 ? '#ffee58' : '#ffd600';
+      c.fill();
+      c.strokeStyle = 'rgba(255, 160, 0, 0.35)';
+      c.lineWidth = Math.max(0.7, s * 0.016);
+      c.stroke();
+      c.beginPath();
+      c.ellipse(-s * 0.06, -s * 0.52, s * 0.08, s * 0.13, -0.45, 0, Math.PI * 2);
+      c.fillStyle = 'rgba(255,255,255,0.62)';
+      c.fill();
+      c.restore();
+    }
+    c.beginPath();
+    c.arc(0, 0, s * 0.16, 0, Math.PI * 2);
+    c.fillStyle = '#f9a825';
+    c.fill();
+    c.beginPath();
+    c.arc(0, 0, s * 0.07, 0, Math.PI * 2);
+    c.fillStyle = '#ef6c00';
+    c.fill();
+    c.beginPath();
+    c.arc(-s * 0.04, -s * 0.04, s * 0.03, 0, Math.PI * 2);
+    c.fillStyle = 'rgba(255,255,255,0.7)';
+    c.fill();
+  }
+
+  function drawAster(c, s, flutter, variant) {
+    const cols = variant ? ['#7e57c2', '#b388ff'] : ['#7c4dff', '#b388ff'];
+    const n = 22;
+    for (let layer = 0; layer < 2; layer++) {
+      for (let i = 0; i < n; i++) {
+        c.save();
+        c.rotate((i / n) * Math.PI * 2 + layer * 0.12 + petalFlutter(i, flutter) * 0.5);
+        const len = s * (0.78 + layer * 0.2 + Math.sin(i) * 0.04);
+        const wid = s * 0.07;
+        c.beginPath();
+        c.moveTo(0, -s * 0.08);
+        c.quadraticCurveTo(wid, -len * 0.55, 0, -len);
+        c.quadraticCurveTo(-wid, -len * 0.55, 0, -s * 0.08);
+        c.fillStyle = cols[layer];
+        c.fill();
+        c.restore();
+      }
+    }
+    c.beginPath();
+    c.arc(0, 0, s * 0.2, 0, Math.PI * 2);
+    c.fillStyle = '#ffca28';
+    c.fill();
+    c.beginPath();
+    c.arc(0, 0, s * 0.1, 0, Math.PI * 2);
+    c.fillStyle = '#ff8f00';
+    c.fill();
+  }
+
+  function drawBud(c, s, variant) {
+    c.fillStyle = '#2e7d32';
+    c.beginPath();
+    c.ellipse(0, s * 0.15, s * 0.28, s * 0.42, 0, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = variant ? '#ff80ab' : '#ff5252';
+    c.beginPath();
+    c.ellipse(0, -s * 0.22, s * 0.22, s * 0.36, 0, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = '#1b5e20';
+    c.lineWidth = Math.max(1, s * 0.06);
+    c.beginPath();
+    c.moveTo(-s * 0.16, -s * 0.05);
+    c.quadraticCurveTo(0, -s * 0.28, s * 0.16, -s * 0.05);
+    c.stroke();
+  }
+
+  function drawFlowerHead(c, type, s, flutter, variant) {
+    if (type === 'daisy') drawDaisy(c, s, flutter, variant);
+    else if (type === 'poppy') drawPoppy(c, s, flutter, variant);
+    else if (type === 'cosmos') drawCosmos(c, s, flutter, variant);
+    else if (type === 'cornflower') drawCornflower(c, s, flutter);
+    else if (type === 'buttercup') drawButtercup(c, s, flutter);
+    else if (type === 'aster') drawAster(c, s, flutter, variant);
+    else drawBud(c, s, variant);
+  }
+
+  function traceUpper(c, s) {
+    c.beginPath();
+    c.moveTo(0, -s * 0.06);
+    c.bezierCurveTo(s * 0.22, -s * 0.62, s * 0.95, -s * 0.92, s * 1.18, -s * 0.42);
+    c.bezierCurveTo(s * 1.28, -s * 0.12, s * 0.78, s * 0.02, s * 0.32, -s * 0.02);
+    c.bezierCurveTo(s * 0.12, -s * 0.04, 0, -s * 0.05, 0, -s * 0.06);
+    c.closePath();
+  }
+  function traceLower(c, s) {
+    c.beginPath();
+    c.moveTo(0, s * 0.02);
+    c.bezierCurveTo(s * 0.28, s * 0.16, s * 0.72, s * 0.2, s * 0.86, s * 0.5);
+    c.bezierCurveTo(s * 0.8, s * 0.9, s * 0.32, s * 0.74, s * 0.06, s * 0.26);
+    c.bezierCurveTo(0, s * 0.14, 0, s * 0.06, 0, s * 0.02);
+    c.closePath();
+  }
+
+  function drawButterfly(c, x, y, s, open, style, dir, tilt) {
+    const palettes = {
+      monarch: { fill: '#ff9800', edge: '#1a1a1a', spot: '#fff8e1', vein: '#1a1a1a' },
+      blue: { fill: '#2979ff', edge: '#0d47a1', spot: '#e3f2fd', vein: '#0d1b4a' },
+      yellow: { fill: '#ffee58', edge: '#212121', spot: '#ff6f00', vein: '#212121' }
+    };
+    const p = palettes[style];
+    c.save();
+    c.translate(x, y);
+    c.scale(dir, 1);
+    c.rotate(tilt);
+    c.save();
+    c.scale(open, 1);
+    for (const side of [1, -1]) {
+      c.save();
+      c.scale(side, 1);
+      traceUpper(c, s);
+      c.lineJoin = 'round';
+      c.lineWidth = s * 0.07;
+      c.strokeStyle = p.edge;
+      c.stroke();
+      c.fillStyle = p.fill;
+      c.fill();
+      traceLower(c, s);
+      c.stroke();
+      c.fill();
+      c.strokeStyle = p.vein;
+      c.lineWidth = Math.max(0.8, s * 0.025);
+      c.beginPath();
+      c.moveTo(s * 0.08, -s * 0.08);
+      c.lineTo(s * 0.72, -s * 0.55);
+      c.moveTo(s * 0.1, -s * 0.02);
+      c.lineTo(s * 0.95, -s * 0.22);
+      c.moveTo(s * 0.08, s * 0.08);
+      c.lineTo(s * 0.55, s * 0.42);
+      c.stroke();
+      c.fillStyle = p.spot;
+      c.beginPath();
+      c.arc(s * 0.78, -s * 0.38, s * 0.07, 0, Math.PI * 2);
+      c.arc(s * 0.58, -s * 0.2, s * 0.05, 0, Math.PI * 2);
+      c.fill();
+      if (style === 'yellow') {
+        c.fillStyle = '#212121';
+        c.beginPath();
+        c.arc(s * 1.02, -s * 0.4, s * 0.12, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.restore();
+    }
+    c.restore();
+    c.fillStyle = '#3e2723';
+    c.beginPath();
+    c.ellipse(0, 0.02 * s, s * 0.065, s * 0.36, 0, 0, Math.PI * 2);
+    c.fill();
+    c.beginPath();
+    c.arc(0, -s * 0.34, s * 0.07, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = '#3e2723';
+    c.lineWidth = Math.max(1, s * 0.022);
+    c.beginPath();
+    c.moveTo(0, -s * 0.38);
+    c.quadraticCurveTo(-s * 0.16, -s * 0.62, -s * 0.26, -s * 0.74);
+    c.moveTo(0, -s * 0.38);
+    c.quadraticCurveTo(s * 0.16, -s * 0.62, s * 0.26, -s * 0.74);
+    c.stroke();
+    c.beginPath();
+    c.arc(-s * 0.26, -s * 0.74, s * 0.03, 0, Math.PI * 2);
+    c.arc(s * 0.26, -s * 0.74, s * 0.03, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+  }
+
+  function drawBee(c, x, y, s, dir, tilt, flap) {
+    c.save();
+    c.translate(x, y);
+    c.scale(dir, 1);
+    c.rotate(tilt);
+    c.save();
+    c.globalAlpha = 0.55;
+    c.fillStyle = '#e3f2fd';
+    const lift = Math.sin(flap) * s * 0.12;
+    c.beginPath();
+    c.ellipse(-s * 0.02, -s * 0.28 - lift, s * 0.36, s * 0.16, -0.5, 0, Math.PI * 2);
+    c.fill();
+    c.beginPath();
+    c.ellipse(s * 0.16, -s * 0.22 + lift * 0.4, s * 0.28, s * 0.12, 0.35, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+    c.save();
+    c.beginPath();
+    c.ellipse(-s * 0.08, 0, s * 0.42, s * 0.2, 0, 0, Math.PI * 2);
+    c.clip();
+    c.fillStyle = '#fdd835';
+    c.fillRect(-s, -s, s * 2, s * 2);
+    c.fillStyle = '#212121';
+    for (let i = 0; i < 4; i++) {
+      c.fillRect(-s * 0.46 + i * s * 0.2, -s, s * 0.07, s * 2);
+    }
+    c.restore();
+    c.fillStyle = '#6d4c41';
+    c.beginPath();
+    c.ellipse(s * 0.28, 0, s * 0.16, s * 0.17, 0, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#3e2723';
+    c.beginPath();
+    c.arc(s * 0.44, 0, s * 0.1, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#fff';
+    c.beginPath();
+    c.arc(s * 0.48, -s * 0.03, s * 0.025, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = '#3e2723';
+    c.lineWidth = Math.max(0.8, s * 0.03);
+    c.beginPath();
+    c.moveTo(s * 0.48, -s * 0.06);
+    c.quadraticCurveTo(s * 0.42, -s * 0.22, s * 0.32, -s * 0.24);
+    c.moveTo(s * 0.5, -s * 0.02);
+    c.quadraticCurveTo(s * 0.62, -s * 0.16, s * 0.6, -s * 0.26);
+    c.stroke();
+    c.restore();
+  }
+
+  function insectState(ins, t, wind, s) {
+    const tt = t * ins.speed + ins.phase;
+    let x = ins.cx * W + Math.sin(tt) * ins.rx * W;
+    let y = ins.cy * H + Math.sin(tt * 2) * ins.ry * H;
+    let dx = Math.cos(tt) * ins.rx * W * ins.speed;
+    let dy = Math.cos(tt * 2) * 2 * ins.ry * H * ins.speed;
+    if (ins.path === 'eight') {
+      y = ins.cy * H + Math.sin(tt) * Math.cos(tt) * ins.ry * H * 1.6;
+      dy = (Math.cos(tt) * Math.cos(tt) - Math.sin(tt) * Math.sin(tt)) * ins.ry * H * 1.6 * ins.speed;
+    }
+    const gust = wind * s * 0.045 + Math.sin(t * 2.2 + ins.phase) * s * 0.01;
+    x += gust;
+    y += Math.sin(t * 1.5 + ins.phase * 1.3) * s * 0.008;
+    const padX = s * 0.08;
+    const padY = s * 0.06;
+    x = Math.max(padX, Math.min(W - padX, x));
+    y = Math.max(padY, Math.min(H - padY, y));
+    return { x, y, dx, dy };
+  }
+
+  function drawBigLeaf(c, x, y, len, rot, wind, t, phase) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(rot + wind * 0.12 + Math.sin(t * 1.2 + phase) * 0.05);
+    drawLeaf(c, len, len * 0.38);
+    c.restore();
+  }
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.max(1, Math.floor(W * dpr));
+    canvas.height = Math.max(1, Math.floor(H * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    buildStatic();
+  }
+
+  let started = 0;
+  function frame(ts) {
+    if (!started) started = ts;
+    const t = (ts - started) / 1000 + 1.35;
+    const gust = Math.sin(t * 0.52) * Math.sin(t * 1.15);
+    const wind = Math.sin(t * 0.78) * 0.62 + Math.sin(t * 1.63) * 0.28 + gust * 0.38;
+    const s = Math.min(W, H);
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#7ac74a';
+    ctx.fillRect(0, 0, W, H);
+    if (bg) ctx.drawImage(bg, 0, 0, W, H);
+
+    const clouds = [
+      { b: 0.12, y: 0.11, sc: 0.09, sp: 0.018 },
+      { b: 0.48, y: 0.07, sc: 0.11, sp: 0.012 },
+      { b: 0.78, y: 0.15, sc: 0.075, sp: 0.02 }
+    ];
+    for (const cl of clouds) {
+      const x = ((cl.b + t * cl.sp) % 1.25 - 0.12) * W + wind * 8;
+      const y = cl.y * H + Math.sin(t * 0.3 + cl.b * 8) * 4;
+      const sc = cl.sc * s;
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      const puffs = [[0, 0, 1], [0.78, -0.22, 0.72], [-0.7, 0.06, 0.62], [0.38, 0.16, 0.55], [-0.18, -0.2, 0.5]];
+      for (const [px, py, ps] of puffs) {
+        ctx.beginPath();
+        ctx.ellipse(x + px * sc, y + py * sc, sc * 0.52 * ps, sc * 0.34 * ps, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    const margin = 30;
+    const smallR = s * 0.1;
+    const spread = Math.max(40, Math.min(W / 2 - margin - smallR, s * 0.82));
+    const ySpread = Math.min(s * 0.13, H * 0.11);
+    const cx = W * 0.5;
+    const cy = H * 0.48;
+
+    const ground = [];
+    const blooms = [];
+
+    for (const g of grass) {
+      const x = g.x * W;
+      const baseY = g.base * H;
+      const h = g.h * s;
+      const sway = wind * 0.35 + Math.sin(t * 1.5 + g.phase) * 0.18;
+      ground.push({
+        y: baseY,
+        draw: function () {
+          const tipX = x + Math.sin(sway + g.lean) * h;
+          const tipY = baseY - Math.cos(sway * 0.5) * h;
+          ctx.beginPath();
+          ctx.moveTo(x, baseY);
+          ctx.quadraticCurveTo(x + g.lean * h * 0.4 + sway * h * 0.2, baseY - h * 0.55, tipX, tipY);
+          ctx.strokeStyle = g.shade > 0.66 ? '#8bc34a' : g.shade > 0.33 ? '#43a047' : '#2e7d32';
+          ctx.lineWidth = g.w;
+          ctx.lineCap = 'round';
+          ctx.stroke();
+        }
+      });
+    }
+
+    ground.push({
+      y: H * 0.9,
+      draw: function () {
+        drawBigLeaf(ctx, W * 0.06, H * 0.9, s * 0.22, -0.9, wind, t, 0.2);
+        drawBigLeaf(ctx, W * 0.94, H * 0.92, s * 0.2, -2.25, wind, t, 1.4);
+      }
+    });
+
+    for (const f of FLOWERS) {
+      const r = f.r * s;
+      let headX = cx + f.nx * spread;
+      let headY = cy + f.ny * ySpread;
+      let stemLen = f.stem * s;
+      const top = headY - r;
+      if (top < 16) headY += 16 - top;
+      if (headY + stemLen > H - 14) stemLen = Math.max(r * 0.8, H - 14 - headY);
+      const sway = wind * 0.11 + Math.sin(t * 0.95 + f.phase) * 0.055 + Math.sin(t * 2.1 + f.phase) * 0.02;
+      const rootX = headX - Math.sin(sway) * stemLen * 0.15;
+      const rootY = headY + Math.cos(sway) * stemLen;
+      headX = rootX + Math.sin(sway) * stemLen;
+      const cp = {
+        x: rootX + Math.sin(sway) * stemLen * 0.42 + Math.sin(f.phase) * r * 0.08,
+        y: rootY - stemLen * 0.52
+      };
+      const root = { x: rootX, y: rootY };
+      const head = { x: headX, y: headY };
+      const flutter = t * 4.2 + f.phase;
+      const stemW = Math.max(1.6, r * 0.055);
+      const tan = qTan(root, cp, head, 1);
+      const tilt = Math.atan2(tan.y, tan.x) + Math.PI / 2;
+      ground.push({
+        y: rootY,
+        draw: function () {
+          ctx.beginPath();
+          ctx.ellipse(root.x, root.y + 2, r * 0.45, r * 0.12, 0, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(30, 80, 20, 0.13)';
+          ctx.fill();
+          drawStem(ctx, root, head, cp, stemW, f.leaves, f.phase, flutter);
+        }
+      });
+      blooms.push({
+        y: headY,
+        draw: function () {
+          ctx.save();
+          ctx.translate(head.x, head.y);
+          ctx.rotate(tilt * 0.85 + Math.sin(flutter) * 0.03);
+          drawFlowerHead(ctx, f.type, r, flutter, f.variant);
+          ctx.restore();
+        }
+      });
+    }
+
+    ground.sort(function (a, b) { return a.y - b.y; });
+    for (let i = 0; i < ground.length; i++) ground[i].draw();
+    blooms.sort(function (a, b) { return a.y - b.y; });
+    for (let i = 0; i < blooms.length; i++) blooms[i].draw();
+
+    for (const ins of INSECTS) {
+      const st = insectState(ins, t, wind, s);
+      const dir = st.dx >= 0 ? 1 : -1;
+      const tilt = Math.max(-0.45, Math.min(0.45, st.dy / (Math.abs(st.dx) + 40) * 0.35));
+      const size = ins.size * s;
+      if (ins.kind === 'butterfly') {
+        const open = 0.7 + 0.3 * Math.sin(t * 11 + ins.phase);
+        drawButterfly(ctx, st.x, st.y, size, open, ins.style, dir, tilt);
+      } else {
+        drawBee(ctx, st.x, st.y, size, dir, tilt * 0.6, t * 28 + ins.phase);
+      }
+    }
+
+    for (const m of motes) {
+      const yy = ((m.y - t * m.speed) % 1 + 1) % 1;
+      const xx = (m.x + wind * 0.02 + Math.sin(t * 0.6 + m.phase) * 0.01 + 1) % 1;
+      ctx.beginPath();
+      ctx.arc(xx * W, yy * H, m.r, 0, Math.PI * 2);
+      ctx.fillStyle = m.gold ? 'rgba(255, 236, 160, 0.75)' : 'rgba(255,255,255,0.7)';
+      ctx.fill();
+    }
+
+    const wash = ctx.createRadialGradient(W * 0.76, H * 0.12, s * 0.05, W * 0.7, H * 0.2, s * 0.95);
+    wash.addColorStop(0, 'rgba(255, 220, 120, 0.16)');
+    wash.addColorStop(1, 'rgba(255, 220, 120, 0)');
+    ctx.fillStyle = wash;
+    ctx.fillRect(0, 0, W, H);
+
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/macro-wildflower-meadow/qwen3-6-35b-a3b-uncensored-hauhaucs-aggressive-cbf05e65ee/2026-05-30T04-17-59-111Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

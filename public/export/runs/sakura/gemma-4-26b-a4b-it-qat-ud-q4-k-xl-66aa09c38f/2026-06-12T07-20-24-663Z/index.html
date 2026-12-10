@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cherry Blossom Dream</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #fce4ec;
+        }
+        canvas {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="scene"></canvas>
+    <script>
+        const canvas = document.getElementById('scene');
+        const ctx = canvas.getContext('2d');
+
+        let width, height;
+        let petals = [];
+        let tree;
+
+        // Configuration
+        const PETAL_COUNT = 1500;
+        const COLORS = ['#ffb7c5', '#ffc0cb', '#ffe4e1', '#ffffff']; // Pink, light pink, misty rose, white
+
+        class Petal {
+            constructor() {
+                this.reset();
+            }
+
+            reset() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * -height;
+                this.vx = (Math.random() - 0.5) * 1.5;
+                this.vy = Math.random() * 1 + 0.5;
+                this.size = Math.random() * 3 + 2;
+                this.rotation = Math.random() * Math.PI * 2;
+                this.angularVelocity = (Math.random() - 0.5) * 0.05;
+                this.color = COLORS[Math.floor(Math.random() * COLORS.length)];
+            }
+
+            update(windX, windGust) {
+                this.x += this.vx + windX + windGust;
+                this.y += this.vy;
+                this.rotation += this.angularVelocity;
+
+                // Boundary check: wrap around horizontally
+                if (this.x < -20) this.x = width + 20;
+                if (this.x > width + 20) this.x = -20;
+                
+                // Reset if falls below screen
+                if (this.y > height) {
+                    this.reset();
+                    this.y = -10;
+                }
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.rotation);
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                // Petal shape: small ellipse
+                ctx.ellipse(0, 0, this.size, this.size * 1.5, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        class Tree {
+            constructor() {
+                this.init();
+            }
+
+            init() {
+                const marginY = height * 0.1;
+                const trunkBaseX = width / 2;
+                // Trunk base near bottom, but not below viewport
+                const trunkBaseY = height - marginY - 20;
+
+                this.branches = [];
+                this.blossoms = [];
+
+                // Ensure tree fits within ~70% of canvas height and ~80% width
+                // Using a stable recursive generation
+                this.generate(trunkBaseX, trunkBaseY, -Math.PI / 2, height * 0.18, 15, 7);
+            }
+
+            generate(x, y, angle, length, thickness, depth) {
+                const endX = x + Math.cos(angle) * length;
+                const endY = y + Math.sin(angle) * length;
+
+                this.branches.push({ x1: x, y1: y, x2: endX, y2: endY, thickness });
+
+                if (depth > 0) {
+                    const numChildren = depth < 3 ? 2 : 3;
+                    for (let i = 0; i < numChildren; i++) {
+                        // Spread branches out to create a full crown
+                        const spread = (i / (numChildren - 1) - 0.5) * 1.4;
+                        const newAngle = angle + spread + (Math.random() - 0.5) * 0.2;
+                        const newLength = length * (0.65 + Math.random() * 0.1);
+                        this.generate(endX, endY, newAngle, newLength, thickness * 0.7, depth - 1);
+                    }
+                } else {
+                    // Add blossoms at the tips of branches
+                    for (let i = 0; i < 12; i++) {
+                        this.blossoms.push({
+                            x: endX + (Math.random() - 0.5) * 40,
+                            y: endY + (Math.random() - 0.5) * 40,
+                            size: Math.random() * 3 + 2,
+                            color: COLORS[Math.floor(Math.random() * COLORS.length)],
+                            offset: Math.random() * Math.PI * 2
+                        });
+                    }
+                }
+            }
+
+            draw(ctx) {
+                // Draw branches (dark elegant lines)
+                ctx.lineCap = 'round';
+                for (const b of this.branches) {
+                    ctx.beginPath();
+                    ctx.moveTo(b.x1, b.y1);
+                    ctx.lineTo(b.x2, b.y2);
+                    ctx.strokeStyle = '#3e2723'; 
+                    ctx.lineWidth = b.thickness;
+                    ctx.stroke();
+                }
+
+                // Draw blossoms (static on tree)
+                for (const b of this.blossoms) {
+                    ctx.fillStyle = b.color;
+                    ctx.beginPath();
+                    ctx.arc(b.x, b.y, b.size, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+        }
+
+        function drawBackground() {
+            // Sky gradient: light pink to lavender
+            const gradient = ctx.createLinearGradient(0, 0, 0, height);
+            gradient.addColorStop(0, '#ffdef2'); 
+            gradient.addColorStop(1, '#e6e6fa');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, width, height);
+
+            // Subtle sunlight from top right
+            const sunGradient = ctx.createRadialGradient(
+                width * 0.85, height * 0.1, 20,
+                width * 0.85, height * 0.1, 600
+            );
+            sunGradient.addColorStop(0, 'rgba(255, 255, 230, 0.4)');
+            sunGradient.addColorStop(1, 'rgba(255, 255, 230, 0)');
+            ctx.fillStyle = sunGradient;
+            ctx.fillRect(0, 0, width, height);
+
+            // Distant mountains (misty)
+            drawMountainLayer('#f8bbd0', 0.4, 0.65, 0.3);
+            drawMountainLayer('#f48fb1', 0.2, 0.75, 0.4);
+        }
+
+        function drawMountainLayer(color, opacity, heightFactor, scale) {
+            ctx.fillStyle = color;
+            ctx.globalAlpha = opacity;
+            ctx.beginPath();
+            ctx.moveTo(-width * 0.2, height);
+            for (let x = -width * 0.1; x <= width * 1.1; x += 50) {
+                const y = height * heightFactor + Math.sin(x * scale) * 50 + Math.cos(x * 0.01) * 20;
+                ctx.lineTo(x, y);
+            }
+            ctx.lineTo(width * 1.1, height);
+            ctx.fill();
+            ctx.globalAlpha = 1.0;
+        }
+
+        function drawGround() {
+            const grad = ctx.createLinearGradient(0, height - 60, 0, height);
+            grad.addColorStop(0, 'rgba(255, 182, 193, 0)');
+            grad.addColorStop(1, 'rgba(255, 182, 193, 0.4)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, height - 60, width, 60);
+        }
+
+        function init() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+            
+            petals = [];
+            for (let i = 0; i < PETAL_COUNT; i++) {
+                petals.push(new Petal());
+            }
+
+            tree = new Tree();
+        }
+
+        function animate() {
+            drawBackground();
+            drawGround();
+            if (tree) tree.draw(ctx);
+
+            // Wind logic: smooth sinusoidal drift + random gusts
+            const time = Date.now() * 0.001;
+            const windX = Math.sin(time * 0.5) * 0.3; // Constant gentle breeze
+            const windGust = Math.sin(time * 2.0) > 0.9 ? Math.sin(time * 2.0) * 1.5 : 0;
+
+            for (const petal of petals) {
+                petal.update(windX, windGust);
+                petal.draw();
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        window.addEventListener('resize', () => {
+            init();
+        });
+
+        init();
+        animate();
+    </script>
+</body>
+</html>

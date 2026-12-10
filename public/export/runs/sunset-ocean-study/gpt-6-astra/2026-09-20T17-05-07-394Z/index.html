@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Last Light — Ocean Sunset</title>
+<style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#ad737c}canvas{display:block;width:100%;height:100%} .label{position:fixed;left:32px;bottom:27px;color:#ffe0bd99;font:10px/1.6 Georgia,serif;letter-spacing:4px;pointer-events:none} @media(max-width:600px){.label{left:20px;bottom:20px;font-size:8px}}
+</style>
+</head>
+<body>
+<canvas id="ocean" aria-label="Animated amber sunset over rolling ocean waves, with a shimmering path of sunlight" role="img"></canvas>
+<script>
+(()=>{'use strict';
+const canvas=document.getElementById('ocean');
+const gl=canvas.getContext('webgl',{alpha:false,antialias:false,powerPreference:'low-power'});
+if(!gl)return;
+const vertex=`attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`;
+const fragment=`precision highp float;
+uniform vec2 resolution;uniform float time;
+#define PI 3.14159265
+float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+float fbm(vec2 p){return .55*noise(p)+.27*noise(p*2.03)+.13*noise(p*4.07)+.05*noise(p*8.1);}
+float wave(vec2 p){float t=time;return .26*sin(p.y*.72+t*.70+.4*sin(p.x*.24))+.13*sin(p.y*1.31-p.x*.38+t*.97)+.065*sin(p.y*2.64+p.x*.74+t*1.31)+.029*sin(p.y*5.5-p.x*1.5+t*1.72);}
+vec3 normalAt(vec2 p,float dist){float e=.035;vec3 n=normalize(vec3(wave(p-vec2(e,0))-wave(p+vec2(e,0)),2.*e,wave(p-vec2(0,e))-wave(p+vec2(0,e))));float fine=1.-smoothstep(15.,150.,dist);n.x+=fine*.026*sin(p.x*16.+p.y*11.+time*1.3);n.z+=fine*.034*sin(p.y*23.+p.x*9.+time*2.);return normalize(n);}
+vec3 sky(vec3 d,bool sun){float y=max(d.y,0.);float h=1.-exp(-y*4.);vec3 c=mix(vec3(1.,.64,.39),vec3(.42,.37,.58),h);float glow=exp(-abs(d.x)*3.5-y*5.);c+=vec3(.19,.105,.01)*glow;
+// Long, softly torn cloud banks, lit from underneath.
+vec2 p=vec2(d.x*3.4+time*.0015,d.y*25.);float f=fbm(p+vec2(7.3,1.2));float cloud=smoothstep(.48,.70,f)*smoothstep(.018,.075,y)*(1.-smoothstep(.55,.85,y));vec3 cc=mix(vec3(.78,.40,.42),vec3(.53,.40,.56),smoothstep(.04,.5,y));float edge=smoothstep(.45,.57,f)*(1.-smoothstep(.57,.66,f));cc+=edge*vec3(.29,.15,.075)*exp(-y*3.);c=mix(c,cc,cloud*.64);
+float thin=fbm(vec2(d.x*4.+18.,d.y*70.+3.));float streak=smoothstep(.57,.75,thin)*exp(-pow((y-.10)/.105,2.));c=mix(c,vec3(.96,.55,.38),streak*.30);
+if(sun){float r=length(vec2(d.x,d.y-.014));float disc=1.-smoothstep(.060,.062,r);c+=vec3(.22,.12,.025)*exp(-r*13.);c=mix(c,vec3(1.,.89,.57),disc);}
+return c;}
+void main(){vec2 q=(gl_FragCoord.xy-.5*resolution)/resolution.y;vec3 rd=normalize(vec3(q.x,q.y-.065,1.22));vec3 color;
+if(rd.y>=0.)color=sky(rd,true);else{
+vec3 ro=vec3(0.,2.7,0.);float farT=min(900.,3.3/max(-rd.y,.0001));float nearT=0.;float hn=ro.y-wave(ro.xz);float hf=(ro+rd*farT).y-wave((ro+rd*farT).xz);float t=farT;
+for(int i=0;i<11;i++){t=mix(nearT,farT,clamp(hn/(hn-hf),.02,.98));vec3 pt=ro+rd*t;float ht=pt.y-wave(pt.xz);if(ht>0.){nearT=t;hn=ht;}else{farT=t;hf=ht;}}
+vec3 pos=ro+rd*t;vec3 n=normalAt(pos.xz,t);vec3 reflection=reflect(rd,n);float fres=pow(1.-max(dot(-rd,n),0.),3.);vec3 reflected=sky(vec3(reflection.x,abs(reflection.y)*.8,reflection.z),false);
+vec3 base=mix(vec3(.22,.18,.29),vec3(.43,.28,.36),.5+.5*sin(pos.y*2.));color=mix(base,reflected,.33+.49*fres);
+// A broad specular lobe and sharp broken glints form the sun's path.
+vec3 light=normalize(vec3(0.,.014,1.));vec3 halfV=normalize(light-rd);float ndh=max(dot(n,halfV),0.);float rough=.021+.009*(1.-fres);float spec=exp((ndh-1.)/rough/rough);float broad=exp((ndh-1.)/.010);float path=exp(-pow(reflection.x/.105,2.));color+=vec3(1.,.43,.14)*broad*.20*path;float reflectedDisk=1.-smoothstep(.043,.082,length(vec2(reflection.x,reflection.y-.014)));color+=vec3(1.,.64,.25)*(spec*.60+reflectedDisk*.57);
+// Muted troughs and warm light on the unbroken rolling crests.
+color*=.91+.09*smoothstep(-.3,.3,pos.y);float haze=1.-exp(-t*.007);color=mix(color,vec3(.86,.48,.39),haze*.36);float horizonFade=smoothstep(170.,850.,t);color=mix(color,vec3(.85,.49,.40),horizonFade*.52);
+}
+// Gentle film grain avoids sterile gradients without adding visual clutter.
+float grain=(hash(gl_FragCoord.xy)-.5)/255.;color+=grain;gl_FragColor=vec4(clamp(color,0.,1.),1.);
+}`;
+function shader(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
+const program=gl.createProgram();gl.attachShader(program,shader(gl.VERTEX_SHADER,vertex));gl.attachShader(program,shader(gl.FRAGMENT_SHADER,fragment));gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));gl.useProgram(program);
+const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),gl.STATIC_DRAW);const a=gl.getAttribLocation(program,'a');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
+const res=gl.getUniformLocation(program,'resolution'),clock=gl.getUniformLocation(program,'time');function resize(){const scale=Math.min(devicePixelRatio||1,1.25,1300/innerWidth);canvas.width=Math.round(innerWidth*scale);canvas.height=Math.round(innerHeight*scale);gl.viewport(0,0,canvas.width,canvas.height);gl.uniform2f(res,canvas.width,canvas.height);}addEventListener('resize',resize);resize();const start=performance.now();function frame(now){gl.uniform1f(clock,(now-start)/1000);gl.drawArrays(gl.TRIANGLES,0,6);requestAnimationFrame(frame);}requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

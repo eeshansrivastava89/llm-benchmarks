@@ -22,8 +22,8 @@
   "runDirectory": "export/runs/snow-globe-village/qwen3-6-27b-mtplx-optimized-speed-f08860801f/2026-06-20T06-01-28-613Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

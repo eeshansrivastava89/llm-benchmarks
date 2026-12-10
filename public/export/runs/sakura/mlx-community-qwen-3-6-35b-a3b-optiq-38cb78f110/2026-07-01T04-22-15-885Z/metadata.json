@@ -22,8 +22,8 @@
   "runDirectory": "export/runs/sakura/mlx-community-qwen-3-6-35b-a3b-optiq-38cb78f110/2026-07-01T04-22-15-885Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

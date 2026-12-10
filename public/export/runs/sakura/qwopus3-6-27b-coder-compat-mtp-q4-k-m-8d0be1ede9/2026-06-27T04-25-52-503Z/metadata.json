@@ -22,8 +22,8 @@
   "runDirectory": "export/runs/sakura/qwopus3-6-27b-coder-compat-mtp-q4-k-m-8d0be1ede9/2026-06-27T04-25-52-503Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

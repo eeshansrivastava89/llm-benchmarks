@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/sakura/omen-alpha/2026-09-17T16-51-33-889Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

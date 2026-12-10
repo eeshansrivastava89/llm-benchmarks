@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ocean Sunset Animation</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #050a18;
+        }
+        canvas {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+<canvas id="sunsetCanvas"></canvas>
+
+<script>
+    const canvas = document.getElementById('sunsetCanvas');
+    const ctx = canvas.getContext('2d');
+
+    let width, height, horizonY;
+    let time = 0;
+
+    function resize() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        canvas.width = width;
+        canvas.height = height;
+        horizonY = height * 0.65;
+    }
+
+    window.addEventListener('resize', resize);
+    resize();
+
+    const colors = {
+        skyTop: '#1a237e',
+        skyMid: '#4a148c',
+        skyHorizon: '#ff8a65',
+        sun: '#fff9c4',
+        waterDeep: '#311b92',
+        waterMid: '#7e57c2',
+        waterFront: '#5c6bc0',
+    };
+
+    function drawSky() {
+        const skyGradient = ctx.createLinearGradient(0, 0, 0, horizonY);
+        skyGradient.addColorStop(0, colors.skyTop);
+        skyGradient.addColorStop(0.6, colors.skyMid);
+        skyGradient.addColorStop(1, colors.skyHorizon);
+        ctx.fillStyle = skyGradient;
+        ctx.fillRect(0, 0, width, horizonY);
+
+        const sunRadius = Math.min(width, height) * 0.15;
+        const sunX = width * 0.5;
+        const sunY_correct = horizonY + (sunRadius * 0.33);
+
+        const glow = ctx.createRadialGradient(sunX, sunY_correct, sunRadius * 0.5, sunX, sunY_correct, sunRadius * 2);
+        glow.addColorStop(0, 'rgba(255, 249, 196, 0.5)');
+        glow.addColorStop(0.3, 'rgba(255, 167, 38, 0.3)');
+        glow.addColorStop(1, 'rgba(255, 167, 38, 0)');
+
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(sunX, sunY_correct, sunRadius * 2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = colors.sun;
+        ctx.beginPath();
+        ctx.arc(sunX, sunY_correct, sunRadius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 5; i++) {
+            const angle = (i / 5) * Math.PI - Math.PI/2 + (Math.sin(time*0.1)*0.1);
+            const rayLen = sunRadius * 3;
+            const rayGrad = ctx.createLinearGradient(sunX, sunY_correct, sunX + Math.cos(angle) * rayLen, sunY_correct + Math.sin(angle) * rayLen);
+            rayGrad.addColorStop(0, 'rgba(255, 249, 196, 0.1)');
+            rayGrad.addColorStop(1, 'rgba(255, 249, 196, 0)');
+            ctx.strokeStyle = rayGrad;
+            ctx.lineWidth = 40;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(sunX, sunY_correct);
+            ctx.lineTo(sunX + Math.cos(angle) * rayLen, sunY_correct + Math.sin(angle) * rayLen);
+            ctx.stroke();
+        }
+        ctx.restore();
+    }
+
+    function drawClouds() {
+        for (let i = 0; i < 6; i++) {
+            const cx = (width * 0.1 + i * width * 0.15 + Math.sin(time * 0.05 + i) * 30) % (width * 1.2) - width * 0.1;
+            const cy = horizonY - 40 - (i * 20);
+            const cw = width * 0.4;
+            const ch = 20 + Math.sin(i) * 10;
+
+            const cloudGrad = ctx.createLinearGradient(cx, cy - ch/2, cx, cy + ch/2);
+            cloudGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+            cloudGrad.addColorStop(0.4, 'rgba(255, 255, 255, 0.15)');
+            cloudGrad.addColorStop(1, 'rgba(60, 30, 100, 0.3)');
+
+            ctx.fillStyle = cloudGrad;
+            drawEllipse(cx, cy, cw, ch);
+        }
+    }
+
+    function drawEllipse(x, y, w, h) {
+        ctx.beginPath();
+        ctx.ellipse(x, y, w / 2, h / 2, 0, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    function drawWater() {
+        const waterGrad = ctx.createLinearGradient(0, horizonY, 0, height);
+        waterGrad.addColorStop(0, colors.skyHorizon);
+        waterGrad.addColorStop(0.2, colors.waterMid);
+        waterGrad.addColorStop(1, colors.waterFront);
+        ctx.fillStyle = waterGrad;
+        ctx.fillRect(0, horizonY, width, height - horizonY);
+
+        const sunRadius = Math.min(width, height) * 0.15;
+        const sunX = width * 0.5;
+        const sunY_correct = horizonY + (sunRadius * 0.33);
+
+        for (let l = 0; l < 8; l++) {
+            const progress = l / 8;
+            const yBase = horizonY + (height - horizonY) * progress;
+            const amp = 4 + progress * 30;
+            const freq = 0.002 + progress * 0.006;
+            const speed = 0.4 + progress * 1.5;
+
+            ctx.beginPath();
+            ctx.moveTo(0, height);
+            ctx.lineTo(0, yBase);
+            for (let x = 0; x <= width; x += 20) {
+                const y = yBase + Math.sin(x * freq + time * speed + l) * amp;
+                ctx.lineTo(x, y);
+            }
+            ctx.lineTo(width, height);
+
+            const foamAlpha = 0.05 + progress * 0.2;
+            ctx.strokeStyle = `rgba(255, 255, 255, ${foamAlpha})`;
+            ctx.lineWidth = 1 + progress * 3;
+            ctx.stroke();
+        }
+
+        const shimmerWidthBase = sunRadius * 1.8;
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(sunX - shimmerWidthBase/2, horizonY);
+        ctx.lineTo(sunX + shimmerWidthBase/2, horizonY);
+        ctx.lineTo(width * 0.7, height);
+        ctx.lineTo(width * 0.3, height);
+        ctx.closePath();
+        ctx.clip();
+
+        for (let i = 0; i < 50; i++) {
+            const relY = (i / 50);
+            const y = horizonY + (height - horizonY) * relY;
+            const waveOffset = Math.sin(time * 3 + i) * 15;
+            const shimmerWidth = shimmerWidthBase * (1 + relY * 4);
+            const opacity = (0.2 + Math.sin(time * 2 + i) * 0.1) * (1 - relY * 0.6);
+
+            ctx.fillStyle = `rgba(255, 255, 237, ${opacity})`;
+            const dashW = Math.random() * 40 + 10;
+            ctx.fillRect(sunX - dashW/2 + (Math.sin(i) * 20), y + waveOffset, dashW, 2);
+        }
+        ctx.restore();
+    }
+
+    function animate() {
+        time += 0.01;
+        drawSky();
+        drawClouds();
+        drawWater();
+    }
+
+    resize();
+    setInterval(animate, 16);
+</script>
+</body>
+</html>

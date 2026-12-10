@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sakura</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #f0d4e6;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(function () {
+  const canvas = document.getElementById("c");
+  const ctx = canvas.getContext("2d", { alpha: false });
+
+  const PETAL_COUNT = 1700;
+  const petals = new Array(PETAL_COUNT);
+  let sprites = [];
+  let bgCanvas, treeCanvas;
+  let cssW = 0, cssH = 0, dpr = 1;
+  let blossoms = [];
+  let trunkBase = { x: 0, y: 0 };
+  let canopy = { x: 0, y: 0, r: 80 };
+
+  let windX = -26;
+  let gust = 0;
+  let nextGust = 1.1;
+  let gustUntil = 0;
+  let t = 0;
+  let last = 0;
+  let frames = 0;
+  let fpsStamp = 0;
+  window.__fps = 60;
+
+  function mulberry32(a) {
+    return function () {
+      a |= 0;
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function makePetalSprite(fill, vein) {
+    const c = document.createElement("canvas");
+    c.width = 32;
+    c.height = 32;
+    const g = c.getContext("2d");
+    g.translate(16, 16);
+    g.beginPath();
+    g.moveTo(0, -9.2);
+    g.bezierCurveTo(1.4, -10.2, 3.2, -8.6, 5.2, -5.4);
+    g.bezierCurveTo(7.4, -1.2, 6.6, 4.2, 3.4, 8.2);
+    g.bezierCurveTo(1.8, 10.2, 0.6, 11.1, 0, 11.2);
+    g.bezierCurveTo(-0.6, 11.1, -1.8, 10.2, -3.4, 8.2);
+    g.bezierCurveTo(-6.6, 4.2, -7.4, -1.2, -5.2, -5.4);
+    g.bezierCurveTo(-3.2, -8.6, -1.4, -10.2, 0, -9.2);
+    g.fillStyle = fill;
+    g.fill();
+    g.globalAlpha = 0.55;
+    g.strokeStyle = "rgba(255,255,255,0.85)";
+    g.lineWidth = 0.7;
+    g.beginPath();
+    g.moveTo(0, -5);
+    g.quadraticCurveTo(0.4, 1, 0, 8);
+    g.stroke();
+    g.globalAlpha = 0.28;
+    g.strokeStyle = vein;
+    g.lineWidth = 0.8;
+    g.beginPath();
+    g.moveTo(0, -7.5);
+    g.bezierCurveTo(2.2, -6, 4.2, -2, 3.2, 3);
+    g.stroke();
+    return c;
+  }
+
+  function buildSprites() {
+    sprites = [
+      makePetalSprite("#fff6f8", "#f3b7c8"),
+      makePetalSprite("#ffd5e1", "#e889a4"),
+      makePetalSprite("#ffb7cb", "#e06d90"),
+      makePetalSprite("#ffe8ef", "#f0a8bc"),
+      makePetalSprite("#f7a8bf", "#d45d82"),
+      makePetalSprite("#ffffff", "#f6c3d1")
+    ];
+  }
+
+  function distToSeg(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const l2 = dx * dx + dy * dy || 1;
+    let t = ((px - x1) * dx + (py - y1) * dy) / l2;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const x = x1 + dx * t;
+    const y = y1 + dy * t;
+    return Math.hypot(px - x, py - y);
+  }
+
+  function qPoint(s, t) {
+    const u = 1 - t;
+    return {
+      x: u * u * s.x + 2 * u * t * s.mx + t * t * s.x2,
+      y: u * u * s.y + 2 * u * t * s.my + t * t * s.y2
+    };
+  }
+
+  function buildTree() {
+    const rng = mulberry32(11);
+    const segments = [];
+    const flowers = [];
+
+    function pushSeg(x, y, mx, my, x2, y2, w, depth) {
+      segments.push({ x, y, mx, my, x2, y2, w, depth });
+    }
+
+    function grow(x, y, angle, len, width, depth) {
+      if (depth <= 0 || len < 7) {
+        flowers.push({ x, y, r: 3.2 + rng() * 2.4, kind: rng() > 0.35 ? 1 : 0, depth: 0, bias: rng() });
+        return;
+      }
+      const up = -Math.PI / 2;
+      const jitter = (rng() - 0.5) * (depth > 4 ? 0.22 : 0.42);
+      let a = angle + jitter;
+      a = a * 0.8 + up * 0.2;
+      const x2 = x + Math.cos(a) * len;
+      const y2 = y + Math.sin(a) * len;
+      const side = (rng() - 0.5) * len * (depth > 5 ? 0.22 : 0.38);
+      const mx = (x + x2) / 2 + Math.cos(a + Math.PI / 2) * side;
+      const my = (y + y2) / 2 + Math.sin(a + Math.PI / 2) * side * 0.65;
+      pushSeg(x, y, mx, my, x2, y2, width, depth);
+
+      if (depth <= 4) {
+        const n = depth <= 2 ? 3 : 2;
+        for (let i = 0; i < n; i++) {
+          const tt = (i + 1) / (n + 1);
+          const p = qPoint({ x, y, mx, my, x2, y2 }, 0.35 + tt * 0.6);
+          const ox = (rng() - 0.5) * (8 + (4 - depth) * 4);
+          const oy = (rng() - 0.5) * (6 + (4 - depth) * 3);
+          flowers.push({
+            x: p.x + ox,
+            y: p.y + oy,
+            r: 2.4 + rng() * (depth <= 2 ? 3.4 : 2.2),
+            kind: rng() > 0.42 ? 1 : 0,
+            depth,
+            bias: rng()
+          });
+        }
+      }
+
+      let n = 2;
+      if (depth > 5) n = 2;
+      else if (depth > 2) n = rng() > 0.62 ? 3 : 2;
+      else n = rng() > 0.5 ? 2 : 1;
+      const spread = 0.42 + rng() * 0.28 + (depth < 4 ? 0.18 : 0);
+      for (let i = 0; i < n; i++) {
+        const u = n === 1 ? (rng() - 0.5) * 0.3 : (i / (n - 1) - 0.5);
+        const childA = a + u * spread * 2.15;
+        const childLen = len * (0.60 + rng() * 0.12);
+        const childW = Math.max(0.55, width * (0.60 + rng() * 0.06));
+        grow(x2, y2, childA, childLen, childW, depth - 1);
+      }
+    }
+
+    const trunk = { x: 1, y: 6, mx: -8, my: -30, x2: -1, y2: -78, w: 7.2, depth: 12 };
+    segments.push(trunk);
+
+    const limbs = [
+      { t: 0.42, angle: -Math.PI / 2 - 1.18, len: 62, w: 3.4, depth: 6 },
+      { t: 0.58, angle: -Math.PI / 2 - 0.62, len: 74, w: 3.8, depth: 6 },
+      { t: 0.74, angle: -Math.PI / 2 - 0.18, len: 70, w: 4.0, depth: 6 },
+      { t: 0.86, angle: -Math.PI / 2 + 0.42, len: 76, w: 3.7, depth: 6 },
+      { t: 0.52, angle: -Math.PI / 2 + 1.12, len: 60, w: 3.2, depth: 6 },
+      { t: 0.96, angle: -Math.PI / 2 + 0.12, len: 48, w: 2.8, depth: 5 }
+    ];
+    for (const limb of limbs) {
+      const p = qPoint(trunk, limb.t);
+      const a = limb.angle + (rng() - 0.5) * 0.08;
+      grow(p.x, p.y, a, limb.len, limb.w, limb.depth);
+    }
+
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    function include(x, y, pad) {
+      if (x - pad < minX) minX = x - pad;
+      if (y - pad < minY) minY = y - pad;
+      if (x + pad > maxX) maxX = x + pad;
+      if (y + pad > maxY) maxY = y + pad;
+    }
+    for (const s of segments) {
+      include(s.x, s.y, s.w);
+      include(s.mx, s.my, s.w);
+      include(s.x2, s.y2, s.w);
+    }
+    for (const f of flowers) include(f.x, f.y, f.r + 1.5);
+
+    const bw = Math.max(8, maxX - minX);
+    const bh = Math.max(8, maxY - minY);
+    const marginX = cssW * 0.22;
+    const marginTop = cssH * 0.18;
+    const marginBot = cssH * 0.16;
+    const maxBoxW = Math.min(cssW * 0.36, cssW - marginX * 2);
+    const maxBoxH = Math.min(cssH * 0.44, cssH - marginTop - marginBot);
+    const scale = Math.min(maxBoxW / bw, maxBoxH / bh);
+    const midX = (minX + maxX) / 2;
+    const midY = (minY + maxY) / 2;
+    const cx = cssW * 0.5;
+    const cy = cssH * 0.53;
+
+    function mx(x) { return cx + (x - midX) * scale; }
+    function my(y) { return cy + (y - midY) * scale; }
+
+    const mappedSegs = segments.map((s) => ({
+      x: mx(s.x), y: my(s.y),
+      mx: mx(s.mx), my: my(s.my),
+      x2: mx(s.x2), y2: my(s.y2),
+      w: Math.max(0.7, s.w * scale),
+      depth: s.depth
+    }));
+
+    const mappedFlowers = flowers.map((f) => {
+      const x = mx(f.x);
+      const y = my(f.y);
+      const light = ((x - cx) / (maxBoxW * 0.5)) * 0.45 + ((cy - y) / (maxBoxH * 0.5)) * 0.35;
+      return {
+        x, y,
+        r: Math.max(1.6, f.r * scale),
+        kind: f.kind,
+        depth: f.depth,
+        light,
+        rot: f.bias * Math.PI * 2,
+        front: f.bias > 0.45
+      };
+    });
+
+    trunkBase = { x: mx(trunk.x), y: my(trunk.y) };
+    let fx = 0, fy = 0;
+    for (const f of mappedFlowers) { fx += f.x; fy += f.y; }
+    canopy = {
+      x: fx / mappedFlowers.length,
+      y: fy / mappedFlowers.length,
+      r: Math.min(maxBoxW, maxBoxH) * 0.42
+    };
+    blossoms = mappedFlowers;
+
+    return { segs: mappedSegs, flowers: mappedFlowers, scale };
+  }
+
+  function drawSky(g, w, h) {
+    const sky = g.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, "#ffd6e4");
+    sky.addColorStop(0.38, "#f4d3ea");
+    sky.addColorStop(0.72, "#e0d0f3");
+    sky.addColorStop(1, "#d4c4ef");
+    g.fillStyle = sky;
+    g.fillRect(0, 0, w, h);
+
+    const sunX = w * 0.84;
+    const sunY = h * 0.11;
+    const halo = g.createRadialGradient(sunX, sunY, 0, sunX, sunY, w * 0.52);
+    halo.addColorStop(0, "rgba(255, 250, 240, 0.95)");
+    halo.addColorStop(0.08, "rgba(255, 236, 214, 0.55)");
+    halo.addColorStop(0.22, "rgba(255, 214, 196, 0.22)");
+    halo.addColorStop(0.5, "rgba(255, 196, 210, 0.06)");
+    halo.addColorStop(1, "rgba(255, 196, 210, 0)");
+    g.fillStyle = halo;
+    g.fillRect(0, 0, w, h);
+
+    g.save();
+    g.translate(sunX, sunY);
+    g.globalCompositeOperation = "source-over";
+    for (let i = 0; i < 8; i++) {
+      const ang = 0.55 + i * 0.22;
+      g.save();
+      g.rotate(ang);
+      const rg = g.createLinearGradient(0, 0, w * 0.75, 0);
+      rg.addColorStop(0, "rgba(255, 248, 236, 0.16)");
+      rg.addColorStop(0.35, "rgba(255, 236, 220, 0.05)");
+      rg.addColorStop(1, "rgba(255, 236, 220, 0)");
+      g.fillStyle = rg;
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.lineTo(w * 0.78, -18 - i * 3);
+      g.lineTo(w * 0.78, 18 + i * 3);
+      g.closePath();
+      g.fill();
+      g.restore();
+    }
+    g.restore();
+
+    const disc = g.createRadialGradient(sunX, sunY, 0, sunX, sunY, Math.min(w, h) * 0.045);
+    disc.addColorStop(0, "rgba(255, 252, 245, 0.95)");
+    disc.addColorStop(0.6, "rgba(255, 244, 224, 0.45)");
+    disc.addColorStop(1, "rgba(255, 244, 224, 0)");
+    g.fillStyle = disc;
+    g.beginPath();
+    g.arc(sunX, sunY, Math.min(w, h) * 0.05, 0, Math.PI * 2);
+    g.fill();
+
+    for (let i = 0; i < 5; i++) {
+      const cx = w * (0.12 + i * 0.18);
+      const cy = h * (0.08 + (i % 3) * 0.06);
+      const cloud = g.createRadialGradient(cx, cy, 0, cx, cy, w * 0.14);
+      cloud.addColorStop(0, "rgba(255, 255, 255, 0.22)");
+      cloud.addColorStop(1, "rgba(255, 255, 255, 0)");
+      g.fillStyle = cloud;
+      g.fillRect(cx - w * 0.16, cy - h * 0.08, w * 0.32, h * 0.16);
+    }
+  }
+
+  function drawMountains(g, w, h) {
+    function ridge(yBase, amp, seed, color, alpha) {
+      g.beginPath();
+      g.moveTo(0, h);
+      g.lineTo(0, yBase);
+      const steps = 28;
+      for (let i = 0; i <= steps; i++) {
+        const x = (i / steps) * w;
+        const n =
+          Math.sin(i * 0.55 + seed) * 0.55 +
+          Math.sin(i * 0.23 + seed * 1.7) * 0.30 +
+          Math.sin(i * 0.11 + seed * 0.4) * 0.22;
+        const y = yBase - amp * (0.45 + n * 0.55);
+        g.lineTo(x, y);
+      }
+      g.lineTo(w, h);
+      g.closePath();
+      g.fillStyle = color;
+      g.globalAlpha = alpha;
+      g.fill();
+      g.globalAlpha = 1;
+    }
+
+    ridge(h * 0.58, h * 0.12, 1.2, "#ddd0f4", 0.55);
+    ridge(h * 0.64, h * 0.11, 2.4, "#cbbbea", 0.50);
+    ridge(h * 0.70, h * 0.09, 4.1, "#b9a6dc", 0.42);
+
+    const fog = g.createLinearGradient(0, h * 0.50, 0, h * 0.82);
+    fog.addColorStop(0, "rgba(255, 236, 246, 0)");
+    fog.addColorStop(0.45, "rgba(244, 226, 242, 0.28)");
+    fog.addColorStop(0.75, "rgba(236, 220, 238, 0.45)");
+    fog.addColorStop(1, "rgba(228, 214, 236, 0.62)");
+    g.fillStyle = fog;
+    g.fillRect(0, h * 0.48, w, h * 0.52);
+
+    const ground = g.createLinearGradient(0, h * 0.74, 0, h);
+    ground.addColorStop(0, "rgba(236, 214, 228, 0)");
+    ground.addColorStop(0.35, "rgba(230, 204, 222, 0.35)");
+    ground.addColorStop(1, "rgba(214, 196, 226, 0.55)");
+    g.fillStyle = ground;
+    g.fillRect(0, h * 0.72, w, h * 0.28);
+
+    g.beginPath();
+    g.moveTo(0, h * 0.86);
+    g.quadraticCurveTo(w * 0.28, h * 0.78, w * 0.5, h * 0.80);
+    g.quadraticCurveTo(w * 0.74, h * 0.82, w, h * 0.76);
+    g.lineTo(w, h);
+    g.lineTo(0, h);
+    g.closePath();
+    const hill = g.createLinearGradient(0, h * 0.76, 0, h);
+    hill.addColorStop(0, "rgba(226, 198, 214, 0.28)");
+    hill.addColorStop(1, "rgba(206, 186, 214, 0.38)");
+    g.fillStyle = hill;
+    g.fill();
+  }
+
+  function drawFlower(g, f) {
+    const palettes = [
+      ["#fff8fa", "#ffe3ec", "#fff1c9"],
+      ["#ffe8ef", "#ffc4d4", "#ffe7b0"],
+      ["#fffdfd", "#ffd6e2", "#fff6d2"],
+      ["#ffd0de", "#ffb0c6", "#ffe29a"],
+      ["#fff5f7", "#ffdce6", "#fff3c4"]
+    ];
+    const pal = palettes[Math.floor(((f.light + 1) * 2 + f.rot) % palettes.length)];
+    const pink = f.light > 0.15 ? pal[0] : pal[1];
+    if (f.kind === 1 && f.r > 3.2) {
+      g.save();
+      g.translate(f.x, f.y);
+      g.rotate(f.rot);
+      g.globalAlpha = f.front ? 0.92 : 0.72;
+      for (let i = 0; i < 5; i++) {
+        g.rotate((Math.PI * 2) / 5);
+        g.beginPath();
+        g.ellipse(0, f.r * 0.52, f.r * 0.40, f.r * 0.58, 0, 0, Math.PI * 2);
+        g.fillStyle = pink;
+        g.fill();
+      }
+      g.globalAlpha = 0.95;
+      g.beginPath();
+      g.arc(0, 0, f.r * 0.20, 0, Math.PI * 2);
+      g.fillStyle = pal[2];
+      g.fill();
+      g.restore();
+    } else {
+      g.globalAlpha = f.front ? 0.78 : 0.55;
+      g.beginPath();
+      g.fillStyle = pink;
+      g.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+      g.fill();
+      g.globalAlpha = 0.4;
+      g.fillStyle = "#fff";
+      g.beginPath();
+      g.arc(f.x - f.r * 0.18, f.y - f.r * 0.2, f.r * 0.42, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+  }
+
+  function paintTree(tree) {
+    const g = treeCanvas.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, cssW, cssH);
+
+    const glow = g.createRadialGradient(canopy.x + cssW * 0.04, canopy.y - cssH * 0.02, 10, canopy.x, canopy.y, canopy.r * 1.35);
+    glow.addColorStop(0, "rgba(255, 236, 244, 0.45)");
+    glow.addColorStop(0.55, "rgba(255, 214, 228, 0.12)");
+    glow.addColorStop(1, "rgba(255, 214, 228, 0)");
+    g.fillStyle = glow;
+    g.beginPath();
+    g.arc(canopy.x, canopy.y, canopy.r * 1.35, 0, Math.PI * 2);
+    g.fill();
+
+    for (const f of tree.flowers) {
+      if (!f.front) drawFlower(g, f);
+    }
+
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    g.strokeStyle = "#24161c";
+    for (const s of tree.segs) {
+      g.beginPath();
+      g.moveTo(s.x, s.y);
+      g.quadraticCurveTo(s.mx, s.my, s.x2, s.y2);
+      g.lineWidth = s.w;
+      g.globalAlpha = s.depth > 8 ? 0.92 : 0.84;
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+    g.strokeStyle = "#3a242c";
+    for (const s of tree.segs) {
+      if (s.w < 1.4) continue;
+      g.beginPath();
+      g.moveTo(s.x, s.y);
+      g.quadraticCurveTo(s.mx, s.my, s.x2, s.y2);
+      g.lineWidth = Math.max(0.6, s.w * 0.38);
+      g.globalAlpha = 0.35;
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+
+    for (const f of tree.flowers) {
+      if (f.front) drawFlower(g, f);
+    }
+  }
+
+  function paintBackground() {
+    const g = bgCanvas.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, cssW, cssH);
+    drawSky(g, cssW, cssH);
+    drawMountains(g, cssW, cssH);
+
+    const shadow = g.createRadialGradient(trunkBase.x, trunkBase.y + 6, 4, trunkBase.x, trunkBase.y + 8, cssW * 0.12);
+    shadow.addColorStop(0, "rgba(90, 60, 80, 0.16)");
+    shadow.addColorStop(1, "rgba(90, 60, 80, 0)");
+    g.fillStyle = shadow;
+    g.beginPath();
+    g.ellipse(trunkBase.x, trunkBase.y + 8, cssW * 0.1, cssH * 0.018, 0, 0, Math.PI * 2);
+    g.fill();
+
+    const rng = mulberry32(99);
+    for (let i = 0; i < 36; i++) {
+      const x = trunkBase.x + (rng() - 0.5) * cssW * 0.34;
+      const y = Math.min(cssH - 8, trunkBase.y + 6 + rng() * cssH * 0.08);
+      const rot = rng() * Math.PI;
+      const sc = 0.28 + rng() * 0.35;
+      g.save();
+      g.translate(x, y);
+      g.rotate(rot);
+      g.globalAlpha = 0.45 + rng() * 0.35;
+      g.drawImage(sprites[(rng() * sprites.length) | 0], -16 * sc, -16 * sc, 32 * sc, 32 * sc);
+      g.restore();
+    }
+
+    const vig = g.createRadialGradient(cssW * 0.5, cssH * 0.48, cssH * 0.3, cssW * 0.5, cssH * 0.5, cssW * 0.72);
+    vig.addColorStop(0, "rgba(40, 20, 40, 0)");
+    vig.addColorStop(1, "rgba(70, 48, 78, 0.16)");
+    g.fillStyle = vig;
+    g.fillRect(0, 0, cssW, cssH);
+  }
+
+  function spawn(p, scatter) {
+    p.sprite = (Math.random() * sprites.length) | 0;
+    p.size = 0.22 + Math.random() * 0.62;
+    p.x = Math.random() * cssW;
+    if (scatter) {
+      p.y = Math.random() * cssH;
+    } else if (Math.random() < 0.42 && blossoms.length) {
+      const b = blossoms[(Math.random() * blossoms.length) | 0];
+      p.x = b.x + (Math.random() - 0.5) * 28;
+      p.y = b.y + (Math.random() - 0.5) * 16;
+    } else {
+      p.y = -12 - Math.random() * cssH * 0.12;
+    }
+    p.fall = 16 + p.size * 62 + Math.random() * 18;
+    p.vx = -8 + Math.random() * 16;
+    p.vy = p.fall * (0.45 + Math.random() * 0.55);
+    p.rot = Math.random() * Math.PI * 2;
+    p.vr = (Math.random() - 0.5) * 2.4;
+    p.phase = Math.random() * Math.PI * 2;
+    p.freq = 0.6 + Math.random() * 1.8;
+    p.sway = 10 + Math.random() * 34;
+    p.alpha = 0.32 + Math.random() * 0.55;
+    p.flutter = 0.45 + Math.random() * 0.9;
+    p.layer = Math.random();
+    p.flipPhase = Math.random() * Math.PI * 2;
+  }
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    cssW = window.innerWidth;
+    cssH = window.innerHeight;
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+    canvas.style.width = cssW + "px";
+    canvas.style.height = cssH + "px";
+
+    bgCanvas = document.createElement("canvas");
+    bgCanvas.width = canvas.width;
+    bgCanvas.height = canvas.height;
+    treeCanvas = document.createElement("canvas");
+    treeCanvas.width = canvas.width;
+    treeCanvas.height = canvas.height;
+
+    if (!sprites.length) buildSprites();
+    const tree = buildTree();
+    paintBackground();
+    paintTree(tree);
+
+    for (let i = 0; i < PETAL_COUNT; i++) {
+      if (!petals[i]) petals[i] = {};
+      spawn(petals[i], true);
+    }
+    petals.sort((a, b) => a.layer - b.layer);
+  }
+
+  function stepWind(dt) {
+    if (t >= nextGust) {
+      gust = -70 - Math.random() * 80;
+      gustUntil = t + 0.9 + Math.random() * 0.7;
+      nextGust = t + 3.4 + Math.random() * 2.8;
+    }
+    if (t > gustUntil) {
+      gust += (0 - gust) * Math.min(1, dt * 1.4);
+    }
+    const ambient = -24 + Math.sin(t * 0.37) * 16 + Math.sin(t * 0.15) * 9;
+    windX = ambient + gust;
+  }
+
+  function frame(now) {
+    if (!last) last = now;
+    let dt = (now - last) / 1000;
+    last = now;
+    if (dt > 0.05) dt = 0.05;
+    t += dt;
+    stepWind(dt);
+
+    frames++;
+    if (now - fpsStamp > 500) {
+      window.__fps = Math.round(frames * 1000 / (now - fpsStamp));
+      frames = 0;
+      fpsStamp = now;
+    }
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.drawImage(bgCanvas, 0, 0, cssW, cssH);
+    ctx.drawImage(treeCanvas, 0, 0, cssW, cssH);
+
+    const gustSpin = gust * 0.012;
+    for (let i = 0; i < PETAL_COUNT; i++) {
+      const p = petals[i];
+      const targetVx = windX * p.flutter * (0.65 + p.layer * 0.5);
+      p.vx += (targetVx - p.vx) * Math.min(1, dt * 1.6);
+      p.vy += (p.fall - p.vy) * Math.min(1, dt * 0.7);
+      const curve = Math.sin(t * p.freq + p.phase) * p.sway;
+      const lift = Math.sin(t * p.freq * 0.72 + p.phase) * 6;
+      p.x += (p.vx + curve) * dt;
+      p.y += (p.vy + lift) * dt;
+      p.rot += (p.vr + gustSpin * p.flutter) * dt;
+
+      if (p.y > cssH + 18) spawn(p, false);
+      if (p.x < -30) p.x = cssW + 16;
+      else if (p.x > cssW + 30) p.x = -16;
+
+      const flip = 0.28 + 0.72 * Math.abs(Math.sin(p.rot * 0.85 + p.flipPhase));
+      const sc = p.size * (0.75 + p.layer * 0.45);
+      const cos = Math.cos(p.rot);
+      const sin = Math.sin(p.rot);
+      ctx.globalAlpha = p.alpha * (0.75 + p.layer * 0.25);
+      ctx.setTransform(
+        dpr * cos * sc, dpr * sin * sc,
+        -dpr * sin * sc * flip, dpr * cos * sc * flip,
+        dpr * p.x, dpr * p.y
+      );
+      ctx.drawImage(sprites[p.sprite], -16, -16);
+    }
+    ctx.globalAlpha = 1;
+
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener("resize", resize);
+  resize();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

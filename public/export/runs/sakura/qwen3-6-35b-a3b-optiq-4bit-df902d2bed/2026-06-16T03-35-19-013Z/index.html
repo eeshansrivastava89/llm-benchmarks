@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cherry Blossom Garden</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #050208; }
+canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(function() {
+  'use strict';
+  var canvas = document.getElementById('c');
+  var ctx = canvas.getContext('2d');
+  var W, H;
+
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  // ============ COLORS ============
+  var SKY_TOP = '#ffe4f0';
+  var SKY_MID = '#f0d4f0';
+  var SKY_BOT = '#d8b4d8';
+  var GROUND_TOP = '#221822';
+  var GROUND_BOT = '#080308';
+  var TRUNK = '#1e0e08';
+  var TRUNK_L = '#351a10';
+  var BLOOM = '#ffc0cb';
+  var BLOOM_L = '#fff0f5';
+  var BLOOM_D = '#ffb6c1';
+  var PETALS = [BLOOM, BLOOM_L, BLOOM_D, '#ffd1dc', '#ffe4e8'];
+  var MTN = ['rgba(70,45,80,0.35)', 'rgba(55,35,65,0.30)', 'rgba(45,28,55,0.25)'];
+
+  // ============ UTILITY ============
+  var rand = function(a, b) { return Math.random() * (b - a) + a; };
+  var pick = function(a) { return a[Math.floor(Math.random() * a.length)]; };
+  var randInt = function(a, b) { return Math.floor(rand(a, b + 1)); };
+
+  // ============ SKY ============
+  function drawSky() {
+    var g = ctx.createLinearGradient(0, 0, 0, H * 0.80);
+    g.addColorStop(0, SKY_TOP);
+    g.addColorStop(0.4, SKY_MID);
+    g.addColorStop(1, SKY_BOT);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H * 0.80);
+  }
+
+  // ============ GROUND ============
+  function drawGround(gy) {
+    ctx.beginPath();
+    ctx.moveTo(0, gy);
+    for (var i = 0; i <= 200; i++) {
+      var x = (i / 200) * W;
+      var y = gy + Math.sin(i * 0.12) * 4 + Math.sin(i * 0.05 + 2) * 2;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(W, H);
+    ctx.lineTo(0, H);
+    ctx.closePath();
+    var g = ctx.createLinearGradient(0, gy, 0, H);
+    g.addColorStop(0, GROUND_TOP);
+    g.addColorStop(1, GROUND_BOT);
+    ctx.fillStyle = g;
+    ctx.fill();
+  }
+
+  // ============ SUNLIGHT ============
+  function drawSunlight() {
+    var sx = W * 0.75, sy = H * 0.04;
+    ctx.save();
+    var g = ctx.createRadialGradient(sx, sy, 0, sx, sy, W * 0.3);
+    g.addColorStop(0, 'rgba(255,240,220,0.10)');
+    g.addColorStop(0.5, 'rgba(255,220,200,0.04)');
+    g.addColorStop(1, 'rgba(255,220,200,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  // ============ MOUNTAINS ============
+  function drawMountain(baseY, amp, color, seed) {
+    ctx.beginPath();
+    ctx.moveTo(0, baseY + 5);
+    for (var i = 0; i <= 150; i++) {
+      var x = (i / 150) * W;
+      var h = Math.sin(i * 0.03 + seed) * amp
+             + Math.sin(i * 0.07 + seed * 2) * amp * 0.4
+             + Math.cos(i * 0.015 + seed * 0.7) * amp * 0.6;
+      ctx.lineTo(x, baseY - Math.abs(h));
+    }
+    ctx.lineTo(W, baseY + 8);
+    ctx.lineTo(0, baseY + 8);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  // ============ TREE (RECURSIVE BRANCHING) ============
+  function drawTree(cx, cy, depth, angle, len, thick, maxD) {
+    if (depth >= maxD || len < 2) return;
+    var ex = cx + Math.cos(angle) * len;
+    var ey = cy + Math.sin(angle) * len;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(ex, ey);
+    ctx.strokeStyle = depth <= 1 ? '#150a06' : (depth <= 3 ? '#0e0604' : '#080402');
+    ctx.lineWidth = Math.max(thick, 0.8);
+    ctx.lineCap = 'round';
+    ctx.stroke();
+    if (depth < 2 && thick > 2) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(ex, ey);
+      ctx.strokeStyle = TRUNK_L;
+      ctx.lineWidth = thick * 0.25;
+      ctx.stroke();
+    }
+    var n = depth < 2 ? 2 : (depth < 4 ? 3 : 2);
+    var sp = 0.36 + depth * 0.04;
+    for (var b = 0; b < n; b++) {
+      var t = n === 1 ? 0 : b / (n - 1);
+      var a2 = angle - sp + sp * 2 * t + rand(-0.08, 0.08);
+      var l2 = len * rand(0.60, 0.74);
+      var t2 = thick * rand(0.55, 0.70);
+      drawTree(ex, ey, depth + 1, a2, l2, t2, maxD);
+    }
+    if (depth < 2 && Math.random() < 0.25) {
+      var d = Math.random() < 0.5 ? 1 : -1;
+      drawTree(ex, ey, depth + 1, angle + d * rand(0.5, 0.85),
+               len * rand(0.30, 0.45), thick * rand(0.30, 0.45), maxD);
+    }
+  }
+
+  // ============ BLOSSOM CANOPY (BLOOM DOTS) ============
+  var canopy = [];
+
+  function generateCanopy() {
+    canopy = [];
+    var cx = W * 0.5, cy = H * 0.28, cw = W * 0.22, ch = H * 0.16;
+
+    // Central dense bloom cloud
+    for (var i = 0; i < 260; i++) {
+      var a = rand(0, Math.PI * 2);
+      var r = rand(0, 0.45);
+      canopy.push({
+        x: cx + Math.cos(a) * r * cw,
+        y: cy + Math.sin(a) * r * ch,
+        r: rand(5, 10),
+        o: rand(0.40, 0.60),
+        c: pick(PETALS)
+      });
+    }
+    // Upper fluff
+    for (var i = 0; i < 130; i++) {
+      var a = rand(0, Math.PI * 2);
+      var r = rand(0.15, 0.50);
+      canopy.push({
+        x: cx + Math.cos(a) * r * cw,
+        y: cy - ch * 0.25 + Math.sin(a) * r * ch * 0.55,
+        r: rand(3, 8),
+        o: rand(0.25, 0.50),
+        c: pick(PETALS)
+      });
+    }
+    // Side fluff
+    for (var i = 0; i < 100; i++) {
+      var side = Math.random() < 0.5 ? -1 : 1;
+      var r = rand(0.20, 0.50);
+      canopy.push({
+        x: cx + side * r * cw * rand(0.35, 0.55),
+        y: cy + rand(-0.08, 0.08) * ch,
+        r: rand(3, 7),
+        o: rand(0.20, 0.40),
+        c: pick(PETALS)
+      });
+    }
+  }
+  generateCanopy();
+
+  function drawCanopy() {
+    for (var i = 0; i < canopy.length; i++) {
+      var d = canopy[i];
+      ctx.save();
+      ctx.globalAlpha = d.o;
+      ctx.fillStyle = d.c;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = d.o * 0.4;
+      ctx.fillStyle = BLOOM_L;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // ============ FALLING PETALS ============
+  var NUM_FALLING = 1000;
+  var falling = [];
+
+  function resetFallingPetal(i) {
+    var p = falling[i] || {};
+    falling[i] = p;
+    p.x = rand(-20, W + 20);
+    p.y = rand(-30, 40);
+    p.sz = rand(3, 6);
+    p.speed = rand(0.25, 1.1);
+    p.rot = rand(0, Math.PI * 2);
+    p.rotSp = rand(-0.012, 0.012);
+    p.wob = rand(0.5, 1.5);
+    p.wobF = rand(0.008, 0.02);
+    p.wobO = rand(0, Math.PI * 2);
+    p.o = rand(0.45, 0.90);
+    p.c = pick(PETALS);
+    p.d = randInt(0, 2);
+    p.tx = rand(0, Math.PI * 2);
+    p.ty = rand(0, Math.PI * 2);
+    p.tSpd = rand(0.004, 0.012);
+    return p;
+  }
+
+  for (var i = 0; i < NUM_FALLING; i++) {
+    falling[i] = resetFallingPetal(i);
+  }
+
+  // ============ GROUND PETALS ============
+  var groundPetals = [];
+  for (var i = 0; i < 35; i++) {
+    groundPetals.push({
+      x: rand(0, W),
+      y: 0,
+      rot: rand(0, Math.PI * 2),
+      sz: rand(2, 3.5),
+      c: pick(PETALS),
+      o: rand(0.3, 0.55)
+    });
+  }
+
+  // ============ WIND ============
+  var gustT = 0;
+  function getWind(t) {
+    return 0.22 + Math.sin(t * 0.12) * 0.18 + Math.sin(t * 0.35) * 0.2 +
+           (Math.max(0, Math.sin(t * 0.08)) > 0.92 ? Math.sin(t * 3.0) * 0.5 : 0);
+  }
+
+  // ============ MIST ============
+  var mistO = 0;
+  function drawMist() {
+    ctx.save();
+    ctx.globalAlpha = 0.10;
+    for (var i = 0; i < 5; i++) {
+      var mx = W * (0.1 + 0.8 * i / 4) + Math.sin(mistO * 0.15 + i * 1.5) * 40;
+      var my = H * 0.55 + Math.cos(mistO * 0.1 + i) * 20;
+      var mg = ctx.createRadialGradient(mx, my, 0, mx, my, 120);
+      mg.addColorStop(0, 'rgba(210,195,225,0.5)');
+      mg.addColorStop(1, 'rgba(210,195,225,0)');
+      ctx.fillStyle = mg;
+      ctx.fillRect(mx - 140, my - 35, 280, 70);
+    }
+    ctx.restore();
+  }
+
+  // ============ VIGNETTE ============
+  function drawVignette() {
+    ctx.save();
+    var g = ctx.createRadialGradient(W/2, H/2, Math.min(W,H) * 0.22, W/2, H/2, Math.max(W,H) * 0.65);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(1, 'rgba(8,2,10,0.22)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  // ============ MAIN LOOP ============
+  var time = 0, lastT = 0, wind;
+
+  function render(ts) {
+    var dt = (ts - lastT) / 1000;
+    lastT = ts;
+    time += dt;
+    mistO += dt;
+
+    ctx.clearRect(0, 0, W, H);
+
+    // 1. Sky
+    drawSky();
+
+    // 2. Sunlight
+    drawSunlight();
+
+    // 3. Mountains
+    drawMountain(H * 0.55, H * 0.12, MTN[0], 1.0);
+    drawMountain(H * 0.57, H * 0.09, MTN[1], 2.5);
+    drawMountain(H * 0.59, H * 0.06, MTN[2], 4.0);
+
+    // 4. Mist
+    drawMist();
+
+    // 5. Ground
+    var gy = H * 0.80;
+    drawGround(gy);
+
+    // 6. Ground petals
+    ctx.save();
+    for (var i = 0; i < groundPetals.length; i++) {
+      var gp = groundPetals[i];
+      ctx.save();
+      ctx.translate(gp.x, gy + 3);
+      ctx.rotate(gp.rot);
+      ctx.globalAlpha = gp.o;
+      ctx.fillStyle = gp.c;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, gp.sz, gp.sz * 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // 7. Canopy (BEHIND branches)
+    drawCanopy();
+
+    // 8. Tree branches (ON TOP of canopy for visibility)
+    var tx = W * 0.5, ty = gy + 5;
+    drawTree(tx, ty, 0, -Math.PI / 2, H * 0.17, 14, 6);
+
+    // 9. Falling petals
+    wind = getWind(time);
+    for (var i = 0; i < NUM_FALLING; i++) {
+      var p = falling[i];
+      var cw2 = wind * (0.7 + p.d * 0.3);
+      p.x += cw2 * p.wob + Math.sin(time * p.wobF + p.wobO) * p.wob * 0.5;
+      p.y += p.speed;
+      p.rot += p.rotSp;
+      p.tx += p.tSpd;
+      p.ty += p.tSpd * 0.6;
+      if (p.y > H + 30 || p.x < -80 || p.x > W + 80) {
+        falling[i] = resetFallingPetal(i);
+        continue;
+      }
+      var sx = Math.cos(p.tx);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.scale(Math.abs(sx) * 0.8 + 0.2, 1);
+      ctx.globalAlpha = p.o * (0.7 + p.d * 0.15);
+      ctx.fillStyle = p.c;
+      ctx.beginPath();
+      ctx.moveTo(0, -p.sz);
+      ctx.bezierCurveTo(p.sz * 0.5, -p.sz * 0.7, p.sz * 0.6, 0, p.sz * 0.15, p.sz * 0.2);
+      ctx.bezierCurveTo(p.sz * 0.05, p.sz * 0.5, -p.sz * 0.05, p.sz * 0.5, -p.sz * 0.15, p.sz * 0.2);
+      ctx.bezierCurveTo(-p.sz * 0.6, 0, -p.sz * 0.5, -p.sz * 0.7, 0, -p.sz);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = p.o * 0.2;
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.ellipse(0, -p.sz * 0.2, p.sz * 0.15, p.sz * 0.08, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 10. Ground mist
+    ctx.save();
+    ctx.globalAlpha = 0.05;
+    for (var i = 0; i < 3; i++) {
+      var gx = W * (0.2 + 0.6 * i / 2) + Math.sin(time * 0.08 + i * 2.5) * 50;
+      var gy2 = gy + 2 + Math.sin(time * 0.12 + i) * 3;
+      var mg2 = ctx.createRadialGradient(gx, gy2, 0, gx, gy2, 100);
+      mg2.addColorStop(0, 'rgba(220,205,235,0.6)');
+      mg2.addColorStop(1, 'rgba(220,205,235,0)');
+      ctx.fillStyle = mg2;
+      ctx.fillRect(gx - 120, gy2 - 30, 240, 60);
+    }
+    ctx.restore();
+
+    // 11. Vignette
+    drawVignette();
+
+    requestAnimationFrame(render);
+  }
+
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>

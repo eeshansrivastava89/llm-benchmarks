@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/snow-globe-village/glm-5-1-86c2a86a7f/2026-05-18T08-43-08-635Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

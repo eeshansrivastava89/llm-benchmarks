@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/sakura/qwen3-8-flash-da666201ed/2026-09-17T16-29-39-858Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

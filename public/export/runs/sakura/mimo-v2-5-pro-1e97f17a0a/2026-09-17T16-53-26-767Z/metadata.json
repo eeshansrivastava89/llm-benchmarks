@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/sakura/mimo-v2-5-pro-1e97f17a0a/2026-09-17T16-53-26-767Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

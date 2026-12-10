@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/macro-wildflower-meadow/mistral-large-4/2026-10-10T06-26-51-404Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

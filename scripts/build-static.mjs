@@ -51,15 +51,12 @@ const indexHtml = (await readFile(indexPath, "utf8")).replace("<html ", '<html d
 await writeFile(indexPath, indexHtml, "utf8");
 await copyFile(indexPath, join(distStatic, "404.html"));
 
-// Copy local export only when not using external R2 media base URL
-if (!process.env.VITE_PUBLIC_MEDIA_BASE_URL && !process.env.VITE_PUBLIC_MANIFEST_URL) {
-  try {
-    if ((await stat(exportDir)).isDirectory()) {
-      await cp(exportDir, join(distStatic, "export"), { recursive: true });
-    }
-  } catch {
-    // no local export dir
+try {
+  if ((await stat(exportDir)).isDirectory()) {
+    await cp(exportDir, join(distStatic, "export"), { recursive: true });
   }
+} catch {
+  // no local export dir
 }
 
 const audit = await auditStaticBuild(distStatic);

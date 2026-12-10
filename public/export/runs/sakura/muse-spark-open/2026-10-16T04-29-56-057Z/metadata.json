@@ -22,8 +22,8 @@
   "runDirectory": "export/runs/sakura/muse-spark-open/2026-10-16T04-29-56-057Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

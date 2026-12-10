@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/sunset-ocean-study/gemma-4-31b-it-4bit/2026-05-13T15-19-47-366Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

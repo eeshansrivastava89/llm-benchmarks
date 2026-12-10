@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Meadow Animation</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #87CEEB; /* Sky blue fallback */
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+    </style>
+</head>
+<body>
+<canvas id="meadowCanvas"></canvas>
+
+<script>
+/**
+ * Meadow Animation - Self-contained Canvas implementation.
+ * Features: Wind sway, insect flight (bees/butterflies), layered depth.
+ */
+
+const canvas = document.getElementById('meadowCanvas');
+const ctx = canvas.getContext('2d', { alpha: false }); // Optimization: no alpha for the main context if possible
+
+let width, height;
+let flowers = [];
+let insects = [];
+let wind = {
+    angle: 0,
+    strength: 0.5,
+    gustiness: 0,
+    time: 0
+};
+
+// Configuration
+const CONFIG = {
+    FLOWER_COUNT: 25,
+    INSECT_COUNT: 6,
+    WIND_SPEED: 0.01,
+    MAX_GUST: 2.0
+};
+
+class Flower {
+    constructor(isForeground = false) {
+        this.isForeground = isForeground;
+        this.init();
+    }
+
+    init() {
+        this.x = Math.random() * width;
+        // Foreground flowers are at bottom, midground higher up
+        const yBase = this.isForeground ? height : height * (0.4 + Math.random() * 0.5);
+        this.yBase = yBase;
+        this.stemHeight = height - this.yBase + (Math.random() * 100 - 50);
+        this.stemWidth = this.isForeground ? 8 : 4;
+        
+        // Colors
+        const hues = [30, 60, 120, 190, 330]; // Warm yellows/oranges, greens, blues, pinks
+        this.hue = hues[Math.floor(Math.random() * hues.length)];
+        this.petalColor = `hsl(${this.hue}, 80%, 60%)`;
+        this.centerColor = `hsl(${this.hue + 20}, 90%, 40%)`;
+        this.leafColor = `hsl(120, 50%, ${30 + Math.random() * 20}%)`;
+        
+        this.size = this.isForeground ? 40 + Math.random() * 40 : 20 + Math.random() * 30;
+        this.swayOffset = Math.random() * Math.PI * 2;
+        this.swaySpeed = 0.5 + Math.random() * 1.5;
+        this.petalFlutter = 0;
+    }
+
+    update(time, currentWind) {
+        // Swaying motion based on wind and time
+        const swayBase = Math.sin(time * this.swaySpeed + this.swayOffset);
+        const gustEffect = Math.sin(time * 0.5 + this.swayOffset) * currentWind;
+        this.swayAngle = (swayBase + gustEffect) * (this.isForeground ? 0.1 : 0.05);
+        
+        // Petal flutter for foreground
+        if (this.isForeground) {
+            this.petalFlutter = Math.sin(time * 2 + this.swayOffset) * 0.05;
+        }
+    }
+
+    draw() {
+        const topX = this.x + Math.sin(this.swayAngle) * this.stemHeight;
+        const topY = this.yBase - this.stemHeight * Math.cos(this.swayAngle);
+
+        // Draw Stem
+        ctx.beginPath();
+        ctx.moveTo(this.x, this.yBase);
+        ctx.quadraticCurveTo(this.x + Math.sin(this.swayAngle) * 10, this.yBase - this.stemHeight/2, topX, topY);
+        ctx.strokeStyle = '#4a7c44'; // Stem green
+        ctx.lineWidth = this.stemWidth;
+        ctx.stroke();
+
+        // Draw Leaves (simplified)
+        this.drawLeaf(this.x + Math.sin(this.swayAngle)*10, this.yBase - this.stemHeight * 0.4, 20, -0.5);
+        this.drawLeaf(this.x + Math.sin(this.swayAngle)*10, this.yBase - this.stemHeight * 0.6, 25, 0.8);
+
+        // Draw Flower Head (at the top of stem)
+        ctx.save();
+        ctx.translate(topX, topY);
+        ctx.rotate(this.swayAngle * 0.5);
+
+        // Petals
+        const petals = this.isForeground ? 8 : 6;
+        for (let i = 0; i < petals; i++) {
+            ctx.beginPath();
+            ctx.rotate((Math.PI * 2) / petals);
+            ctx.moveTo(0, 0);
+            // Petal shape with slight flutter
+            const petalW = this.size * (1 + Math.sin(this.petalFlutter) * 0.1);
+            const petalH = this.size * 1.5;
+            ctx.bezierCurveTo(petalW/2, -petalH/2, petalW, -petalH/4, 0, 0); // Simple petal shape
+            // Correcting petal drawing logic:
+            ctx.ellipse(0, -petalH/2, petalW/2, petalH/2, 0, 0, Math.PI * 2);
+            ctx.fillStyle = this.petalColor;
+            ctx.fill();
+        }
+
+        // Center
+        ctx.beginPath();
+        ctx.arc(0, 0, this.size / 3, 0, Math.PI * 2);
+        ctx.fillStyle = this.centerColor;
+        ctx.fill();
+        // Pollen texture (dots)
+        for(let j=0; j<5; j++) {
+            ctx.beginPath();
+            ctx.arc((Math.random()-0.5)*this.size/3, (Math.random()-0.5)*this.size/3, this.size/15, 0, Math.PI*2);
+            ctx.fillStyle = '#ffd700';
+            ctx.fill();
+        }
+
+        ctx.restore();
+    }
+
+    drawLeaf(x, y, size, angle) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle + this.swayAngle * 0.5);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(size/2, -size/2, size, 0);
+        ctx.quadraticCurveTo(size/2, size/2, 0, 0);
+        ctx.fillStyle = this.leafColor;
+        ctx.fill();
+        ctx.restore();
+    }
+}
+
+class Butterfly {
+    constructor() {
+        this.init();
+    }
+
+    init() {
+        this.x = Math.random() * width;
+        this.y = Math.random() * height;
+        this.vx = (Math.random() - 0.5) * 2;
+        this.vy = (Math.random() - 0.5) * 2;
+        this.size = 15 + Math.random() * 15;
+        this.colorH = Math.random() * 360;
+        this.wingFlap = 0;
+        this.flapSpeed = 0.2 + Math.random() * 0.2;
+        // Pathing
+        this.angle = Math.random() * Math.PI * 2;
+        this.distToTarget = 100 + Math.random() * 200;
+    }
+
+    update(time, windStrength) {
+        this.wingFlap += this.flapSpeed;
+        // Move towards a target point to create curved flight
+        const tx = width/2 + Math.cos(time * 0.1) * (width/3);
+        const ty = height/2 + Math.sin(time * 0.15) * (height/3);
+        
+        // Add some noise to movement
+        this.vx += Math.sin(time * 0.5 + this.x * 0.01) * 0.05;
+        this.vy += Math.cos(time * 0.5 + this.y * 0.01) * 0.05;
+
+        // Wind influence
+        this.vx += windStrength * 0.02;
+
+        this.x += this.vx;
+        this.y += this.vy;
+
+        // Boundary wrap/bounce
+        if (this.x < -50) this.x = width + 50;
+        if (this.x > width + 50) this.x = -50;
+        if (this.y < -50) this.y = height + 50;
+        if (this.y > height + 50) this.y = -50;
+
+        // Limit speed
+        const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+        if (speed > 3) {
+            this.vx *= 0.9;
+            this.vy *= 0.9;
+        }
+    }
+
+    draw() {
+        const flap = Math.sin(this.wingFlap);
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        // Rotate towards direction of travel (approximate)
+        ctx.rotate(Math.atan2(this.vy, this.vx));
+
+        // Wings (two parts)
+        const wingSize = this.size * Math.abs(flap);
+        
+        // Left Wing
+        ctx.beginPath();
+        ctx.ellipse(-wingSize/2 - 2, 0, wingSize/1.5, this.size, 0, 0, Math.PI * 2);
+        ctx.fillStyle = `hsla(${this.colorH}, 70%, 60%, 0.8)`;
+        ctx.fill();
+
+        // Right Wing
+        ctx.beginPath();
+        ctx.ellipse(wingSize/2 + 2, 0, wingSize/1.5, this.size, 0, 0, Math.PI * 2);
+        ctx.fillStyle = `hsla(${this.colorH}, 70%, 60%, 0.8)`;
+        ctx.fill();
+
+        // Body
+        ctx.beginPath();
+        ctx.ellipse(0, 0, this.size/3, this.size/2, 0, 0, Math.PI * 2);
+        ctx.fillStyle = '#333';
+        ctx.fill();
+
+        ctx.restore();
+    }
+}
+
+class Bee {
+    constructor() {
+        this.init();
+    }
+
+    init() {
+        this.x = Math.random() * width;
+        this.y = Math.random() * height;
+        this.vx = (Math.random() - 0.5) * 3;
+        this.vy = (Math.random() - 0.5) * 3;
+        this.size = 12 + Math.random() * 8;
+        this.flap = 0;
+    }
+
+    update(time, windStrength) {
+        this.flap += 0.8;
+        this.x += this.vx + windStrength * 0.5;
+        this.y += this.vy;
+
+        // Erratic bee movement
+        if (Math.random() > 0.95) {
+            this.vx = (Math.random() - 0.5) * 4;
+            this.vy = (Math.random() - 0.5) * 4;
+        }
+
+        if (this.x < -20) this.x = width + 20;
+        if (this.x > width + 20) this.x = -20;
+        if (this.y < -20) this.y = height + 20;
+        if (this.y > height + 20) this.y = -20;
+    }
+
+    draw() {
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        // Rotate towards movement
+        ctx.rotate(Math.atan2(this.vy, this.vx));
+
+        // Wings (fast blur/flicker)
+        const wingFlicker = Math.sin(this.flap * 3) * 10;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+        ctx.beginPath();
+        ctx.ellipse(-5, -5, 8, 4 + wingFlicker/2, 0, 0, Math.PI*2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(5, -5, 8, 4 + wingFlicker/2, 0, 0, Math.PI*2);
+        ctx.fill();
+
+        // Body (Striped)
+        ctx.beginPath();
+        ctx.ellipse(0, 0, this.size/1.5, this.size/2, 0, 0, Math.PI * 2);
+        ctx.fillStyle = '#FFD700'; // Yellow base
+        ctx.fill();
+
+        // Stripes
+        ctx.strokeStyle = '#000';
+        ctx.lineWidth = 3;
+        for (let i = -1; i <= 1; i++) {
+            ctx.beginPath();
+            ctx.moveTo(i * this.size/4, -this.size/2);
+            ctx.lineTo(i * this.size/4, this.size/2);
+            ctx.stroke();
+        }
+
+        ctx.restore();
+    }
+}
+
+function resize() {
+    width = window.innerWidth;
+    height = window.innerHeight;
+    canvas.width = width * window.devicePixelRatio;
+    canvas.height = height * window.devicePixelRatio;
+    ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+    // Re-init flowers and insects on resize to keep them in bounds (optional)
+}
+
+function initScene() {
+        resize();
+        flowers = [];
+        insects = [];
+
+        // Background/Midground flowers
+        for (let i = 0; i < CONFIG.FLOWER_COUNT; i++) {
+            flowers.push(new Flower(false));
+        }
+
+        // Foreground flowers
+        for (let i = 0; i < 8; i++) {
+            flowers.push(new Flower(true));
+        }
+
+        // Insects
+        for (let i = 0; i < CONFIG.INSECT_COUNT - 3; i++) {
+            insects.push(new Butterfly());
+        }
+        for (let i = 0; i < 3; i++) {
+            insects.push(new Bee());
+        }
+    }
+
+function drawBackground() {
+    // Sky gradient
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
+    skyGrad.addColorStop(0, '#87CEEB'); // Sky Blue
+    skyGrad.addColorStop(1, '#E0F7FA'); // Light Cyan/Watery bottom
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, width, height);
+
+    // Distant meadow glow
+    const grad = ctx.createRadialGradient(width/2, height*0.8, 10, width/2, height*0.8, width);
+    grad.addColorStop(0, 'rgba(144, 238, 144, 0.4)'); // Light Green
+    grad.addColorStop(1, 'rgba(144, 238, 144, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, height * 0.5, width, height * 0.5);
+
+    // Blurred distant flowers (dots)
+    for(let i=0; i<20; i++) {
+        ctx.beginPath();
+        ctx.arc((i * 137) % width, height * (0.6 + Math.sin(i) * 0.2), 40, 0, Math.PI*2);
+        ctx.fillStyle = 'rgba(255, 182, 193, 0.2)'; // Light pink
+        ctx.fill();
+    }
+}
+
+function animate(time) {
+    const t = time * 0.001;
+    
+    // Update wind
+    wind.time += CONFIG.WIND_SPEED;
+    wind.strength = Math.sin(t * 0.5) * 0.5 + 0.5 + (Math.sin(t * 2) * 0.3); // Gusty
+
+    ctx.fillStyle = '#87CEEB';
+    ctx.fillRect(0, 0, width, height);
+
+    drawBackground();
+
+    // Sort flowers by distance? Actually we can just draw in order: midground -> foreground.
+    // But our init puts them mixed. Let's sort or handle layers.
+    // Simple approach: Draw all non-foreground first, then foreground.
+    
+    const midground = flowers.filter(f => !f.isForeground);
+    const foreground = flowers.filter(f => f.isForeground);
+
+    midground.forEach(f => {
+        f.update(t, wind.strength);
+        f.draw();
+    });
+
+    insects.forEach(ins => {
+        ins.update(t, wind.strength);
+        ins.draw();
+    });
+
+    foreground.forEach(f => {
+        f.update(t, wind.strength);
+        f.draw();
+    });
+
+    requestAnimationFrame(animate);
+}
+
+window.addEventListener('resize', resize);
+
+initScene();
+requestAnimationFrame(animate);
+
+</script>
+</body>
+</html>

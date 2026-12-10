@@ -23,8 +23,8 @@
   "runDirectory": "export/runs/sakura/unsloth-qwen3-6-35b-a3b-ud-q4-k-m-9139e865d1/2026-09-06T03-27-43-597Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

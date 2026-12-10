@@ -22,8 +22,8 @@
   "runDirectory": "export/runs/sakura/ornith-1-0-35b-q4-k-m-d543f54b81/2026-06-26T04-10-33-755Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

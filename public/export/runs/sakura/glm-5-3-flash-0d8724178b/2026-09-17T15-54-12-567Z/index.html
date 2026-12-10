@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sakura — Petal Storm</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #f5d8e8; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const DPR = Math.min(window.devicePixelRatio || 1, 1.5);
+  let W = 0, H = 0;
+
+  // ---------- seeded rng ----------
+  function mulberry32(a) {
+    return function() {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  const SEED = 20260417;
+
+  // ---------- scene layers ----------
+  let bgCanvas, treeCanvas, petals = [], highlights = [];
+  let petalCount = 0;
+
+  function buildBackground() {
+    bgCanvas = document.createElement('canvas');
+    bgCanvas.width = W * DPR; bgCanvas.height = H * DPR;
+    const b = bgCanvas.getContext('2d');
+    b.scale(DPR, DPR);
+
+    // pastel sky: light pink -> lavender
+    const sky = b.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0,   '#ffe7f0');
+    sky.addColorStop(0.35,'#ffd4e6');
+    sky.addColorStop(0.7, '#e3c9ec');
+    sky.addColorStop(1,   '#c9b6e6');
+    b.fillStyle = sky;
+    b.fillRect(0, 0, W, H);
+
+    // soft sunlight from top right
+    const sunX = W * 0.78, sunY = -H * 0.08;
+    const glow = b.createRadialGradient(sunX, sunY, 0, sunX, sunY, Math.max(W, H) * 0.75);
+    glow.addColorStop(0, 'rgba(255,250,235,0.85)');
+    glow.addColorStop(0.25,'rgba(255,236,214,0.40)');
+    glow.addColorStop(0.6, 'rgba(255,228,225,0.12)');
+    glow.addColorStop(1, 'rgba(255,228,225,0)');
+    b.fillStyle = glow;
+    b.fillRect(0, 0, W, H);
+
+    // distant misty mountains (two ridges)
+    const horizon = H * 0.72;
+    const rnd = mulberry32(SEED + 7);
+    function ridge(baseY, amp, color, blur) {
+      b.save();
+      b.beginPath();
+      b.moveTo(0, H);
+      const pts = [];
+      for (let x = 0; x <= W + 40; x += 40) {
+        const y = baseY
+          - Math.sin(x * 0.004 + rnd() * 0.4) * amp
+          - Math.sin(x * 0.011 + 2) * amp * 0.45
+          - rnd() * amp * 0.25;
+        pts.push([x, y]);
+      }
+      b.moveTo(0, pts[0][1]);
+      for (let i = 1; i < pts.length; i++) {
+        const px = pts[i-1], cxx = pts[i];
+        b.quadraticCurveTo((px[0] + cxx[0]) / 2, (px[1] + cxx[1]) / 2, cxx[0], cxx[1]);
+      }
+      b.lineTo(W + 40, H);
+      b.closePath();
+      b.fillStyle = color;
+      b.filter = blur ? 'blur(6px)' : 'blur(2px)';
+      b.fill();
+      b.restore();
+    }
+    ridge(horizon - H * 0.055, H * 0.05, 'rgba(214,196,233,0.55)', true);
+    ridge(horizon, H * 0.038, 'rgba(196,178,222,0.65)', false);
+
+    // mist band over mountain feet
+    const mist = b.createLinearGradient(0, horizon - H * 0.06, 0, horizon + H * 0.05);
+    mist.addColorStop(0, 'rgba(255,240,248,0)');
+    mist.addColorStop(0.5,'rgba(255,240,248,0.65)');
+    mist.addColorStop(1, 'rgba(255,240,248,0)');
+    b.fillStyle = mist;
+    b.fillRect(0, horizon - H * 0.06, W, H * 0.11);
+
+    // gentle ground hill
+    const ground = b.createLinearGradient(0, horizon + H * 0.02, 0, H);
+    ground.addColorStop(0, '#e9c9dd');
+    ground.addColorStop(0.5,'#dfc3d8');
+    ground.addColorStop(1, '#cfc0dd');
+    b.fillStyle = ground;
+    b.beginPath();
+    b.moveTo(0, H);
+    b.lineTo(0, horizon + H * 0.055);
+    b.quadraticCurveTo(W * 0.5, horizon + H * 0.005, W, horizon + H * 0.055);
+    b.lineTo(W, H);
+    b.closePath();
+    b.filter = 'none';
+    b.fill();
+    // fallen petals dusting on ground
+    const gr = mulberry32(SEED + 21);
+    b.filter = 'none';
+    for (let i = 0; i < 260; i++) {
+      const gx = gr() * W;
+      const gy = horizon + H * 0.03 + gr() * (H - horizon - H * 0.04);
+      const s = 2 + gr() * 4;
+      b.fillStyle = `rgba(255,${200 + (gr()*40|0)},${225 + (gr()*20|0)},${0.25 + gr()*0.35})`;
+      b.beginPath();
+      b.ellipse(gx, gy, s, s * 0.55, gr() * Math.PI, 0, Math.PI * 2);
+      b.fill();
+    }
+  }
+
+  // ---------- tree ----------
+  function buildTree() {
+    treeCanvas = document.createElement('canvas');
+    treeCanvas.width = W * DPR; treeCanvas.height = H * DPR;
+    const t = treeCanvas.getContext('2d');
+    t.scale(DPR, DPR);
+
+    const rnd = mulberry32(SEED);
+    const segs = [], tips = [];
+    // local coords, trunk starts at (0,0) growing up (-y)
+    (function branch(x, y, angle, len, width, depth) {
+      const x2 = x + Math.cos(angle) * len;
+      const y2 = y + Math.sin(angle) * len;
+      segs.push({ x1: x, y1: y, x2, y2, w: width });
+      if (depth >= 8 || len < 7) { tips.push({ x: x2, y: y2, s: 8 + rnd() * 12 }); return; }
+      const n = depth < 2 ? 2 : (rnd() < 0.85 ? 2 : 3);
+      for (let i = 0; i < n; i++) {
+        const spread = (depth === 0 ? 0.55 : 0.75) * (0.6 + rnd() * 0.8);
+        const a = angle + spread * (i === 0 ? -1 : 1) * (n === 3 && i === 1 ? 0.15 : 1);
+        branch(x2, y2, a + (rnd() - 0.5) * 0.25, len * (0.68 + rnd() * 0.14), width * (0.62 + rnd() * 0.08), depth + 1);
+      }
+      if (depth > 1 && depth < 6 && rnd() < 0.3) {
+        branch(x2, y2, angle + (rnd() - 0.5) * 1.2, len * 0.55, width * 0.5, depth + 2);
+      }
+    })(0, 0, -Math.PI / 2, 100, 17, 0);
+
+    // fit tree into a compact, centered box — nothing may leave the screen
+    let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+    for (const s of segs) {
+      minX = Math.min(minX, s.x1, s.x2); maxX = Math.max(maxX, s.x1, s.x2);
+      minY = Math.min(minY, s.y1, s.y2); maxY = Math.max(maxY, s.y1, s.y2);
+    }
+    for (const p of tips) {
+      minX = Math.min(minX, p.x - p.s * 1.6); maxX = Math.max(maxX, p.x + p.s * 1.6);
+      minY = Math.min(minY, p.y - p.s * 1.6); maxY = Math.max(maxY, p.y + p.s * 1.6);
+    }
+    const boxW = maxX - minX, boxH = maxY - minY;
+    // compact: tree occupies at most ~52% of width, ~42% of height, centered
+    const availW = W * 0.52, availH = H * 0.42;
+    const scale = Math.min(availW / boxW, availH / boxH);
+    const groundY = H * 0.80;
+    const offX = W / 2 - (minX + boxW / 2) * scale;
+    const offY = groundY - maxY * scale;
+
+    // dark elegant trunk & branches
+    t.lineCap = 'round';
+    for (const s of segs) {
+      t.strokeStyle = s.w > 5 ? '#3d2b33' : '#4a3640';
+      t.lineWidth = Math.max(1.1, s.w * scale);
+      t.beginPath();
+      t.moveTo(s.x1 * scale + offX, s.y1 * scale + offY);
+      t.lineTo(s.x2 * scale + offX, s.y2 * scale + offY);
+      t.stroke();
+    }
+
+    // pink-white blossom clusters at tips
+    const brnd = mulberry32(SEED + 3);
+    const cols = ['#ffeef5', '#ffe0ec', '#ffd2e4', '#ffbdd7', '#ffffff'];
+    for (const p of tips) {
+      const cx = p.x * scale + offX, cy = p.y * scale + offY;
+      const n = 4 + (brnd() * 4 | 0);
+      for (let i = 0; i < n; i++) {
+        const a = brnd() * Math.PI * 2, r = brnd() * p.s * scale * 0.9;
+        const rad = (2.5 + brnd() * 4.5) * Math.max(0.6, scale);
+        t.fillStyle = cols[(brnd() * cols.length) | 0];
+        t.globalAlpha = 0.85 + brnd() * 0.15;
+        t.beginPath();
+        t.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, rad, 0, Math.PI * 2);
+        t.fill();
+      }
+      // sparse deeper pink accents
+      if (brnd() < 0.4) {
+        t.globalAlpha = 0.7;
+        t.fillStyle = '#ff9fc9';
+        t.beginPath();
+        t.arc(cx + (brnd() - 0.5) * p.s * scale, cy + (brnd() - 0.5) * p.s * scale, 2 * Math.max(0.6, scale), 0, Math.PI * 2);
+        t.fill();
+      }
+    }
+    t.globalAlpha = 1;
+
+    // remember a few tips for gently pulsing live highlights
+    const hrnd = mulberry32(SEED + 9);
+    highlights = [];
+    const pick = tips.filter(() => hrnd() < 0.08).slice(0, 40);
+    for (const p of pick) {
+      highlights.push({
+        x: p.x * scale + offX, y: p.y * scale + offY,
+        r: (3 + hrnd() * 3) * Math.max(0.6, scale),
+        ph: hrnd() * Math.PI * 2, sp: 0.8 + hrnd() * 1.2
+      });
+    }
+  }
+
+  // ---------- petals ----------
+  const PETAL_COLS = [
+    [255, 228, 240], [255, 210, 230], [255, 240, 246],
+    [252, 195, 220], [255, 248, 252], [248, 180, 212]
+  ];
+  function makePetal(top, r) {
+    return {
+      x: r() * W,
+      y: top ? -10 - r() * H * 0.3 : r() * H,
+      s: 2.6 + r() * 4.2,
+      vy: 26 + r() * 55,            // varied fall speeds
+      swayAmp: 18 + r() * 46,       // wind-curved horizontal drift
+      swayFreq: 0.5 + r() * 1.3,
+      ph: r() * Math.PI * 2,
+      rot: r() * Math.PI * 2,
+      rotV: (r() - 0.5) * 3.2,      // subtle rotation
+      flipFreq: 1 + r() * 2.5,
+      flipPh: r() * Math.PI * 2,
+      gustK: 0.6 + r() * 0.8,       // how strongly gusts grab this petal
+      col: PETAL_COLS[(r() * PETAL_COLS.length) | 0],
+      al: 0.65 + r() * 0.3
+    };
+  }
+  function buildPetals() {
+    const area = W * H;
+    petalCount = Math.round(Math.min(2400, Math.max(1200, area / 620)));
+    const r = mulberry32(SEED + 55);
+    petals = [];
+    for (let i = 0; i < petalCount; i++) petals.push(makePetal(false, r));
+  }
+
+  // ---------- wind & gusts ----------
+  let gust = 0, gustTarget = 0, nextGust = 2.5;
+  function updateWind(t, dt) {
+    if (t > nextGust) {
+      gustTarget = (40 + Math.random() * 110) * (Math.random() < 0.75 ? 1 : -1);
+      nextGust = t + 3.5 + Math.random() * 5;
+    }
+    gust += (gustTarget - gust) * Math.min(1, dt * 1.4);
+    if (Math.abs(gustTarget - gust) < 3 && Math.abs(gust) > 30) gustTarget *= 0.2;
+  }
+
+  // ---------- render loop ----------
+  let last = performance.now();
+  function frame(now) {
+    const t = now / 1000;
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    updateWind(t, dt);
+
+    // background + tree
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.drawImage(bgCanvas, 0, 0, W, H);
+    ctx.drawImage(treeCanvas, 0, 0, W, H);
+
+    // pulsing blossom highlights
+    for (const h of highlights) {
+      const a = 0.25 + 0.35 * (0.5 + 0.5 * Math.sin(t * h.sp + h.ph));
+      ctx.fillStyle = `rgba(255,255,255,${a})`;
+      ctx.beginPath();
+      ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // petals
+    const baseWind = Math.sin(t * 0.25) * 14 + Math.sin(t * 0.11) * 10 + 8;
+    const wind = baseWind + gust;
+    const pr = mulberry32(SEED + 77 + ((t * 60) | 0) * 0); // deterministic per-frame not needed; use Math.random for respawn
+    for (const p of petals) {
+      const swayV = Math.cos(t * p.swayFreq + p.ph) * p.swayAmp * p.swayFreq * 0.55;
+      p.x += (wind * p.gustK + swayV) * dt;
+      p.y += p.vy * (1 + Math.abs(gust) * 0.0012) * dt;
+      p.rot += (p.rotV + Math.abs(wind) * 0.004 * p.gustK) * dt;
+      if (p.y > H + 12) { Object.assign(p, makePetal(true, Math.random)); }
+      if (p.x < -20) p.x += W + 40;
+      if (p.x > W + 20) p.x -= W + 40;
+
+      const flip = 0.35 + 0.65 * Math.abs(Math.sin(t * p.flipFreq + p.flipPh));
+      const [r0, g0, b0] = p.col;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.scale(1, flip);
+      ctx.fillStyle = `rgba(${r0},${g0},${b0},${p.al})`;
+      ctx.beginPath();
+      ctx.moveTo(-p.s, 0);
+      ctx.quadraticCurveTo(0, -p.s * 1.15, p.s, 0);
+      ctx.quadraticCurveTo(0, p.s * 1.15, -p.s, 0);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- init / resize ----------
+  function init() {
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = W * DPR; canvas.height = H * DPR;
+    buildBackground();
+    buildTree();
+    buildPetals();
+  }
+  let resizeTO;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTO);
+    resizeTO = setTimeout(init, 150);
+  });
+  init();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

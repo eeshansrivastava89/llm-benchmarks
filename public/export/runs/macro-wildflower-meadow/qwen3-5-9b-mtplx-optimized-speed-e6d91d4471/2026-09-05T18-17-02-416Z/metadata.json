@@ -23,8 +23,8 @@
   "runDirectory": "export/runs/macro-wildflower-meadow/qwen3-5-9b-mtplx-optimized-speed-e6d91d4471/2026-09-05T18-17-02-416Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

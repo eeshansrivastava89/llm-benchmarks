@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/macro-wildflower-meadow/gpt-5-5-ffc50c7066/2026-05-15T05-45-10-870Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

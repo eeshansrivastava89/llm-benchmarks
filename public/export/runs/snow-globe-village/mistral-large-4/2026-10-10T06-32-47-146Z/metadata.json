@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/snow-globe-village/mistral-large-4/2026-10-10T06-32-47-146Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

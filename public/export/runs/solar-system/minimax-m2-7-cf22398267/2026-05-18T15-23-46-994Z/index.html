@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Solar System Animation</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    body {
+      background: radial-gradient(ellipse at center, #050510 0%, #000005 50%, #000000 100%);
+      overflow: hidden;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
+    
+    #solar-system {
+      width: 100vw;
+      height: 100vh;
+      position: relative;
+    }
+    
+    .stars {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    
+    .star {
+      position: absolute;
+      background: white;
+      border-radius: 50%;
+      animation: twinkle var(--duration) ease-in-out infinite;
+      animation-delay: var(--delay);
+    }
+    
+    @keyframes twinkle {
+      0%, 100% { opacity: var(--min-opacity); }
+      50% { opacity: 1; }
+    }
+    
+    .sun-container {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 10;
+    }
+    
+    .sun {
+      width: 50px;
+      height: 50px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #ffffc0 0%, #fff8a0 20%, #ffd050 50%, #ff9500 80%, #ff6000 100%);
+      box-shadow: 
+        0 0 30px 10px rgba(255, 220, 100, 0.9),
+        0 0 60px 20px rgba(255, 180, 50, 0.7),
+        0 0 100px 40px rgba(255, 130, 20, 0.5),
+        0 0 150px 60px rgba(255, 80, 0, 0.3),
+        0 0 200px 80px rgba(255, 50, 0, 0.15);
+      animation: sunPulse 5s ease-in-out infinite;
+    }
+    
+    .sun-glow {
+      position: absolute;
+      width: 80px;
+      height: 80px;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      background: radial-gradient(circle, rgba(255, 200, 80, 0.4) 0%, rgba(255, 150, 50, 0.2) 40%, transparent 70%);
+      pointer-events: none;
+    }
+    
+    @keyframes sunPulse {
+      0%, 100% { 
+        transform: scale(1);
+        filter: brightness(1);
+      }
+      50% { 
+        transform: scale(1.03);
+        filter: brightness(1.1);
+      }
+    }
+    
+    .orbit-path {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      border: 1px solid rgba(80, 120, 200, 0.12);
+      border-radius: 50%;
+      pointer-events: none;
+      transform: translate(-50%, -50%);
+    }
+    
+    .planet {
+      position: absolute;
+      border-radius: 50%;
+      transform-style: preserve-3d;
+      z-index: 5;
+      transition: box-shadow 0.3s;
+    }
+    
+    .planet-atmosphere {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      pointer-events: none;
+    }
+    
+    .saturn-rings {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+    
+    .ring {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      border-radius: 50%;
+      border-style: solid;
+      border-color: transparent;
+      transform: translate(-50%, -50%);
+    }
+    
+    .moon {
+      position: absolute;
+      border-radius: 50%;
+      pointer-events: none;
+    }
+    
+    .asteroid-belt {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      border-radius: 50%;
+    }
+    
+    .info-panel {
+      position: fixed;
+      bottom: 20px;
+      left: 20px;
+      background: rgba(0, 5, 20, 0.9);
+      border: 1px solid rgba(80, 140, 255, 0.25);
+      border-radius: 10px;
+      padding: 14px 18px;
+      color: #8ab4e8;
+      font-size: 12px;
+      backdrop-filter: blur(8px);
+      z-index: 100;
+      max-width: 260px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+    }
+    
+    .info-panel h3 {
+      color: #fff;
+      margin-bottom: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+    }
+    
+    .info-panel p {
+      margin: 3px 0;
+      line-height: 1.4;
+    }
+    
+    .speed-control {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      background: rgba(0, 5, 20, 0.9);
+      border: 1px solid rgba(80, 140, 255, 0.25);
+      border-radius: 10px;
+      padding: 12px 16px;
+      color: #8ab4e8;
+      font-size: 12px;
+      backdrop-filter: blur(8px);
+      z-index: 100;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+    }
+    
+    .speed-control input[type="range"] {
+      width: 120px;
+      margin: 8px 0;
+      cursor: pointer;
+    }
+    
+    .speed-value {
+      color: #fff;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div id="solar-system">
+    <div class="stars" id="stars"></div>
+    
+    <div class="sun-container">
+      <div class="sun-glow"></div>
+      <div class="sun"></div>
+    </div>
+  </div>
+  
+  <div class="info-panel">
+    <h3>🌌 Interactive Solar System</h3>
+    <p>View from ~30° above ecliptic</p>
+    <p style="color: #6080a0;">Use slider to adjust time</p>
+  </div>
+  
+  <div class="speed-control">
+    <div>Time Speed: <span class="speed-value" id="speedDisplay">1x</span></div>
+    <input type="range" id="speedSlider" min="0.1" max="10" step="0.1" value="1">
+  </div>
+
+  <script>
+    const PLANET_DATA = [
+      {
+        name: 'Mercury',
+        radius: 2.4,
+        baseColor: '#a0a0a0',
+        highlightColor: '#c8c8c8',
+        shadowColor: '#606060',
+        orbitRadius: 58,
+        orbitPeriod: 88,
+        axialTilt: 0.034,
+        features: []
+      },
+      {
+        name: 'Venus',
+        radius: 6,
+        baseColor: '#c9a050',
+        highlightColor: '#e0c080',
+        shadowColor: '#8a7030',
+        orbitRadius: 108,
+        orbitPeriod: 225,
+        axialTilt: 177.4,
+        features: ['thick-atmosphere']
+      },
+      {
+        name: 'Earth',
+        radius: 6.4,
+        baseColor: '#3a7bc8',
+        highlightColor: '#5a9be0',
+        shadowColor: '#1a4a80',
+        orbitRadius: 150,
+        orbitPeriod: 365,
+        axialTilt: 23.44,
+        features: ['clouds', 'moon'],
+        moons: [{ name: 'Moon', radius: 1.6, orbitDist: 18, period: 27.3 }]
+      },
+      {
+        name: 'Mars',
+        radius: 3.4,
+        baseColor: '#c44a1a',
+        highlightColor: '#e06030',
+        shadowColor: '#8a2a0a',
+        orbitRadius: 228,
+        orbitPeriod: 687,
+        axialTilt: 25.19,
+        features: ['polar-ice']
+      },
+      {
+        name: 'Jupiter',
+        radius: 14,
+        baseColor: '#c8a070',
+        highlightColor: '#e0c090',
+        shadowColor: '#8a6040',
+        orbitRadius: 330,
+        orbitPeriod: 4333,
+        axialTilt: 3.13,
+        features: ['bands', 'great-red-spot'],
+        bands: [
+          { color: '#d8b878', top: 5, height: 12 },
+          { color: '#f0e0c0', top: 17, height: 8 },
+          { color: '#c09860', top: 25, height: 10 },
+          { color: '#e8d0a8', top: 35, height: 15 },
+          { color: '#b88850', top: 50, height: 12 },
+          { color: '#d0b080', top: 62, height: 10 },
+          { color: '#c0a070', top: 72, height: 14 }
+        ]
+      },
+      {
+        name: 'Saturn',
+        radius: 12,
+        baseColor: '#d8c8a0',
+        highlightColor: '#f0e8c8',
+        shadowColor: '#a09070',
+        orbitRadius: 450,
+        orbitPeriod: 10759,
+        axialTilt: 26.73,
+        features: ['bands', 'rings'],
+        rings: [
+          { inner: 1.4, outer: 1.8, color: 'rgba(220, 200, 160, 0.7)' },
+          { inner: 1.9, outer: 2.1, color: 'rgba(200, 180, 140, 0.5)' },
+          { inner: 2.15, outer: 2.4, color: 'rgba(180, 160, 120, 0.6)' },
+          { inner: 2.45, outer: 2.7, color: 'rgba(160, 140, 100, 0.4)' },
+          { inner: 2.75, outer: 2.9, color: 'rgba(140, 120, 80, 0.5)' }
+        ]
+      },
+      {
+        name: 'Uranus',
+        radius: 8,
+        baseColor: '#7cb8d8',
+        highlightColor: '#a0d8f0',
+        shadowColor: '#4088a0',
+        orbitRadius: 530,
+        orbitPeriod: 30687,
+        axialTilt: 97.77,
+        features: ['faint-bands']
+      },
+      {
+        name: 'Neptune',
+        radius: 7.7,
+        baseColor: '#4868a8',
+        highlightColor: '#6888c0',
+        shadowColor: '#284878',
+        orbitRadius: 600,
+        orbitPeriod: 60190,
+        axialTilt: 28.32,
+        features: ['storm']
+      }
+    ];
+
+    let timeScale = 1;
+    let animationTime = 0;
+    
+    function createStars() {
+      const container = document.getElementById('stars');
+      const numStars = 250;
+      
+      for (let i = 0; i < numStars; i++) {
+        const star = document.createElement('div');
+        star.className = 'star';
+        const size = Math.random() * 1.5 + 0.3;
+        star.style.width = size + 'px';
+        star.style.height = size + 'px';
+        star.style.left = Math.random() * 100 + '%';
+        star.style.top = Math.random() * 100 + '%';
+        
+        const duration = Math.random() * 4 + 2;
+        const delay = Math.random() * 5;
+        const minOpacity = Math.random() * 0.4 + 0.2;
+        
+        star.style.setProperty('--duration', duration + 's');
+        star.style.setProperty('--delay', delay + 's');
+        star.style.setProperty('--min-opacity', minOpacity);
+        
+        container.appendChild(star);
+      }
+    }
+    
+    function createPlanetElement(planet) {
+      const container = document.getElementById('solar-system');
+      
+      const orbitPath = document.createElement('div');
+      orbitPath.className = 'orbit-path';
+      orbitPath.id = `orbit-${planet.name}`;
+      container.appendChild(orbitPath);
+      
+      const planetEl = document.createElement('div');
+      planetEl.className = 'planet';
+      planetEl.id = `planet-${planet.name}`;
+      
+      const body = document.createElement('div');
+      body.style.cssText = `
+        position: absolute;
+        width: 100%;
+        height: 100%;
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 30%, ${planet.highlightColor} 0%, ${planet.baseColor} 50%, ${planet.shadowColor} 100%);
+      `;
+      planetEl.appendChild(body);
+      
+      if (planet.features.includes('thick-atmosphere')) {
+        const atmosphere = document.createElement('div');
+        atmosphere.className = 'planet-atmosphere';
+        atmosphere.style.cssText = `
+          background: radial-gradient(circle, rgba(255, 220, 180, 0.2) 60%, rgba(200, 160, 100, 0.4) 100%);
+          transform: scale(1.08);
+        `;
+        planetEl.appendChild(atmosphere);
+      }
+      
+      if (planet.features.includes('clouds')) {
+        const clouds = document.createElement('div');
+        clouds.style.cssText = `
+          position: absolute;
+          width: 100%;
+          height: 100%;
+          border-radius: 50%;
+          background: 
+            radial-gradient(ellipse 30% 20% at 40% 35%, rgba(255,255,255,0.4) 0%, transparent 100%),
+            radial-gradient(ellipse 25% 15% at 65% 55%, rgba(255,255,255,0.3) 0%, transparent 100%);
+        `;
+        planetEl.appendChild(clouds);
+      }
+      
+      if (planet.features.includes('polar-ice')) {
+        const iceCap = document.createElement('div');
+        iceCap.style.cssText = `
+          position: absolute;
+          width: 60%;
+          height: 20%;
+          background: radial-gradient(ellipse, rgba(220, 230, 255, 0.7) 0%, transparent 100%);
+          top: 5%;
+          left: 20%;
+          border-radius: 50%;
+        `;
+        const iceCap2 = document.createElement('div');
+        iceCap2.style.cssText = `
+          position: absolute;
+          width: 50%;
+          height: 15%;
+          background: radial-gradient(ellipse, rgba(220, 230, 255, 0.5) 0%, transparent 100%);
+          bottom: 8%;
+          left: 25%;
+          border-radius: 50%;
+        `;
+        planetEl.appendChild(iceCap);
+        planetEl.appendChild(iceCap2);
+      }
+      
+      if (planet.bands) {
+        const bandsContainer = document.createElement('div');
+        bandsContainer.style.cssText = `
+          position: absolute;
+          width: 100%;
+          height: 100%;
+          border-radius: 50%;
+          overflow: hidden;
+        `;
+        
+        planet.bands.forEach(band => {
+          const bandEl = document.createElement('div');
+          bandEl.style.cssText = `
+            position: absolute;
+            left: 0;
+            width: 100%;
+            height: ${band.height}%;
+            top: ${band.top}%;
+            background: ${band.color};
+          `;
+          bandsContainer.appendChild(bandEl);
+        });
+        
+        if (planet.features.includes('great-red-spot')) {
+          const spot = document.createElement('div');
+          spot.style.cssText = `
+            position: absolute;
+            width: 22%;
+            height: 12%;
+            background: radial-gradient(ellipse, #d05040 0%, #a03020 50%, transparent 100%);
+            border-radius: 50%;
+            bottom: 38%;
+            left: 22%;
+          `;
+          bandsContainer.appendChild(spot);
+        }
+        
+        planetEl.appendChild(bandsContainer);
+      }
+      
+      if (planet.features.includes('rings')) {
+        const ringsContainer = document.createElement('div');
+        ringsContainer.className = 'saturn-rings';
+        
+        const ringGroup = document.createElement('div');
+        ringGroup.style.cssText = `
+          position: absolute;
+          left: 50%;
+          top: 50%;
+          transform: translate(-50%, -50%);
+        `;
+        
+        planet.rings.forEach(ring => {
+          const ringEl = document.createElement('div');
+          ringEl.className = 'ring';
+          ringEl.style.cssText = `
+            width: ${ring.outer * 200}%;
+            height: ${ring.outer * 200}%;
+            border-width: ${((ring.outer - ring.inner) * 100)}%;
+            border-color: ${ring.color};
+          `;
+          ringGroup.appendChild(ringEl);
+        });
+        
+        ringsContainer.appendChild(ringGroup);
+        planetEl.appendChild(ringsContainer);
+      }
+      
+      if (planet.features.includes('storm')) {
+        const storm = document.createElement('div');
+        storm.style.cssText = `
+          position: absolute;
+          width: 25%;
+          height: 18%;
+          background: radial-gradient(ellipse, rgba(100, 130, 200, 0.5) 0%, transparent 70%);
+          border-radius: 50%;
+          top: 30%;
+          left: 35%;
+        `;
+        planetEl.appendChild(storm);
+      }
+      
+      if (planet.moons) {
+        planet.moons.forEach(moon => {
+          const moonEl = document.createElement('div');
+          moonEl.className = 'moon';
+          moonEl.id = `moon-${moon.name}`;
+          moonEl.style.cssText = `
+            background: radial-gradient(circle at 35% 35%, #e0e0e0 0%, #a0a0a0 100%);
+            box-shadow: 0 0 3px rgba(200, 200, 200, 0.4);
+          `;
+          planetEl.appendChild(moonEl);
+        });
+      }
+      
+      container.appendChild(planetEl);
+      return planetEl;
+    }
+    
+    function createAsteroidBelt() {
+      const container = document.getElementById('solar-system');
+      const belt = document.createElement('div');
+      belt.className = 'asteroid-belt';
+      belt.id = 'asteroid-belt';
+      
+      const numAsteroids = 80;
+      for (let i = 0; i < numAsteroids; i++) {
+        const asteroid = document.createElement('div');
+        const size = Math.random() * 2 + 0.5;
+        const angle = Math.random() * Math.PI * 2;
+        const dist = Math.random() * 20 - 10;
+        asteroid.style.cssText = `
+          position: absolute;
+          width: ${size}px;
+          height: ${size}px;
+          background: rgba(160, 150, 140, ${Math.random() * 0.5 + 0.3});
+          border-radius: 50%;
+          left: 50%;
+          top: 50%;
+        `;
+        asteroid.dataset.angle = angle;
+        asteroid.dataset.dist = dist;
+        asteroid.dataset.speed = 0.3 + Math.random() * 0.4;
+        belt.appendChild(asteroid);
+      }
+      
+      container.appendChild(belt);
+    }
+    
+    const viewAngle = Math.PI / 6;
+    
+    function updatePlanet(planet, time, centerX, centerY, scale) {
+      const planetEl = document.getElementById(`planet-${planet.name}`);
+      if (!planetEl) return;
+      
+      const orbitAngle = (time / planet.orbitPeriod) * Math.PI * 2;
+      const orbitDist = planet.orbitRadius * scale;
+      
+      const x = Math.cos(orbitAngle) * orbitDist;
+      const y = Math.sin(orbitAngle) * orbitDist * 0.25;
+      const z = Math.sin(orbitAngle) * orbitDist * 0.15;
+      
+      const cosX = Math.cos(viewAngle);
+      const sinX = Math.sin(viewAngle);
+      const yRot = y * cosX - z * sinX;
+      const zRot = y * sinX + z * cosX;
+      
+      const perspectiveScale = 1 / (1 + zRot * 0.002);
+      
+      const screenX = centerX + x * perspectiveScale;
+      const screenY = centerY + yRot * perspectiveScale;
+      
+      const size = planet.radius * 2 * scale * perspectiveScale;
+      
+      planetEl.style.left = (screenX - size / 2) + 'px';
+      planetEl.style.top = (screenY - size / 2) + 'px';
+      planetEl.style.width = size + 'px';
+      planetEl.style.height = size + 'px';
+      planetEl.style.zIndex = Math.round(100 + zRot);
+      planetEl.style.transform = `rotateX(${viewAngle}rad)`;
+      
+      if (planet.features.includes('rings')) {
+        const rings = planetEl.querySelector('.saturn-rings');
+        if (rings) {
+          const ringTilt = 75 + Math.sin(orbitAngle * 0.5) * 3;
+          rings.style.transform = `translate(-50%, -50%) rotateX(${ringTilt}deg)`;
+        }
+      }
+      
+      if (planet.moons) {
+        planet.moons.forEach(moon => {
+          const moonEl = document.getElementById(`moon-${moon.name}`);
+          if (moonEl) {
+            const moonAngle = time / moon.period * Math.PI * 2 * 5;
+            const moonDist = moon.orbitDist * scale;
+            moonEl.style.width = (moon.radius * 2 * scale) + 'px';
+            moonEl.style.height = (moon.radius * 2 * scale) + 'px';
+            moonEl.style.left = (Math.cos(moonAngle) * moonDist + size / 2 - moon.radius * scale) + 'px';
+            moonEl.style.top = (Math.sin(moonAngle) * moonDist + size / 2 - moon.radius * scale) + 'px';
+          }
+        });
+      }
+    }
+    
+    function updateAsteroidBelt(time, centerX, centerY, scale) {
+      const belt = document.getElementById('asteroid-belt');
+      if (!belt) return;
+      
+      const orbitRadius = 280 * scale;
+      const asteroids = belt.querySelectorAll('div');
+      
+      asteroids.forEach(asteroid => {
+        const angle = parseFloat(asteroid.dataset.angle) + time * 0.0002 * parseFloat(asteroid.dataset.speed);
+        const distOffset = parseFloat(asteroid.dataset.dist);
+        
+        const x = Math.cos(angle) * (orbitRadius + distOffset);
+        const z = Math.sin(angle) * (orbitRadius + distOffset) * 0.15;
+        
+        const cosX = Math.cos(viewAngle);
+        const sinX = Math.sin(viewAngle);
+        const yRot = 0.15 * (orbitRadius + distOffset) * Math.sin(angle) * cosX - z * sinX;
+        const zRot = 0.15 * (orbitRadius + distOffset) * Math.sin(angle) * sinX + z * cosX;
+        
+        const perspectiveScale = 1 / (1 + zRot * 0.002);
+        
+        const screenX = centerX + x * perspectiveScale;
+        const screenY = centerY + yRot * perspectiveScale;
+        
+        asteroid.style.left = screenX + 'px';
+        asteroid.style.top = screenY + 'px';
+        asteroid.style.transform = `translate(-50%, -50%) scale(${perspectiveScale})`;
+      });
+    }
+    
+    function resizeOrbits() {
+      const maxDim = Math.min(window.innerWidth, window.innerHeight);
+      const centerX = window.innerWidth / 2;
+      const centerY = window.innerHeight / 2;
+      const margin = 40;
+      
+      const availableRadius = Math.min(centerX, centerY) - margin;
+      const maxOrbit = Math.max(...PLANET_DATA.map(p => p.orbitRadius));
+      const scale = availableRadius / maxOrbit * 0.95;
+      
+      PLANET_DATA.forEach(planet => {
+        const orbitPath = document.getElementById(`orbit-${planet.name}`);
+        if (orbitPath) {
+          orbitPath.style.width = (planet.orbitRadius * 2 * scale) + 'px';
+          orbitPath.style.height = (planet.orbitRadius * 2 * scale) + 'px';
+        }
+      });
+      
+      const belt = document.getElementById('asteroid-belt');
+      if (belt) {
+        belt.style.width = (560 * scale) + 'px';
+        belt.style.height = (560 * scale) + 'px';
+      }
+      
+      return { centerX, centerY, scale };
+    }
+    
+    function animate(timestamp) {
+      animationTime += (timestamp / 1000) * timeScale;
+      
+      const { centerX, centerY, scale } = resizeOrbits();
+      
+      PLANET_DATA.forEach(planet => {
+        updatePlanet(planet, animationTime, centerX, centerY, scale);
+      });
+      
+      updateAsteroidBelt(animationTime, centerX, centerY, scale);
+      
+      requestAnimationFrame(animate);
+    }
+    
+    function init() {
+      createStars();
+      PLANET_DATA.forEach(planet => createPlanetElement(planet));
+      createAsteroidBelt();
+      
+      document.getElementById('speedSlider').addEventListener('input', (e) => {
+        timeScale = parseFloat(e.target.value);
+        document.getElementById('speedDisplay').textContent = timeScale.toFixed(1) + 'x';
+      });
+      
+      requestAnimationFrame(animate);
+    }
+    
+    init();
+  </script>
+</body>
+</html>

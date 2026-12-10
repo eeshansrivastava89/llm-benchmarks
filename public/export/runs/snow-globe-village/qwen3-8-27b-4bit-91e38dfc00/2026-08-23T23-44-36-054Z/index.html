@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alpine Snow Globe</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #05070f; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+"use strict";
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d", { alpha: false });
+const TAU = Math.PI * 2;
+const rand = (a, b) => a + Math.random() * (b - a);
+
+let W = 0, H = 0, dpr = 1;
+let R = 0, cx = 0, cy = 0, domeBottom = 0;
+let baseTop = 0, baseH = 0, baseTw = 0, baseBw = 0;
+let scene = null, sceneRes = 0, Q = 1;
+
+// ---- shape functions (normalized dome units: circle radius 1, y down) ----
+const yMid = u => 0.34 + 0.14 * Math.cos(u * 1.3 + 0.8) + 0.05 * Math.cos(u * 2.7 + 1.5);
+const yFg  = u => 0.70 + 0.07 * Math.cos(u * 2.1 + 0.4) - 0.04 * Math.sin(u * 3.7 + 2.0);
+const yFar = u => -0.18 - 0.20 * Math.max(0, Math.sin(u * 1.7 + 0.6)) - 0.10 * Math.max(0, Math.sin(u * 3.1 + 2.4))
+                 - 0.06 * Math.max(0, Math.sin(u * 5.2 + 0.9)) * Math.max(0, Math.sin(u * 0.9));
+
+let flakes = [], bokeh = [], stars = [], wins = [], smokes = [];
+let sprites = {};
+let bgGrad = null, vigGrad = null, glassGrad = null, specGrad = null, glassRimGrad = null, shadowGrad = null;
+
+// ---------------- sprites ----------------
+function makeGlow(rgb, stops, size = 128) {
+  const c = document.createElement("canvas"); c.width = c.height = size;
+  const g = c.getContext("2d");
+  const gr = g.createRadialGradient(size/2, size/2, 0, size/2, size/2, size/2);
+  for (const [o, a] of stops) gr.addColorStop(o, `rgba(${rgb},${a})`);
+  g.fillStyle = gr; g.fillRect(0, 0, size, size);
+  return c;
+}
+function buildSprites() {
+  sprites = {
+    bokeh: [
+      makeGlow("255,196,110", [[0,0.9],[0.4,0.55],[0.75,0.18],[1,0]]),
+      makeGlow("255,150,70",  [[0,0.9],[0.4,0.5],[0.75,0.16],[1,0]]),
+      makeGlow("255,116,84",  [[0,0.85],[0.4,0.5],[0.75,0.15],[1,0]]),
+      makeGlow("150,190,255", [[0,0.8],[0.4,0.45],[0.75,0.14],[1,0]]),
+      makeGlow("255,168,190", [[0,0.8],[0.4,0.45],[0.75,0.14],[1,0]])
+    ],
+    win:   makeGlow("255,204,120", [[0,1],[0.25,0.8],[0.55,0.32],[1,0]]),
+    smoke: makeGlow("210,225,245", [[0,0.5],[0.5,0.22],[1,0]], 96),
+    moon:  makeGlow("190,214,255", [[0,0.5],[0.4,0.16],[1,0]], 160)
+  };
+}
+
+// ---------------- scene (static interior, pre-rendered) ----------------
+function hill(g, f, topCol, botCol) {
+  g.beginPath();
+  g.moveTo(-1.06, 1.06);
+  for (let u = -1.06; u <= 1.06; u += 0.03) g.lineTo(u, f(u));
+  g.lineTo(1.06, 1.06);
+  g.closePath();
+  const gr = g.createLinearGradient(0, -0.6, 0, 1);
+  gr.addColorStop(0, topCol); gr.addColorStop(1, botCol);
+  g.fillStyle = gr; g.fill();
+}
+
+function house(g, u, base, w, h, body, roof, wc, fl) {
+  wins.push({ u, v: base - h * 0.52, s: w * 1.15, ph: rand(0, TAU), sp: rand(0.6, 1.6) });
+  const x = u - w / 2, y = base - h;
+  g.fillStyle = body; g.fillRect(x, y, w, h);
+  g.fillStyle = "rgba(8,14,28,0.30)"; g.fillRect(u, y, w / 2, h);
+  // roof
+  const rh = h * 0.85, ov = w * 0.22;
+  g.fillStyle = roof;
+  g.beginPath(); g.moveTo(x - ov, y + 0.008); g.lineTo(u, y - rh); g.lineTo(x + w + ov, y + 0.008); g.closePath(); g.fill();
+  // chimney
+  if (fl.chimney) {
+    const chx = u + w * 0.24, chy = y - rh * 0.42;
+    g.fillStyle = "#33251c"; g.fillRect(chx, chy - 0.05, 0.028, 0.075);
+    g.fillStyle = "#e8eef5"; g.fillRect(chx - 0.004, chy - 0.058, 0.036, 0.012);
+    smokes.push({ u: chx + 0.014, v: chy - 0.06, ph: rand(0, 9) });
+  }
+  // roof snow
+  g.fillStyle = "rgba(240,247,255,0.95)";
+  g.beginPath(); g.moveTo(u, y - rh * 0.97); g.lineTo(x - ov * 0.4, y - 0.008); g.lineTo(x + w * 0.32, y - 0.008); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(u, y - rh * 0.97); g.lineTo(x + w * 0.68, y - 0.008); g.lineTo(x + w + ov * 0.4, y - 0.008); g.closePath(); g.fill();
+  // door
+  const dw = w * 0.2, dh = h * 0.42;
+  g.fillStyle = "#241610";
+  g.beginPath();
+  g.moveTo(u - dw / 2, base);
+  g.lineTo(u - dw / 2, base - dh + dw / 2);
+  g.arc(u, base - dh + dw / 2, dw / 2, Math.PI, 0);
+  g.lineTo(u + dw / 2, base);
+  g.closePath(); g.fill();
+  // windows
+  const n = wc;
+  for (let i = 0; i < n; i++) {
+    const wx = u - w * 0.42 + i * (w * 0.84 / Math.max(1, n - 1)), wy = y + h * 0.42, wsz = w * 0.19;
+    g.fillStyle = "#201812"; g.fillRect(wx - wsz / 2 - 0.005, wy - wsz / 2 - 0.005, wsz + 0.01, wsz + 0.01);
+    g.fillStyle = "#ffce7a"; g.fillRect(wx - wsz / 2, wy - wsz / 2, wsz, wsz);
+  }
+  // snow line at base
+  g.fillStyle = "rgba(255,255,255,0.7)"; g.fillRect(x - 0.015, base - 0.02, w + 0.03, 0.03);
+}
+
+function tree(g, u, base, s) {
+  g.fillStyle = "#2a1c12"; g.fillRect(u - 0.018 * s, base - 0.05 * s, 0.036 * s, 0.06 * s);
+  const tiers = 3;
+  for (let i = 0; i < tiers; i++) {
+    const tw = (0.30 - 0.055 * i) * s, th = 0.34 * s, ty = base - 0.04 * s - i * th * 0.62;
+    g.fillStyle = i % 2 ? "#1e503d" : "#26594a";
+    g.beginPath(); g.moveTo(u, ty - th); g.lineTo(u - tw / 2, ty); g.lineTo(u + tw / 2, ty); g.closePath(); g.fill();
+    g.fillStyle = "rgba(245,250,255,0.85)";
+    g.beginPath(); g.moveTo(u, ty - th); g.lineTo(u - tw * 0.26, ty - th * 0.45); g.lineTo(u + tw * 0.26, ty - th * 0.45); g.closePath(); g.fill();
+  }
+}
+
+function lamp(g, u, base) {
+  const th = 0.26;
+  g.strokeStyle = "#141b28"; g.lineWidth = 0.016; g.lineCap = "round";
+  g.beginPath(); g.moveTo(u, base); g.lineTo(u, base - th); g.stroke();
+  g.fillStyle = "#1b2333"; g.fillRect(u - 0.032, base - th - 0.055, 0.064, 0.068);
+  g.fillStyle = "#ffd27a"; g.fillRect(u - 0.02, base - th - 0.043, 0.04, 0.044);
+  g.fillStyle = "#1b2333"; g.beginPath(); g.arc(u, base - th - 0.055, 0.036, Math.PI, 0); g.fill();
+  wins.push({ u, v: base - th - 0.02, s: 0.26, ph: rand(0, TAU), sp: rand(0.8, 1.4) });
+}
+
+function buildScene() {
+  Q = Math.min(2, dpr);
+  const res = Math.max(64, Math.round(2 * R * Q));
+  if (scene && sceneRes === res) return;
+  scene = document.createElement("canvas"); scene.width = scene.height = res; sceneRes = res;
+  const s1 = res / 2;
+  const g = scene.getContext("2d");
+  g.setTransform(s1, 0, 0, s1, s1, s1);
+  g.beginPath(); g.arc(0, 0, 1, 0, TAU); g.clip();
+  g.lineJoin = "round";
+
+  // interior sky
+  let gr = g.createLinearGradient(0, -1, 0, 1);
+  gr.addColorStop(0, "#0b1734"); gr.addColorStop(0.55, "#182a52"); gr.addColorStop(1, "#0d1836");
+  g.fillStyle = gr; g.fillRect(-1, -1, 2, 2);
+
+  // moon
+  g.globalAlpha = 0.9; g.drawImage(sprites.moon, -0.62, -0.62, 0.5, 0.5); g.globalAlpha = 1;
+  g.fillStyle = "#dfe9ff"; g.beginPath(); g.arc(-0.37, -0.57, 0.05, 0, TAU); g.fill();
+  g.fillStyle = "rgba(150,170,210,0.6)";
+  g.beginPath(); g.arc(-0.39, -0.59, 0.011, 0, TAU); g.fill();
+  g.beginPath(); g.arc(-0.35, -0.545, 0.008, 0, TAU); g.fill();
+
+  // interior stars
+  g.fillStyle = "#cfe0ff";
+  for (let i = 0; i < 34; i++) {
+    const u = rand(-0.9, 0.9), v = rand(-0.95, 0.25);
+    if (u * u + v * v > 0.92 || v > yFg(u) - 0.1) continue;
+    g.globalAlpha = rand(0.15, 0.6);
+    g.fillRect(u, v, 0.006, 0.006);
+  }
+  g.globalAlpha = 1;
+
+  // far ridge
+  hill(g, yFar, "#2b4570", "#1f3358");
+  // mid hills
+  hill(g, yMid, "#dfeaf7", "#aec8e4");
+  // soft village glow on the hills
+  gr = g.createRadialGradient(0, 0.38, 0, 0, 0.38, 0.85);
+  gr.addColorStop(0, "rgba(255,180,100,0.16)"); gr.addColorStop(1, "rgba(255,180,100,0)");
+  g.fillStyle = gr; g.fillRect(-1, -1, 2, 2);
+
+  // ground shadows
+  g.fillStyle = "rgba(60,90,130,0.25)";
+  const sh = [
+    { u: -0.60, w: 0.16 }, { u: -0.30, s: 0.6 }, { u: -0.05, w: 0.16 },
+    { u: 0.26, w: 0.16 }, { u: 0.54, w: 0.16 }, { u: 0.80, s: 0.6 }
+  ];
+  for (const o of sh) {
+    const w2 = o.w || 0.26 * o.s;
+    g.beginPath(); g.ellipse(o.u, yMid(o.u) + 0.015, w2 / 2, 0.025, 0, 0, TAU); g.fill();
+  }
+
+  // pines, houses, lamp
+  tree(g, -0.80, yMid(-0.80), 0.55);
+  tree(g, -0.60, yMid(-0.60), 0.62);
+  house(g, -0.40, yMid(-0.40) + 0.015, 0.20, 0.22, "#8a4a3c", "#3a2a3a", 2, { chimney: true });
+  tree(g, -0.22, yMid(-0.22), 0.5);
+  house(g, 0.02, yMid(0.02) + 0.015, 0.22, 0.24, "#5d7a8c", "#2e3a48", 3, { chimney: true });
+  lamp(g, 0.19, yMid(0.19) + 0.015);
+  house(g, 0.36, yMid(0.36) + 0.015, 0.18, 0.20, "#7a5236", "#33261e", 2, { chimney: true });
+  tree(g, 0.60, yMid(0.60), 0.7);
+  tree(g, 0.82, yMid(0.82), 0.5);
+
+  // foreground snow (covers flake landing line)
+  hill(g, yFg, "#f4f9ff", "#c6d9ee");
+  // snow sparkles
+  g.fillStyle = "#ffffff";
+  for (let i = 0; i < 46; i++) {
+    const u = rand(-0.9, 0.9), v = yFg(u) + rand(0.01, 0.24);
+    if (u * u + v * v > 0.97) continue;
+    g.globalAlpha = rand(0.25, 0.8);
+    g.fillRect(u, v, 0.007, 0.007);
+  }
+  g.globalAlpha = 1;
+
+  // warm ambient + night air over everything
+  gr = g.createRadialGradient(0, 0.42, 0.1, 0, 0.42, 1.15);
+  gr.addColorStop(0, "rgba(255,170,90,0.10)"); gr.addColorStop(1, "rgba(255,170,90,0)");
+  g.fillStyle = gr; g.fillRect(-1, -1, 2, 2);
+  gr = g.createRadialGradient(0, 0, 0.55, 0, 0, 1);
+  gr.addColorStop(0, "rgba(8,14,30,0)"); gr.addColorStop(1, "rgba(8,14,30,0.38)");
+  g.fillStyle = gr; g.fillRect(-1, -1, 2, 2);
+}
+
+// ---------------- particles ----------------
+function initFlakes() {
+  const N = Math.max(700, Math.min(2600, Math.round(W * H / 880)));
+  flakes = [];
+  for (let i = 0; i < N; i++) flakes.push(newFlake(true));
+}
+function newFlake(fill) {
+  const d = Math.random() ** 1.55 * 0.78 + 0.22;
+  let u = 0, v = 0;
+  for (let k = 0; k < 9; k++) {
+    u = rand(-1, 1); v = rand(-1, 1);
+    const r2 = u * u + v * v;
+    const okR = r2 < 0.94, okG = v < yFg(u) - 0.02, okT = fill ? true : v < 0.12;
+    if (okR && okG && okT) break;
+  }
+  return { u, v, d, s: 0.0035 + 0.008 * d, vy: 0.16 + 0.3 * d, swa: rand(0.04, 0.12),
+           swf: rand(0.5, 1.4), spin: rand(0.2, 0.55) * (Math.random() < 0.5 ? -1 : 1),
+           ph: rand(0, TAU), tw: rand(0.8, 2.2), near: d > 0.72 };
+}
+
+function initBokeh() {
+  const base = Math.min(W, H);
+  const n = Math.max(26, Math.min(58, Math.round(base / 26)));
+  bokeh = [];
+  for (let i = 0; i < n; i++) {
+    const front = i >= Math.round(n * 0.75);
+    const r = front ? rand(0.05, 0.1) * base : rand(0.015, 0.07) * base;
+    bokeh.push({
+      x: rand(-0.05, 1.05) * W, y: rand(0.03, 0.97) * H, r,
+      vx: rand(-6, 6) * (front ? 1.6 : 1), vy: rand(-3, 3),
+      a: front ? rand(0.1, 0.2) : rand(0.35, 0.85),
+      sp: rand(0.3, 1.1), ph: rand(0, TAU),
+      ci: (Math.random() * (front ? 1 : 5) | 0),
+      back: !front
+    });
+  }
+}
+
+function initStars() {
+  const n = Math.round(W * H / 16000);
+  stars = [];
+  for (let i = 0; i < n; i++) {
+    stars.push({ x: Math.random() * W, y: Math.random() * H * 0.9, s: rand(0.6, 1.6),
+                 a: rand(0.15, 0.6), sp: rand(0.4, 1.6), ph: rand(0, TAU) });
+  }
+}
+
+// ---------------- geometry / resize ----------------
+function rebuildGeometry() {
+  // fit: dome diameter D + base (0.42*D tall) within 93% of viewport height
+  const D2 = Math.min(W * 0.78, (H * 0.93) / 1.42);
+  R = D2 / 2;
+  baseH = 0.42 * D2;
+  cx = W / 2;
+  const totalH = 2 * R + baseH;
+  const top = (H - totalH) / 2;
+  cy = top + R;
+  domeBottom = cy + R;
+  baseTop = domeBottom - R * 0.055;
+  baseTw = R * 0.86; baseBw = R * 1.08;
+}
+
+function buildCaches() {
+  let gr = ctx.createLinearGradient(0, 0, 0, H);
+  gr.addColorStop(0, "#04060e"); gr.addColorStop(0.55, "#0a1226"); gr.addColorStop(1, "#0e1830");
+  bgGrad = gr;
+  gr = ctx.createRadialGradient(cx, H * 0.62, 0, cx, H * 0.62, Math.max(W, H) * 0.75);
+  gr.addColorStop(0, "rgba(46,66,120,0.30)"); gr.addColorStop(1, "rgba(46,66,120,0)");
+  bgGrad2 = gr;
+
+  const m = Math.hypot(W, H) * 0.62;
+  gr = ctx.createRadialGradient(cx, H * 0.45, Math.min(W, H) * 0.35, cx, H * 0.45, m);
+  gr.addColorStop(0, "rgba(2,3,9,0)"); gr.addColorStop(1, "rgba(2,3,9,0.62)");
+  vigGrad = gr;
+
+  gr = ctx.createRadialGradient(cx - R * 0.38, cy - R * 0.42, R * 0.05, cx - R * 0.1, cy - R * 0.12, R * 1.2);
+  gr.addColorStop(0, "rgba(205,225,255,0.13)");
+  gr.addColorStop(0.55, "rgba(160,190,255,0.05)");
+  gr.addColorStop(1, "rgba(6,10,26,0.30)");
+  glassGrad = gr;
+
+  gr = ctx.createRadialGradient(0, 0, 0, 0, 0, R);
+  gr.addColorStop(0, "rgba(255,255,255,0.95)");
+  gr.addColorStop(0.35, "rgba(255,255,255,0.35)");
+  gr.addColorStop(1, "rgba(255,255,255,0)");
+  specGrad = gr;
+
+  if (ctx.createConicGradient) {
+    const cg = ctx.createConicGradient(-2.4, cx, cy);
+    cg.addColorStop(0, "rgba(230,244,255,0.85)");
+    cg.addColorStop(0.22, "rgba(170,200,255,0.35)");
+    cg.addColorStop(0.5, "rgba(120,150,220,0.12)");
+    cg.addColorStop(0.78, "rgba(90,120,200,0.28)");
+    cg.addColorStop(1, "rgba(230,244,255,0.85)");
+    glassRimGrad = cg;
+  } else {
+    gr = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
+    gr.addColorStop(0, "rgba(230,244,255,0.8)"); gr.addColorStop(1, "rgba(120,150,220,0.2)");
+    glassRimGrad = gr;
+  }
+
+  gr = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  gr.addColorStop(0, "rgba(0,0,0,0.5)"); gr.addColorStop(1, "rgba(0,0,0,0)");
+  shadowGrad = gr;
+}
+
+let bgGrad2 = null;
+
+function resize() {
+  dpr = Math.min(2, window.devicePixelRatio || 1);
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  rebuildGeometry();
+  buildCaches();
+  buildScene();
+  initFlakes(); initBokeh(); initStars();
+}
+
+// ---------------- frame ----------------
+let last = performance.now();
+let bokehBoost = 0;
+
+function prepFrame(t, dt) {
+  const cyc = (t * 0.13) % 1;
+  let boost = 0;
+  if (cyc > 0.72) {
+    const p = (cyc - 0.72) / 0.28;
+    boost = Math.sin(p * Math.PI); boost *= boost;
+  }
+  bokehBoost = boost;
+
+  for (const b of bokeh) {
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    if (b.x < -80) b.x = W + 80; if (b.x > W + 80) b.x = -80;
+    if (b.y < -80) b.y = H + 80; if (b.y > H + 80) b.y = -80;
+  }
+
+  const windG = 0.05 * Math.sin(t * 0.13) + 0.03 * Math.sin(t * 0.041 + 2.1);
+  const ringAmp = 0.30 * (1 + 1.6 * boost);
+  const fallMul = 1 + 0.7 * boost;
+  for (const f of flakes) {
+    const r2 = f.u * f.u + f.v * f.v;
+    if (r2 > 1 || f.v > yFg(f.u)) { Object.assign(f, newFlake(false)); continue; }
+    const r = Math.sqrt(r2) || 1e-5;
+    const ring = Math.exp(-Math.pow((r - 0.55) / 0.5, 2));
+    const sw = f.spin * ring * ringAmp;
+    const tx = -f.v / r, ty = f.u / r;
+    const sway = Math.sin(t * f.swf + f.ph) * f.swa * (0.3 + 0.7 * f.d);
+    f.u += (tx * sw + sway + windG) * dt;
+    f.v += (ty * sw * 0.5 + f.vy * fallMul) * dt;
+  }
+
+  for (const s of smokes) s.age = (s.age || 0) + dt;
+}
+
+function frame(now) {
+  const t = now / 1000;
+  let dt = (now - last) / 1000; last = now;
+  dt = Math.min(dt, 1 / 30);
+  prepFrame(t, dt);
+
+  // background
+  ctx.fillStyle = bgGrad; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = bgGrad2; ctx.fillRect(0, 0, W, H);
+
+  // stars
+  ctx.fillStyle = "#cfe0ff";
+  for (const s of stars) {
+    ctx.globalAlpha = s.a * (0.6 + 0.4 * Math.sin(t * s.sp + s.ph));
+    ctx.fillRect(s.x, s.y, s.s, s.s);
+  }
+  ctx.globalAlpha = 1;
+
+  // bokeh (back)
+  ctx.globalCompositeOperation = "lighter";
+  for (const b of bokeh) {
+    if (!b.back) continue;
+    const a = b.a * (0.55 + 0.45 * Math.sin(t * b.sp + b.ph)) * (1 + 0.3 * bokehBoost);
+    ctx.globalAlpha = Math.min(1, a);
+    const sp = sprites.bokeh[b.ci];
+    ctx.drawImage(sp, b.x - b.r, b.y - b.r, b.r * 2, b.r * 2);
+  }
+
+  // shadow + base
+  ctx.globalCompositeOperation = "source-over";
+  ctx.save();
+  ctx.translate(cx, baseTop + baseH + R * 0.05);
+  ctx.scale(1, 0.16);
+  ctx.fillStyle = shadowGrad;
+  ctx.beginPath(); ctx.arc(0, 0, baseBw * 1.45, 0, TAU); ctx.fill();
+  ctx.restore();
+
+  // base body
+  const bh = baseH, y0 = baseTop;
+  ctx.beginPath();
+  ctx.moveTo(cx - baseTw, y0);
+  ctx.lineTo(cx - baseBw, y0 + bh);
+  ctx.quadraticCurveTo(cx, y0 + bh * 1.16, cx + baseBw, y0 + bh);
+  ctx.lineTo(cx + baseTw, y0);
+  ctx.quadraticCurveTo(cx, y0 - baseTw * 0.30, cx - baseTw, y0);
+  ctx.closePath();
+  let gr = ctx.createLinearGradient(0, y0, 0, y0 + bh * 1.16);
+  gr.addColorStop(0, "#6f4223"); gr.addColorStop(0.45, "#522f18"); gr.addColorStop(1, "#28160c");
+  ctx.fillStyle = gr; ctx.fill();
+  // cylindrical shading
+  gr = ctx.createLinearGradient(cx - baseBw, 0, cx + baseBw, 0);
+  gr.addColorStop(0, "rgba(0,0,0,0.55)");
+  gr.addColorStop(0.18, "rgba(0,0,0,0)");
+  gr.addColorStop(0.5, "rgba(255,190,120,0.10)");
+  gr.addColorStop(0.82, "rgba(0,0,0,0)");
+  gr.addColorStop(1, "rgba(0,0,0,0.55)");
+  ctx.fillStyle = gr; ctx.fill();
+  // plank lines
+  ctx.strokeStyle = "rgba(0,0,0,0.22)"; ctx.lineWidth = 1.5;
+  for (const f of [0.3, 0.55, 0.8]) {
+    const py = y0 + bh * f;
+    const half = baseTw + (baseBw - baseTw) * f;
+    ctx.beginPath();
+    ctx.moveTo(cx - half, py);
+    ctx.quadraticCurveTo(cx, py + baseTw * 0.14, cx + half, py);
+    ctx.stroke();
+  }
+  // gold band + rim
+  gr = ctx.createLinearGradient(cx - baseTw, 0, cx + baseTw, 0);
+  gr.addColorStop(0, "#6e4a16"); gr.addColorStop(0.35, "#e8b25c");
+  gr.addColorStop(0.55, "#f7d489"); gr.addColorStop(1, "#6e4a16");
+  ctx.strokeStyle = gr; ctx.lineWidth = Math.max(2, R * 0.035);
+  ctx.beginPath(); ctx.ellipse(cx, y0, baseTw, baseTw * 0.3, 0, Math.PI, TAU); ctx.stroke();
+  ctx.fillStyle = "rgba(20,10,5,0.9)";
+  ctx.beginPath(); ctx.ellipse(cx, y0, baseTw, baseTw * 0.3, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = "rgba(120,70,30,0.5)";
+  ctx.beginPath(); ctx.ellipse(cx, y0, baseTw * 0.86, baseTw * 0.25, 0, 0, TAU); ctx.fill();
+
+  // ---------- interior (clipped to dome) ----------
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.clip();
+
+  ctx.drawImage(scene, cx - R, cy - R, 2 * R, 2 * R);
+
+  // window glows (flicker)
+  ctx.globalCompositeOperation = "lighter";
+  for (const wn of wins) {
+    const px = cx + wn.u * R, py = cy + wn.v * R;
+    const s = wn.s * R;
+    ctx.globalAlpha = 0.55 + 0.3 * Math.sin(t * wn.sp + wn.ph);
+    ctx.drawImage(sprites.win, px - s, py - s, s * 2, s * 2);
+  }
+  // chimney smoke
+  const puff = (x, y, r, a) => {
+    ctx.globalAlpha = a;
+    ctx.drawImage(sprites.smoke, x - r, y - r, r * 2, r * 2);
+  };
+  for (const s of smokes) {
+    const baseX = cx + s.u * R, baseY = cy + s.v * R;
+    for (let k = 0; k < 3; k++) {
+      const p = ((t * 0.3 + k / 3 + s.ph) % 1);
+      const drift = Math.sin(p * 5 + s.ph) * R * 0.05 * p;
+      puff(baseX + drift + Math.sin(t * 0.2 + s.ph + k) * R * 0.02,
+           baseY - p * R * 0.5,
+           R * (0.02 + 0.075 * p),
+           0.20 * (1 - p));
+    }
+  }
+
+  // snowflakes — far, mid, near batches
+  ctx.fillStyle = "#ffffff";
+  const pass = (min, max, useArc) => {
+    for (const f of flakes) {
+      if (f.d < min || f.d >= max) continue;
+      const px = cx + f.u * R, py = cy + f.v * R;
+      const s = f.s * R;
+      ctx.globalAlpha = (0.3 + 0.7 * f.d) * (0.7 + 0.3 * Math.sin(t * f.tw + f.ph));
+      if (useArc) {
+        ctx.beginPath(); ctx.arc(px, py, s, 0, TAU); ctx.fill();
+      } else {
+        ctx.fillRect(px - s / 2, py - s / 2, s, s);
+      }
+    }
+  };
+  pass(0, 0.45, false);
+  pass(0.45, 0.72, false);
+  pass(0.72, 1.01, true);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+
+  // glass dome overlay
+  ctx.fillStyle = glassGrad;
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.fill();
+  // lower-right secondary reflection
+  ctx.save();
+  ctx.translate(cx + R * 0.42, cy + R * 0.45);
+  ctx.rotate(0.8);
+  ctx.scale(1, 0.35);
+  ctx.globalAlpha = 0.14;
+  ctx.fillStyle = specGrad;
+  ctx.beginPath(); ctx.arc(0, 0, R * 0.75, 0, TAU); ctx.fill();
+  ctx.restore();
+  // main specular crescent
+  ctx.save();
+  ctx.translate(cx - R * 0.48, cy - R * 0.50);
+  ctx.rotate(-0.62);
+  ctx.scale(1, 0.42);
+  ctx.globalAlpha = 0.8;
+  ctx.fillStyle = specGrad;
+  ctx.beginPath(); ctx.arc(0, 0, R * 0.85, 0, TAU); ctx.fill();
+  ctx.restore();
+  // hot dot
+  ctx.globalAlpha = 0.9;
+  ctx.save();
+  ctx.translate(cx - R * 0.6, cy - R * 0.62);
+  ctx.scale(1, 0.6);
+  ctx.fillStyle = specGrad;
+  ctx.beginPath(); ctx.arc(0, 0, R * 0.2, 0, TAU); ctx.fill();
+  ctx.restore();
+  // rim
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = glassRimGrad;
+  ctx.lineWidth = Math.max(1.5, R * 0.022);
+  ctx.beginPath(); ctx.arc(cx, cy, R - ctx.lineWidth / 2 - 1, 0, TAU); ctx.stroke();
+  // brass collar at seam
+  ctx.strokeStyle = "#8a6a2e";
+  ctx.lineWidth = Math.max(2, R * 0.03);
+  ctx.globalAlpha = 0.9;
+  ctx.beginPath(); ctx.arc(cx, cy, R * 0.995, Math.PI * 0.18, Math.PI * 0.82); ctx.stroke();
+  ctx.restore();
+
+  // front bokeh
+  ctx.globalCompositeOperation = "lighter";
+  for (const b of bokeh) {
+    if (b.back) continue;
+    ctx.globalAlpha = Math.min(1, b.a * (0.55 + 0.45 * Math.sin(t * b.sp + b.ph)) * (1 + 0.4 * bokehBoost));
+    ctx.drawImage(sprites.bokeh[b.ci], b.x - b.r, b.y - b.r, b.r * 2, b.r * 2);
+  }
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+
+  // vignette
+  ctx.fillStyle = vigGrad; ctx.fillRect(0, 0, W, H);
+
+  requestAnimationFrame(frame);
+}
+
+// ---------------- boot ----------------
+buildSprites();
+let rzTimer = 0;
+window.addEventListener("resize", () => {
+  clearTimeout(rzTimer);
+  rzTimer = setTimeout(resize, 120);
+});
+resize();
+requestAnimationFrame(n => { last = n; requestAnimationFrame(frame); });
+})();
+</script>
+</body>
+</html>

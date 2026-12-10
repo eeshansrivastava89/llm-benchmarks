@@ -1,8 +1,8 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 
-import { api, IS_STATIC_MODE, useBenchmarks, useRuns } from "@/api";
+import { useBenchmarks, useRuns } from "@/api";
 import { cn, formatShortDate } from "@/lib/utils";
-import { Badge, Btn, Empty, ErrorNote, Page } from "@/components/shell";
+import { Badge, Btn, Empty, Page } from "@/components/shell";
 
 export function ComparePage({
   compareDirs,
@@ -18,12 +18,8 @@ export function ComparePage({
   const runs = runsData?.runs ?? [];
   const benchmarks = benchData?.benchmarks ?? [];
 
-  const [mode, setMode] = useState<"video" | "html">("video");
-  const [playing, setPlaying] = useState(true);
-  const [exporting, setExporting] = useState(false);
-  const [exportMessage, setExportMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const videoRefs = useRef<Array<HTMLVideoElement | null>>([]);
+  const [mode, setMode] = useState<"html" | "snapshot">("html");
+  const [reloadKey, setReloadKey] = useState(0);
 
   // Resolve selected runs; default to 2 newest runs of the newest benchmark when empty
   const pickedRuns = useMemo(() => {
@@ -33,110 +29,52 @@ export function ComparePage({
     if (resolved.length > 0) return resolved;
     const firstBench = runs[0]?.benchmark.id;
     if (!firstBench) return [];
-    return runs.filter((r) => r.benchmark.id === firstBench && r.urls.video).slice(0, 2);
+    return runs.filter((r) => r.benchmark.id === firstBench && (r.urls.html || r.urls.preview)).slice(0, 2);
   }, [compareDirs, runs]);
 
   const activeBenchmarkId = pickedRuns[0]?.benchmark.id ?? benchmarks[0]?.id ?? "";
   const activeBenchmark = benchmarks.find((b) => b.id === activeBenchmarkId);
   const sameBenchRuns = useMemo(
-    () => runs.filter((r) => r.benchmark.id === activeBenchmarkId && (r.urls.video || r.urls.html)),
+    () => runs.filter((r) => r.benchmark.id === activeBenchmarkId && (r.urls.html || r.urls.preview)),
     [runs, activeBenchmarkId],
   );
-
-  const togglePlayback = () => {
-    const next = !playing;
-    setPlaying(next);
-    for (const v of videoRefs.current) {
-      if (!v) continue;
-      if (next) void v.play().catch(() => {});
-      else v.pause();
-    }
-  };
-
-  const restartAll = () => {
-    setPlaying(true);
-    for (const v of videoRefs.current) {
-      if (!v) continue;
-      v.currentTime = 0;
-      void v.play().catch(() => {});
-    }
-  };
-
-  const handleExport = async () => {
-    if (pickedRuns.length < 2) return;
-    setExporting(true);
-    setError(null);
-    setExportMessage(null);
-    try {
-      const res = await api.exportCompare(pickedRuns.map((r) => r.runDirectory));
-      setExportMessage(`Exported ${res.runCount}-up comparison video (${res.layout}) to ${res.path}`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setExporting(false);
-    }
-  };
 
   return (
     <Page
       title="Compare"
-      subtitle={`Synchronized side-by-side playback · ${activeBenchmark?.title ?? "Select runs"}`}
+      subtitle={`Side-by-side sandboxed live HTML · ${activeBenchmark?.title ?? "Select runs"}`}
       actions={
         <>
-          {!IS_STATIC_MODE && (
-            <div className="inline-flex rounded-lg bg-muted p-0.5">
-              <button
-                type="button"
-                onClick={() => setMode("video")}
-                className={cn(
-                  "rounded-md px-2.5 py-1 text-label font-medium",
-                  mode === "video" ? "bg-card text-foreground shadow-(--shadow-card)" : "text-muted-foreground",
-                )}
-              >
-                Video
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode("html")}
-                className={cn(
-                  "rounded-md px-2.5 py-1 text-label font-medium",
-                  mode === "html" ? "bg-card text-foreground shadow-(--shadow-card)" : "text-muted-foreground",
-                )}
-              >
-                Live HTML
-              </button>
-            </div>
-          )}
-          {mode === "video" && (
-            <>
-              <Btn variant="outline" size="sm" onClick={togglePlayback}>
-                {playing ? "Pause all" : "Play all"}
-              </Btn>
-              <Btn variant="outline" size="sm" onClick={restartAll}>
-                Restart
-              </Btn>
-            </>
-          )}
-          {!IS_STATIC_MODE && (
-            <Btn
-              variant="primary"
-              size="sm"
-              disabled={exporting || pickedRuns.length < 2}
-              onClick={handleExport}
+          <div className="inline-flex rounded-lg bg-muted p-0.5">
+            <button
+              type="button"
+              onClick={() => setMode("html")}
+              className={cn(
+                "rounded-md px-2.5 py-1 text-label font-medium",
+                mode === "html" ? "bg-card text-foreground shadow-(--shadow-card)" : "text-muted-foreground",
+              )}
             >
-              {exporting ? "Exporting…" : "Export MP4"}
+              Live HTML
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("snapshot")}
+              className={cn(
+                "rounded-md px-2.5 py-1 text-label font-medium",
+                mode === "snapshot" ? "bg-card text-foreground shadow-(--shadow-card)" : "text-muted-foreground",
+              )}
+            >
+              Snapshot
+            </button>
+          </div>
+          {mode === "html" && (
+            <Btn variant="outline" size="sm" onClick={() => setReloadKey((k) => k + 1)}>
+              Reload all
             </Btn>
           )}
         </>
       }
     >
-      {error && <ErrorNote>{error}</ErrorNote>}
-      {exportMessage && (
-        <div className="rounded-xl bg-good-soft px-4 py-2.5 text-meta font-medium text-good-text">
-          {exportMessage}
-        </div>
-      )}
-
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <select
           className="field sm:w-auto sm:min-w-[220px]"
@@ -144,7 +82,7 @@ export function ComparePage({
           onChange={(e) => {
             const nextBench = e.target.value;
             const defaults = runs
-              .filter((r) => r.benchmark.id === nextBench && r.urls.video)
+              .filter((r) => r.benchmark.id === nextBench && (r.urls.html || r.urls.preview))
               .slice(0, 2)
               .map((r) => r.runDirectory);
             onSetCompareDirs(defaults);
@@ -187,9 +125,9 @@ export function ComparePage({
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-          {pickedRuns.map((run, idx) => {
+          {pickedRuns.map((run) => {
             const backend = run.runner?.backendLabel ?? run.runner?.modelSource ?? "Unrecorded";
-            const fps = run.capture?.video?.quality?.measuredFps;
+            const fps = run.capture?.preview?.quality?.measuredFps ?? run.capture?.video?.quality?.measuredFps;
             return (
               <article key={run.runDirectory} className="surface flex flex-col overflow-hidden">
                 <header className="flex items-center justify-between gap-2 border-b px-3.5 py-2.5">
@@ -223,27 +161,16 @@ export function ComparePage({
                 <div className="aspect-video w-full bg-[#0b0d12]">
                   {mode === "html" && run.urls.html ? (
                     <iframe
+                      key={`${run.runDirectory}-${reloadKey}`}
                       sandbox="allow-scripts"
                       src={run.urls.html}
                       title={run.model.id}
                       className="size-full border-0"
                     />
-                  ) : run.urls.video ? (
-                    <video
-                      ref={(el) => {
-                        videoRefs.current[idx] = el;
-                      }}
-                      src={run.urls.video}
-                      poster={run.urls.preview ?? undefined}
-                      autoPlay
-                      muted
-                      loop
-                      playsInline
-                      controls
-                      className="size-full object-cover"
-                    />
+                  ) : run.urls.preview ? (
+                    <img src={run.urls.preview} alt={run.model.id} className="size-full object-cover" />
                   ) : (
-                    <div className="grid size-full place-items-center text-meta text-faint">No captured video</div>
+                    <div className="grid size-full place-items-center text-meta text-faint">No preview available</div>
                   )}
                 </div>
               </article>

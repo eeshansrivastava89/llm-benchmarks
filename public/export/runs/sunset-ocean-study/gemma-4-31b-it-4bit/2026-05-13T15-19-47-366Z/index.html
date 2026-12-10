@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ocean Sunset</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #0a1a2f;
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="sunsetCanvas"></canvas>
+    <script>
+        const canvas = document.getElementById('sunsetCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height;
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+
+        window.addEventListener('resize', resize);
+        resize();
+
+        function animate(time) {
+            ctx.clearRect(0, 0, width, height);
+            
+            const horizon = height * 0.6;
+            const timeS = time * 0.001;
+
+            // Background Sky
+            const skyGradient = ctx.createLinearGradient(0, 0, 0, horizon);
+            skyGradient.addColorStop(0, '#2c3e50'); 
+            skyGradient.addColorStop(0.3, '#6a5acd'); 
+            skyGradient.addColorStop(0.6, '#ff7f50'); 
+            skyGradient.addColorStop(0.9, '#ffccaa'); 
+            skyGradient.addColorStop(1, '#fdbb2d'); 
+            ctx.fillStyle = skyGradient;
+            ctx.fillRect(0, 0, width, horizon);
+
+            // Sun Rays (Subtle)
+            ctx.save();
+            ctx.globalCompositeOperation = 'screen';
+            const rayGrad = ctx.createRadialGradient(width/2, horizon, 0, width/2, horizon, width * 0.8);
+            rayGrad.addColorStop(0, 'rgba(253, 187, 45, 0.2)');
+            rayGrad.addColorStop(1, 'rgba(253, 187, 45, 0)');
+            ctx.fillStyle = rayGrad;
+            ctx.beginPath();
+            ctx.moveTo(width/2, horizon);
+            for(let i=0; i<12; i++) {
+                const angle = (i / 12) * Math.PI - Math.PI;
+                const rx = width/2 + Math.cos(angle) * width;
+                const ry = horizon + Math.sin(angle) * height;
+                ctx.lineTo(rx, ry);
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+
+            // Clouds
+            for(let i=0; i<12; i++) {
+                const seed = i * 1.5;
+                const cloudX = ((Math.sin(timeS * 0.1 + seed) * 0.5 + 0.5) * width);
+                const cloudY = horizon * (0.3 + (i/12) * 0.5);
+                const cloudW = 80 + (i * 40);
+                const cloudH = 10 + (i * 2);
+                
+                const cloudGrad = ctx.createLinearGradient(cloudX, cloudY, cloudX, cloudY + cloudH);
+                cloudGrad.addColorStop(0, 'rgba(253, 187, 45, 0.3)'); 
+                cloudGrad.addColorStop(0.5, 'rgba(106, 90, 205, 0.1)'); 
+                cloudGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                
+                ctx.fillStyle = cloudGrad;
+                ctx.beginPath();
+                ctx.ellipse(cloudX, cloudY, cloudW, cloudH, 0, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // The Sun
+            const sunY = horizon;
+            const sunRadius = height * 0.08;
+            
+            // Glow
+            const sunGlow = ctx.createRadialGradient(width/2, sunY, 0, width/2, sunY, sunRadius * 3);
+            sunGlow.addColorStop(0, 'rgba(253, 187, 45, 0.4)');
+            sunGlow.addColorStop(1, 'rgba(253, 187, 45, 0)');
+            ctx.fillStyle = sunGlow;
+            ctx.beginPath();
+            ctx.arc(width/2, sunY, sunRadius * 3, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Solid Sun Disk (1/3 above horizon)
+            ctx.beginPath();
+            ctx.arc(width/2, sunY, sunRadius * 0.8, 0, Math.PI * 2);
+            const sunDiskGrad = ctx.createRadialGradient(width/2, sunY - sunRadius*0.1, 0, width/2, sunY, sunRadius * 0.8);
+            sunDiskGrad.addColorStop(0, '#ffffff');
+            sunDiskGrad.addColorStop(0.3, '#fffce0');
+            sunDiskGrad.addColorStop(1, '#fdbb2d');
+            ctx.fillStyle = sunDiskGrad;
+            ctx.fill();
+
+            // Ocean Base
+            const oceanGradient = ctx.createLinearGradient(0, horizon, 0, height);
+            oceanGradient.addColorStop(0, '#1a2a6c'); 
+            oceanGradient.addColorStop(1, '#050a15'); 
+            ctx.fillStyle = oceanGradient;
+            ctx.fillRect(0, horizon, width, height - horizon);
+
+            // Waves and Reflections
+            ctx.save();
+            ctx.globalCompositeOperation = 'screen';
+            for(let i = 0; i < 80; i++) {
+                const waveZ = (i / 80); // Depth factor 0 (horizon) to 1 (foreground)
+                const waveY = horizon + (height - horizon) * waveZ;
+                const waveWidth = width * (0.01 + waveZ * 0.3);
+                const waveHeight = 1 + waveZ * 8;
+                
+                const waveX = width/2 + Math.sin(timeS * 0.5 + i * 0.3) * (width * 0.12 * waveZ);
+                
+                // Reflection Highlight (Path from sun)
+                const distFromCenter = Math.abs(width/2 - waveX);
+                const reflectionIntensity = Math.max(0, 1 - distFromCenter / (width * 0.18 * (1 + waveZ)));
+                
+                if (reflectionIntensity > 0.1) {
+                    const opacity = 0.1 + reflectionIntensity * 0.7;
+                    ctx.fillStyle = `rgba(253, 187, 45, ${opacity})`;
+                    ctx.beginPath();
+                    ctx.ellipse(waveX, waveY, waveWidth, waveHeight, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                } else {
+                    const opacity = 0.05 + waveZ * 0.1;
+                    ctx.fillStyle = `rgba(74, 111, 165, ${opacity})`;
+                    ctx.beginPath();
+                    ctx.ellipse(waveX, waveY, waveWidth, waveHeight, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+            ctx.restore();
+
+            requestAnimationFrame(animate);
+        }
+
+        requestAnimationFrame(animate);
+    </script>
+</body>
+</html>

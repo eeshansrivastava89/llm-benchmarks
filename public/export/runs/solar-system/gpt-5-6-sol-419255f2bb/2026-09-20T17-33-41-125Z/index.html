@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Solar System — Orbital Ballet</title>
+<style>
+  *{box-sizing:border-box} html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#02040a}
+  canvas{display:block;width:100%;height:100%}
+  .title{position:fixed;left:24px;top:21px;color:#eef5ff;font:600 13px/1.2 system-ui,sans-serif;letter-spacing:.24em;text-transform:uppercase;text-shadow:0 1px 12px #000;pointer-events:none}
+  .sub{display:block;margin-top:7px;color:#70809a;font:400 9px/1.2 system-ui,sans-serif;letter-spacing:.17em}
+  .key{position:fixed;right:20px;bottom:17px;color:#657187;font:9px/1.2 system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="space" aria-label="Animated top-down view of the Sun and eight orbiting planets"></canvas>
+<div class="title">The Solar System<span class="sub">Eight worlds • one star</span></div>
+<div class="key">Orbital distances shown on a compressed scale</div>
+<script>
+(() => {
+'use strict';
+const canvas=document.getElementById('space'), ctx=canvas.getContext('2d',{alpha:false});
+let w=0,h=0,dpr=1,stars=[],start=performance.now(),last=0;
+const TAU=Math.PI*2;
+const planets=[
+ {name:'MERCURY',au:.387,period:.241,size:2.5,color:'#aaa49d',phase:4.05,inc:.03},
+ {name:'VENUS',au:.723,period:.615,size:4.1,color:'#d9a35e',phase:5.55,inc:.01},
+ {name:'EARTH',au:1,period:1,size:4.5,color:'#3b83c5',phase:.15,inc:0},
+ {name:'MARS',au:1.524,period:1.881,size:3.3,color:'#bd5638',phase:2.5,inc:.02},
+ {name:'JUPITER',au:5.203,period:11.86,size:10.2,color:'#c9a581',phase:3.43,inc:.015},
+ {name:'SATURN',au:9.537,period:29.46,size:8.8,color:'#d5bd7d',phase:5.1,inc:.025,ring:true},
+ {name:'URANUS',au:19.19,period:84.0,size:6.1,color:'#91d7dc',phase:1.05,inc:.012,ring:'faint'},
+ {name:'NEPTUNE',au:30.06,period:164.8,size:5.9,color:'#396dce',phase:3.0,inc:.02}
+ ];
+ function rng(n){let x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x)}
+ function resize(){
+   dpr=Math.min(devicePixelRatio||1,2); w=innerWidth;h=innerHeight;
+   canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);
+   stars=[]; const count=Math.min(500,Math.floor(w*h/2500));
+   for(let i=0;i<count;i++) stars.push({x:rng(i)*w,y:rng(i+900)*h,r:.25+rng(i+1800)*.9,a:.18+rng(i+2700)*.62,t:rng(i+3600)*TAU});
+ }
+ addEventListener('resize',resize);resize();
+ function orbitRadius(au,maxR){const min=22; return min+(maxR-min)*Math.pow(au/30.06,.53)}
+ function ellipse(r){return {rx:r,ry:r*.91}}
+ function drawStars(ms){
+   ctx.fillStyle='#02040a';ctx.fillRect(0,0,w,h);
+   for(const s of stars){const a=s.a*(.82+.18*Math.sin(ms*.00035+s.t));ctx.fillStyle=`rgba(195,216,245,${a})`;ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,TAU);ctx.fill()}
+   const haze=ctx.createRadialGradient(w*.5,h*.5,0,w*.5,h*.5,Math.max(w,h)*.58);haze.addColorStop(0,'rgba(15,25,45,.26)');haze.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=haze;ctx.fillRect(0,0,w,h);
+ }
+ function drawOrbit(rx,ry,index){
+   ctx.save();ctx.translate(w/2,h/2);ctx.strokeStyle=index===2?'rgba(112,160,215,.18)':'rgba(130,155,190,.115)';ctx.lineWidth=index===2?1:.7;ctx.setLineDash([1.5,4]);ctx.beginPath();ctx.ellipse(0,0,rx,ry,0,0,TAU);ctx.stroke();ctx.restore();
+ }
+ function drawSun(){
+   const x=w/2,y=h/2,base=Math.max(7,Math.min(w,h)*.012);
+   const glow=ctx.createRadialGradient(x,y,base*.25,x,y,base*5.8);glow.addColorStop(0,'rgba(255,246,172,1)');glow.addColorStop(.16,'rgba(255,187,49,.9)');glow.addColorStop(.43,'rgba(255,112,18,.22)');glow.addColorStop(1,'rgba(255,75,0,0)');ctx.fillStyle=glow;ctx.beginPath();ctx.arc(x,y,base*5.8,0,TAU);ctx.fill();
+   const body=ctx.createRadialGradient(x-base*.28,y-base*.3,0,x,y,base);body.addColorStop(0,'#fffbd0');body.addColorStop(.3,'#ffd45a');body.addColorStop(.76,'#f9951d');body.addColorStop(1,'#e55b0b');ctx.fillStyle=body;ctx.beginPath();ctx.arc(x,y,base,0,TAU);ctx.fill();
+ }
+ function ring(x,y,r,color,wide){ctx.save();ctx.translate(x,y);ctx.rotate(-.28);ctx.scale(1,.32);ctx.strokeStyle=color;ctx.lineWidth=wide;ctx.beginPath();ctx.arc(0,0,r,0,TAU);ctx.stroke();ctx.restore()}
+ function drawPlanet(p,x,y,index){
+   const r=p.size*Math.max(.78,Math.min(1.08,Math.min(w,h)/720));
+   ctx.save();ctx.translate(x,y);
+   if(p.ring) ring(0,0,r*(p.ring==='faint'?1.7:1.85),p.ring==='faint'?'rgba(164,225,231,.38)':'rgba(218,194,137,.58)',p.ring==='faint'?1:4);
+   ctx.shadowColor=p.color;ctx.shadowBlur=5;
+   const g=ctx.createRadialGradient(-r*.38,-r*.42,r*.05,0,0,r);g.addColorStop(0,'#fff4');g.addColorStop(.18,p.color);g.addColorStop(1,'#09101f');ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,r,0,TAU);ctx.fill();ctx.shadowBlur=0;
+   ctx.save();ctx.beginPath();ctx.arc(0,0,r*.94,0,TAU);ctx.clip();
+   if(index===2){ctx.fillStyle='rgba(80,157,84,.8)';ctx.beginPath();ctx.ellipse(-r*.22,-r*.12,r*.36,r*.17,-.35,0,TAU);ctx.ellipse(r*.32,r*.25,r*.26,r*.12,.3,0,TAU);ctx.fill();ctx.strokeStyle='rgba(235,250,255,.4)';ctx.lineWidth=.5;ctx.beginPath();ctx.arc(0,0,r*.7,.4,2.4);ctx.stroke()}
+   if(index===4){for(let q=-2;q<=2;q++){ctx.strokeStyle=q===0?'rgba(118,66,44,.65)':'rgba(255,232,191,.32)';ctx.lineWidth=q===0?1.2:.8;ctx.beginPath();ctx.moveTo(-r,q*r*.25);ctx.lineTo(r,q*r*.25);ctx.stroke()}ctx.fillStyle='#8f482e';ctx.beginPath();ctx.ellipse(r*.38,r*.25,r*.18,r*.1,0,0,TAU);ctx.fill()}
+   if(index===5){ctx.strokeStyle='rgba(114,82,41,.45)';ctx.lineWidth=.8;for(let q=-1;q<=1;q++){ctx.beginPath();ctx.moveTo(-r,q*r*.3);ctx.lineTo(r,q*r*.3);ctx.stroke()}}
+   if(index===3){ctx.fillStyle='rgba(91,34,22,.55)';ctx.beginPath();ctx.arc(-r*.3,r*.1,r*.18,0,TAU);ctx.fill()}
+   ctx.restore();
+   if(p.ring && p.ring!=='faint'){ctx.save();ctx.rotate(-.28);ctx.scale(1,.32);ctx.strokeStyle='rgba(238,217,165,.85)';ctx.lineWidth=2.2;ctx.beginPath();ctx.arc(0,0,r*1.85,Math.PI,TAU);ctx.stroke();ctx.restore()}
+   ctx.restore();
+   const left=x>w*.72;
+   ctx.fillStyle='rgba(213,225,241,.72)';ctx.font='500 8px system-ui,sans-serif';ctx.textAlign=left?'right':'left';ctx.textBaseline='middle';ctx.fillText(p.name,x+(left?-1:1)*(r+(p.ring?9:5)),y-r-5);
+ }
+ function frame(ms){
+   const maxR=Math.max(100,Math.min(w*.47,h*.46)-18);drawStars(ms);
+   const loc=[];
+   planets.forEach((p,i)=>{const e=ellipse(orbitRadius(p.au,maxR));drawOrbit(e.rx,e.ry,i);const years=(ms-start)/1000*.16;const a=p.phase+years/p.period*TAU;loc.push({p,i,x:w/2+Math.cos(a)*e.rx,y:h/2+Math.sin(a)*e.ry})});
+   drawSun();loc.sort((a,b)=>a.y-b.y).forEach(o=>drawPlanet(o.p,o.x,o.y,o.i));
+   last=ms;requestAnimationFrame(frame)
+ }
+ requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/solar-system/gpt-5-5-ffc50c7066/2026-05-15T05-50-13-346Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

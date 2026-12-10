@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ocean Sunset</title>
+                    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #000;
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="glCanvas"></canvas>
+
+    <script id="vs" type="x-shader/x-vertex">
+        attribute vec2 position;
+        void main() {
+            gl_Position = vec4(position, 0.0, 1.0);
+        }
+    </script>
+
+    <script id="fs" type="x-shader/x-fragment">
+        precision highp float;
+
+        uniform vec2 u_resolution;
+        uniform float u_time;
+
+        float random(vec2 st) {
+            return fract(sin(dot(st.xy, vec2(12.9898,78.233))) * 43758.5453123);
+        }
+
+        float bilinear_noise(vec2 uv) {
+            vec2 i = floor(uv);
+            vec2 f = fract(uv);
+            float a = random(i);
+            float b = random(i + vec2(1.0, 0.0));
+            float c = random(i + vec2(0.0, 1.0));
+            float d = random(i + vec2(1.0, 1.0));
+            vec2 u = f * f * (3.0 - 2.0 * f);
+            return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }
+
+        void main() {
+            vec2 uv = gl_FragCoord.xy / u_resolution.xy;
+            float aspect = u_resolution.x / u_resolution.y;
+            vec2 p = uv * 2.0 - 1.0;
+            p.x *= aspect;
+
+            float horizonY = -0.05;
+            vec3 color = vec3(0.0);
+
+            if (p.y > horizonY) {
+                // SKY
+                vec3 skyTop = vec3(0.05, 0.05, 0.2); // Deep night blue
+                vec3 skyHorizon = vec3(1.0, 0.4, 0.2); // Sunset orange/amber
+                float skyMix = clamp((p.y - horizonY) / (1.0 - horizonY), 0.0, 1.0);
+                color = mix(skyHorizon, skyTop, skyMix);
+
+                // Sun position is at the horizon line
+                vec2 sunPos = vec2(0.0, horizonY);
+                float sunDist = length(p - sunPos);
+                float sunSize = 0.15;
+                
+                // Sun Glow/Disk
+                float sunGlow = smoothstep(sunSize * 3.0, 0.0, sunDist);
+                color += vec3(1.0, 0.7, 0.4) * sunGlow * 0.6;
+                float sunDisk = smoothstep(sunSize, sunSize - 0.02, sunDist);
+                color += vec3(1.0, 0.9, 0.7) * sunDisk * 0.4;
+
+                // Clouds (using bilinear noise for speed/reliability)
+                float cloudNoise = bilinear_noise(p * 2.0 + u_time * 0.02);
+                float clouds = smoothstep(0.5, 0.8, cloudNoise * (1.0 - (p.y - horizonY)/(1.0-horizonY)));
+                vec3 cloudColor = vec3(0.6, 0.3, 0.4) * clouds; // Rose/lavender
+                color += cloudColor * 0.4;
+
+                // Sun Rays
+                float angle = atan(p.y - horizonY, p.x);
+                float rayPattern = sin(angle * 12.0 + u_time * 0.5) * 0.5 + 0.5;
+                float rays = smoothstep(sunSize * 2.5, sunSize, sunDist) * rayPattern * 0.2;
+                color += vec3(1.0, 0.8, 0.5) * rays;
+
+            } else {
+                // WATER
+                float waterDepth = horizonY - p.y; // increases as we move down (towards viewer)
+                vec3 waterBase = mix(vec3(0.1, 0.2, 0.4), vec3(0.01, 0.05, 0.1), clamp(waterDepth * 0.5, 0.0, 1.0));
+                color = waterBase;
+
+                // Waves
+                float waveFreq = 8.0;
+                float waveAmp = 0.02 * (1.0 + waterDepth * 2.0);
+                float waveMotion = sin(p.x * waveFreq + u_time * 1.2 + p.y * 3.0) * waveAmp;
+                
+                // Wave highlight/foam
+                float waves = bilinear_noise(vec2(p.x * 15.0, p.y * 15.0 - u_time * 1.0));
+                float foam = smoothstep(0.8, 1.0, waves) * 0.3 * (1.0 / (1.0 + waterDepth));
+                color += vec3(0.8, 0.9, 1.0) * foam;
+
+                // Sun Reflection Path
+                float reflectionPath = smoothstep(0.25 * aspect, 0.0, abs(p.x));
+                float shimmer = bilinear_noise(vec2(p.x * 20.0, u_time * 3.0 + p.y * 10.0));
+                float reflection = reflectionPath * shimmer * (1.0 - smoothstep(0.0, 0.5, waterDepth));
+                vec3 reflectionColor = vec3(1.0, 0.7, 0.4) * reflection;
+                color += reflectionColor * 0.6;
+            }
+
+            gl_FragColor = vec4(color, 1.0);
+        }
+    </script>
+
+    <script>
+        const canvas = document.getElementById('glCanvas');
+        const gl = canvas.getContext('webgl');
+
+        function createShader(gl, type, source) {
+            const shader = gl.createShader(type);
+            gl.shaderSource(shader, source);
+            gl.compileShader(shader);
+            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+                console.error('Shader error:', gl.getShaderInfoLog(shader));
+                return null;
+            }
+            return shader;
+        }
+
+        const vsSource = document.getElementById('vs').text;
+        const fsSource = document.getElementById('fs').text;
+        const vertexShader = createShader(gl, gl.VERTEX_SHADER, vsSource);
+        const fragmentShader = createShader(gl, gl.FRAGMENT_SHADER, fsSource);
+
+        const program = gl.createProgram();
+        gl.attachShader(program, vertexShader);
+        gl.attachShader(program, fragmentShader);
+        gl.linkProgram(program);
+
+        const positionBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]), gl.STATIC_DRAW);
+
+        const positionLocation = gl.getAttribLocation(program, 'position');
+        const resolutionLocation = gl.getUniformLocation(program, 'u_resolution');
+        const timeLocation = gl.getUniformLocation(program, 'u_time');
+
+        function render(time) {
+            time *= 0.001;
+            if (canvas.width !== window.innerWidth || canvas.height !== window.innerHeight) {
+                canvas.width = window.innerWidth;
+                canvas.height = window.innerHeight;
+                gl.viewport(0, 0, canvas.width, canvas.height);
+            }
+
+            gl.useProgram(program);
+            gl.enableVertexAttribArray(positionLocation);
+            gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
+            gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0);
+            gl.uniform2f(resolutionLocation, canvas.width, canvas.height);
+            gl.uniform1f(timeLocation, time);
+
+            gl.drawArrays(gl.TRIANGLES, 0, 6);
+            requestAnimationFrame(render);
+        }
+        requestAnimationFrame(render);
+    </script>
+</body>
+</html>

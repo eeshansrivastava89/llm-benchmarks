@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+    <meta charset="UTF-8">
+    <title>Solar System Animation</title>
+    <style>
+        body { margin: 0; padding: 0; background: #000; overflow: hidden; display: flex; justify-content: center; align-items: center; height: 100vh; }
+        canvas { background: #000; width: 1280px; height: 720px; }
+    </style>
+</head>
+<body>
+<canvas id="solarCanvas" width="1280" height="720"></canvas>
+<script>
+const canvas = document.getElementById('solarCanvas');
+const ctx = canvas.getContext('2d');
+const W = 1280;
+const H = 720;
+
+const tiltAngle = 30 * (Math.PI / 180); 
+const focalLength = 1000;
+const viewZOffset = 500; // Offset to move camera back
+
+const planets = [
+    { name: "Mercury", dist: 70,  radius: 4,   speed: 0.047, color: '#A5A5A5' },
+    { name: "Venus",   dist: 100, radius: 7,   speed: 0.035, color: '#E3BB76' },
+    { name: "Earth",   dist: 140, radius: 8,   speed: 0.029, color: '#2271B3' },
+    { name: "Mars",    dist: 185, radius: 6,   speed: 0.024, color: '#E27B58' },
+    { name: "Jupiter",  dist: 260, radius: 22,  speed: 0.013, color: '#D39C7E' },
+    { name: "Saturn",  dist: 340, radius: 18,  speed: 0.009, color: '#C5AB6E', rings: true },
+    { name: "Uranus",  dist: 410, radius: 12,  speed: 0.006, color: '#B5E2E2' },
+    { name: "Neptune", dist: 470, radius: 12,  speed: 0.005, color: '#6081FF' }
+];
+
+const stars = [];
+for (let i = 0; i < 800; i++) {
+    stars.push({
+        x: (Math.random() - 0.5) * 3000,
+        y: (Math.random() - 0.5) * 2000,
+        z: (Math.random() - 0.5) * 2000,
+        size: Math.random() * 1.5
+    });
+}
+
+function project(x, y, z) {
+    // Rotate around X axis by tiltAngle
+    const cosA = Math.cos(tiltAngle);
+    const sinA = Math.sin(tiltAngle);
+    const ry = y * cosA - z * sinA;
+    const rz = y * sinA + z * cosA;
+
+    // Perspective projection (camera at 0,0,-viewZOffset)
+    const relativeZ = rz + viewZOffset;
+    if (relativeZ <= 0) return null;
+
+    const scale = focalLength / relativeZ;
+    return {
+        x: W / 2 + x * scale,
+        y: H / 2 + ry * scale,
+        scale: scale,
+        z_rel: relativeZ
+    };
+}
+
+let time = 0;
+
+function animate() {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+
+    // Draw stars
+    ctx.fillStyle = 'white';
+    stars.forEach(star => {
+        const p = project(star.x, star.y, star.z);
+        if (p) {
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, star.size * p.scale, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    });
+
+    // Draw Sun
+    const sunProj = project(0, 0, 0);
+    if (sunProj) {
+        const gradient = ctx.createRadialGradient(
+            sunProj.x, sunProj.y, 5, 
+            sunProj.x, sunProj.y, 45
+        );
+        gradient.addColorStop(0, '#FFF5E1');
+        gradient.addColorStop(0.2, '#FFD700');
+        gradient.addColorStop(0.5, '#FF8C00');
+        gradient.addColorStop(1, 'rgba(255, 140, 0, 0)');
+        ctx.fillStyle = gradient;
+        ctx.beginPath();
+        ctx.arc(sunProj.x, sunProj.y, 45, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Draw Planets
+    planets.forEach(p => {
+        const orbitX = Math.cos(time * p.speed) * p.dist;
+        const orbitZ = Math.sin(time * p.speed) * p.dist;
+        const orbitY = 0;
+
+        // Draw Orbit Line (as a simplified ellipse in projection)
+        // We'll draw 64 segments to approximate the orbit circle
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let i = 0; i <= 64; i++) {
+            const angle = (i / 64) * Math.PI * 2;
+            const ox = Math.cos(angle) * p.dist;
+            const oz = Math.sin(angle) * p.dist;
+            const op = project(ox, 0, oz);
+            if (op) {
+                if (i === 0) ctx.moveTo(op.x, op.y);
+                else ctx.lineTo(op.x, op.y);
+            }
+        }
+        ctx.stroke();
+
+        // Draw Planet Position
+        const pos = project(orbitX, orbitY, orbitZ);
+        if (pos) {
+            // Saturn's Rings
+            if (p.rings) {
+                ctx.strokeStyle = 'rgba(197, 171, 110, 0.5)';
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                // Ring is an ellipse in the XY plane (tilted)
+                // We approximate it with a circle in projection by drawing segments
+                for (let i = 0; i <= 64; i++) {
+                    const angle = (i / 64) * Math.PI * 2;
+                    const rx = Math.cos(angle) * (p.radius + 15);
+                    const rz = Math.sin(angle) * (p.radius + 15);
+                    const rp = project(orbitX + rx, 0, orbitZ + rz);
+                    if (rp) {
+                        if (i === 0) ctx.moveTo(rp.x, rp.y);
+                        else ctx.lineTo(rp.x, rp.y);
+                    }
+                }
+                ctx.stroke();
+                ctx.lineWidth = 1;
+            }
+
+            // Planet Body
+            ctx.fillStyle = p.color;
+            ctx.beginPath();
+            ctx.arc(pos.x, pos.y, p.radius * pos.scale, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Simple Shading (Light from Sun)
+            const shadeGrad = ctx.createRadialGradient(
+                pos.x - (p.radius * 0.3 * pos.scale), pos.y, 1,
+                pos.x, pos.y, p.radius * pos.scale
+            );
+            shadeGrad.addColorStop(0, 'rgba(255, 255, 255, 0.3)');
+            shadeGrad.addColorStop(1, 'rgba(0, 0, 0, 0.6)');
+            ctx.fillStyle = shadeGrad;
+            ctx.beginPath();
+            ctx.arc(pos.x, pos.y, p.radius * pos.scale, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    });
+
+    time += 0.5; // Speed of simulation
+    requestAnimationFrame(animate);
+}
+
+animate();
+</script>
+</body>
+</html>

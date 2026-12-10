@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Amber Ocean Sunset</title>
+<style>
+  :root { background:#1f2340; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#1f2340; }
+  canvas { display:block; width:100%; height:100%; }
+</style>
+</head>
+<body>
+<canvas id="sea" aria-label="Animated ocean sunset"></canvas>
+<script>
+(() => {
+  const canvas = document.getElementById('sea'), ctx = canvas.getContext('2d');
+  let W=0,H=0,D=1, horizon=0, clouds=[], waveSeeds=[];
+  const TAU=Math.PI*2;
+  const rand=(a,b)=>a+Math.random()*(b-a);
+  function resize(){
+    D=Math.min(2, devicePixelRatio||1); W=innerWidth; H=innerHeight;
+    canvas.width=W*D; canvas.height=H*D; ctx.setTransform(D,0,0,D,0,0);
+    horizon=H*.565;
+    clouds=[]; for(let i=0;i<15;i++) clouds.push({x:rand(-.1,1.05)*W,y:rand(.24,.515)*H,w:rand(.07,.27)*W,h:rand(5,19),a:rand(.08,.24),phase:rand(0,TAU)});
+    waveSeeds=[]; for(let i=0;i<38;i++) waveSeeds.push(rand(0,TAU));
+  }
+  addEventListener('resize',resize); resize();
+  function sky(){
+    const g=ctx.createLinearGradient(0,0,0,horizon);
+    g.addColorStop(0,'#77719b'); g.addColorStop(.28,'#a9829b'); g.addColorStop(.57,'#e89384'); g.addColorStop(.82,'#ffad78'); g.addColorStop(1,'#f8c078');
+    ctx.fillStyle=g; ctx.fillRect(0,0,W,horizon+2);
+    // lavender upper haze and warm horizon glow
+    let r=ctx.createRadialGradient(W*.53,horizon*.92,0,W*.53,horizon*.92,W*.58);
+    r.addColorStop(0,'rgba(255,219,143,.48)'); r.addColorStop(.33,'rgba(255,170,128,.18)'); r.addColorStop(1,'rgba(255,150,130,0)');
+    ctx.fillStyle=r; ctx.fillRect(0,0,W,horizon);
+  }
+  function cloudLayer(t){
+    ctx.save(); ctx.globalCompositeOperation='screen';
+    clouds.forEach((c,i)=>{
+      const drift=((t*.002*(i%2?1:-1))% (W+c.w));
+      let x=c.x+drift; if(x>W+c.w)x-=W+c.w; if(x<-c.w)x+=W+c.w;
+      const grad=ctx.createLinearGradient(x,c.y,x+c.w,c.y);
+      grad.addColorStop(0,'rgba(245,177,171,0)'); grad.addColorStop(.18,`rgba(255,202,167,${c.a})`); grad.addColorStop(.55,`rgba(255,220,178,${c.a*.82})`); grad.addColorStop(1,'rgba(255,183,165,0)');
+      ctx.fillStyle=grad; ctx.beginPath();
+      ctx.moveTo(x,c.y); ctx.bezierCurveTo(x+c.w*.2,c.y-c.h*.7,x+c.w*.34,c.y+c.h*.22,x+c.w*.5,c.y-c.h*.14); ctx.bezierCurveTo(x+c.w*.7,c.y-c.h*.5,x+c.w*.83,c.y+c.h*.18,x+c.w,c.y); ctx.lineTo(x+c.w,c.y+c.h*.42); ctx.lineTo(x,c.y+c.h*.42); ctx.fill();
+    }); ctx.restore();
+    // clean thin cloud streaks
+    ctx.save(); ctx.globalCompositeOperation='screen';
+    for(let i=0;i<7;i++) { const y=horizon-(34+i*25), x=W*(.08+(i*.137)% .8), len=W*(.10+(i%3)*.07); const g=ctx.createLinearGradient(x,y,x+len,y); g.addColorStop(0,'rgba(255,205,180,0)');g.addColorStop(.45,'rgba(255,220,185,.24)');g.addColorStop(1,'rgba(255,190,180,0)'); ctx.strokeStyle=g;ctx.lineWidth=2+i%2;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+len,y+((i%2)*2-1));ctx.stroke(); }
+    ctx.restore();
+  }
+  function sun(){
+    const sx=W*.535, sy=horizon-H*.02, sr=Math.min(W,H)*.105;
+    const glow=ctx.createRadialGradient(sx,sy,0,sx,sy,sr*2.5); glow.addColorStop(0,'rgba(255,238,177,.55)');glow.addColorStop(.33,'rgba(255,194,113,.2)');glow.addColorStop(1,'rgba(255,167,115,0)');ctx.fillStyle=glow;ctx.fillRect(sx-sr*2.5,sy-sr*2.5,sr*5,sr*5);
+    ctx.fillStyle='#ffe0a0';ctx.beginPath();ctx.arc(sx,sy,sr,0,TAU);ctx.fill();
+  }
+  function ocean(t){
+    const g=ctx.createLinearGradient(0,horizon,0,H); g.addColorStop(0,'#bd7772');g.addColorStop(.16,'#9b6874');g.addColorStop(.46,'#4b536f');g.addColorStop(1,'#1b2748');ctx.fillStyle=g;ctx.fillRect(0,horizon,W,H-horizon);
+    // sunset reflection: tapering broken golden path
+    ctx.save(); ctx.globalCompositeOperation='screen';
+    for(let i=0;i<72;i++){
+      const p=i/72, y=horizon+5+p*(H-horizon-4), width=(W*.014 + p*p*W*.25)*(1+Math.sin(i*3.3+t*.002)*.12), cx=W*.535 + Math.sin(t*.0014+i*.77)*p*W*.07;
+      const alpha=(1-p)*.46+.08; const gl=ctx.createLinearGradient(cx-width,y,cx+width,y); gl.addColorStop(0,`rgba(255,218,135,0)`);gl.addColorStop(.5,`rgba(255,221,143,${alpha})`);gl.addColorStop(1,'rgba(255,205,123,0)');
+      ctx.fillStyle=gl; ctx.fillRect(cx-width,y,width*2,Math.max(2,H*.006*(1+p)));
+    }
+    ctx.restore();
+    // rolling wave bands, perspective spacing
+    ctx.save();
+    for(let i=0;i<30;i++){
+      const p=i/30, y=horizon+10 + Math.pow(p,1.55)*(H-horizon-5), amp=2+p*12, drift=Math.sin(t*.0007+i*.41)*W*.008;
+      ctx.beginPath(); ctx.moveTo(-20,y); for(let x=-20;x<=W+20;x+=28){ const yy=y+Math.sin(x*.018+i*.73+t*.0013+waveSeeds[i%waveSeeds.length])*amp + Math.sin(x*.006+t*.0008+i)*amp*.42; ctx.lineTo(x+drift,yy); }
+      const light=i<11 ? `rgba(236,170,145,${.12+p*.09})`:`rgba(99,112,139,${.28+p*.16})`; ctx.strokeStyle=light;ctx.lineWidth=1+p*3.5;ctx.stroke();
+      if(i%2===0){ ctx.strokeStyle=`rgba(255,209,158,${.05+(1-p)*.14})`;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(W*.34+Math.sin(i)*W*.12,y-2);ctx.lineTo(W*.62+Math.cos(i*2)*W*.17,y-2);ctx.stroke(); }
+    }
+    ctx.restore();
+    // foreground dark rolling swell
+    const fg=ctx.createLinearGradient(0,H*.79,0,H);fg.addColorStop(0,'rgba(25,35,65,0)');fg.addColorStop(1,'rgba(14,23,46,.36)');ctx.fillStyle=fg;ctx.fillRect(0,H*.78,W,H*.22);
+  }
+  function horizonLine(){ ctx.strokeStyle='rgba(255,208,151,.72)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,horizon+.5);ctx.lineTo(W,horizon+.5);ctx.stroke(); }
+  let start=performance.now();
+  function frame(now){ const t=now-start; sky(); cloudLayer(t); sun(); ocean(t); horizonLine(); requestAnimationFrame(frame); }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -1,31 +1,15 @@
-import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import {
   captureMissingRunMedia,
   captureSingleRunMedia
 } from "../../src/lib/capture-media";
-import {
-  isAnimationFrameRateAcceptable,
-  isVideoMostlyBlack
-} from "../../src/lib/capture-validation";
+import { isAnimationFrameRateAcceptable } from "../../src/lib/capture-validation";
 import type { RunMetadata } from "../../src/lib/types";
 
-const execFileAsync = promisify(execFile);
-
-async function hasFfmpeg(): Promise<boolean> {
-  try {
-    await execFileAsync("ffmpeg", ["-version"]);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-describe("capture media video validation", () => {
+describe("capture media frame rate validation", () => {
   it("rejects animation capture when measured render FPS is too low", () => {
     expect(
       isAnimationFrameRateAcceptable({
@@ -44,68 +28,10 @@ describe("capture media video validation", () => {
       })
     ).toBe(true);
   });
-
-  it("detects all-black videos and accepts visible videos", async () => {
-    if (!(await hasFfmpeg())) {
-      return;
-    }
-
-    const root = await mkdtemp(join(tmpdir(), "visual-capture-validation-"));
-    const blackVideo = join(root, "black.mp4");
-    const visibleVideo = join(root, "visible.mp4");
-
-    await execFileAsync("ffmpeg", [
-      "-y",
-      "-f",
-      "lavfi",
-      "-i",
-      "color=c=black:s=64x64:d=1",
-      "-pix_fmt",
-      "yuv420p",
-      blackVideo
-    ]);
-    await execFileAsync("ffmpeg", [
-      "-y",
-      "-f",
-      "lavfi",
-      "-i",
-      "color=c=red:s=64x64:d=1",
-      "-pix_fmt",
-      "yuv420p",
-      visibleVideo
-    ]);
-
-    await expect(isVideoMostlyBlack(blackVideo)).resolves.toBe(true);
-    await expect(isVideoMostlyBlack(visibleVideo)).resolves.toBe(false);
-  });
-
-  it("accepts sparse dark scenes with small visible objects", async () => {
-    if (!(await hasFfmpeg())) {
-      return;
-    }
-
-    const root = await mkdtemp(join(tmpdir(), "visual-capture-validation-"));
-    const sparseDarkVideo = join(root, "sparse-dark.mp4");
-
-    await execFileAsync("ffmpeg", [
-      "-y",
-      "-f",
-      "lavfi",
-      "-i",
-      "color=c=black:s=128x72:d=1",
-      "-vf",
-      "drawbox=x=62:y=34:w=4:h=4:color=orange:t=fill",
-      "-pix_fmt",
-      "yuv420p",
-      sparseDarkVideo
-    ]);
-
-    await expect(isVideoMostlyBlack(sparseDarkVideo)).resolves.toBe(false);
-  });
 });
 
 describe("capture media metadata updates", () => {
-  it("rejects uncaught page errors and removes media produced by the failed capture", async () => {
+  it("rejects uncaught page errors and removes snapshot produced by the failed capture", async () => {
     const { runsRoot, run } = await writePreparedRun();
     await writeFile(
       join(run.runDirectory, "metadata.json"),
@@ -115,7 +41,7 @@ describe("capture media metadata updates", () => {
           preview: {
             captureAtMs: 0,
             viewport: { width: 320, height: 180 },
-            video: true
+            video: false
           }
         }
       }),
@@ -132,8 +58,7 @@ describe("capture media metadata updates", () => {
         runsRoot,
         runDirectory: run.runDirectory,
         now: new Date("2026-05-08T12:00:00.000Z"),
-        videoDurationMs: 100,
-        logger: { log() {}, warn() {}, error() {} }
+        force: true
       })
     ).resolves.toMatchObject({
       captured: 0,
@@ -145,40 +70,22 @@ describe("capture media metadata updates", () => {
       await readFile(join(run.runDirectory, "metadata.json"), "utf8")
     ) as RunMetadata;
     expect(metadata.status).toBe("failed");
-    expect(metadata.error?.message).toBe(
-      "Generated page crashed during capture: fixture animation crashed"
-    );
-    expect(metadata.capture?.preview).toMatchObject({
-      status: "failed",
-      error: {
-        message: "Generated page crashed during capture: fixture animation crashed"
-      }
-    });
-    expect(metadata.capture?.video).toMatchObject({
-      status: "failed",
-      error: {
-        message: "Generated page crashed during capture: fixture animation crashed"
-      }
-    });
-    await expect(stat(join(run.runDirectory, "preview.png"))).rejects.toMatchObject({
-      code: "ENOENT"
-    });
-    await expect(stat(join(run.runDirectory, ".capture-video"))).rejects.toMatchObject({
-      code: "ENOENT"
-    });
-  }, 30_000);
+    expect(metadata.error?.message).toMatch(/Generated page crashed during capture:.*fixture animation crashed/);
+    expect(metadata.capture?.preview?.status).toBe("failed");
+    await expect(stat(join(run.runDirectory, ".capture-preview.png"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(stat(join(run.runDirectory, "preview.png"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
 
-  it("marks a run completed after a successful media capture", async () => {
+  it("clears previous failure metadata when a later capture succeeds", async () => {
     const { runsRoot, run } = await writePreparedRun();
     await writeFile(
       join(run.runDirectory, "metadata.json"),
       JSON.stringify({
         ...run,
+        assets: { metadata: "metadata.json", html: "index.html" },
         status: "failed",
         failedAt: "2026-05-08T11:30:00.000Z",
-        error: {
-          message: "Previous capture failed."
-        }
+        error: { message: "Previous capture failed." }
       }),
       "utf8"
     );
@@ -212,6 +119,7 @@ describe("capture media metadata updates", () => {
       join(run.runDirectory, "metadata.json"),
       JSON.stringify({
         ...run,
+        assets: { metadata: "metadata.json", html: "index.html" },
         runDirectory: "/old/repository/runs/sakura/model-a/run-1"
       }),
       "utf8"
@@ -232,74 +140,7 @@ describe("capture media metadata updates", () => {
     expect(metadata.runDirectory).toBe(run.runDirectory);
   });
 
-  it("preserves a written preview when video capture fails later", async () => {
-    const { runsRoot, run } = await writePreparedRun();
-    await writeFile(
-      join(run.runDirectory, "metadata.json"),
-      JSON.stringify({
-        ...run,
-        status: "completed",
-        completedAt: "2026-05-08T11:30:00.000Z"
-      }),
-      "utf8"
-    );
-
-    await expect(
-      captureMissingRunMedia({
-        runsRoot,
-        now: new Date("2026-05-08T12:00:00.000Z"),
-        captureRunMedia: async (capturedRun) => {
-          await writeFile(join(capturedRun.runDirectory, "preview.png"), "png");
-          throw new Error("Captured video appears to be black.");
-        }
-      })
-    ).resolves.toMatchObject({
-      captured: 0,
-      failed: 1
-    });
-
-    const metadata = JSON.parse(
-      await readFile(join(run.runDirectory, "metadata.json"), "utf8")
-    ) as RunMetadata;
-    expect(metadata.capture?.preview).toMatchObject({
-      status: "ready",
-      path: "preview.png",
-      capturedAt: "2026-05-08T12:00:00.000Z"
-    });
-    expect(metadata.capture?.video).toMatchObject({
-      status: "failed",
-      path: "preview.webm",
-      error: {
-        message: "Captured video appears to be black."
-      }
-    });
-    expect(metadata.error).toMatchObject({
-      message: "Captured video appears to be black."
-    });
-    expect(metadata.completedAt).toBeUndefined();
-    expect(metadata.assets.video).toBeUndefined();
-    expect(metadata.assets.videoMp4).toBeUndefined();
-  });
-
-  it("defaults video capture duration to 20 seconds", async () => {
-    const { runsRoot } = await writePreparedRun();
-    let videoDurationMs: number | undefined;
-
-    await captureMissingRunMedia({
-      runsRoot,
-      captureRunMedia: async (capturedRun, options) => {
-        videoDurationMs = options.videoDurationMs;
-        return {
-          captured: true,
-          run: capturedRun
-        };
-      }
-    });
-
-    expect(videoDurationMs).toBe(20_000);
-  });
-
-  it("recaptures one run when forced even if preview media already exists", async () => {
+  it("recaptures one run when forced even if preview snapshot already exists", async () => {
     const { runsRoot, run } = await writePreparedRun();
     let forcedOption: boolean | undefined;
 
@@ -349,8 +190,7 @@ async function writePreparedRun() {
     assets: {
       metadata: "metadata.json",
       html: "index.html",
-      preview: "preview.png",
-      video: "preview.webm"
+      preview: "preview.png"
     }
   };
 

@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/sakura/mistral-large-4/2026-10-10T06-14-40-441Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

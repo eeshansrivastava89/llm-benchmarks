@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wildflower Meadow</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H, t = 0;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+resize();
+
+// ── Helpers ──
+function lerp(a,b,f){return a+(b-a)*f;}
+function rnd(min,max){return Math.random()*(max-min)+min;}
+
+// ── Offscreen canvas for blurred background flowers ──
+const bgCanvas = document.createElement('canvas');
+const bgCtx = bgCanvas.getContext('2d');
+function updateBg() {
+  bgCanvas.width = W; bgCanvas.height = H;
+  bgCtx.clearRect(0,0,W,H);
+  // Distant grass layer
+  const g = bgCtx.createLinearGradient(0,H*0.55,0,H);
+  g.addColorStop(0,'#81C784'); g.addColorStop(1,'#388E3C');
+  bgCtx.fillStyle=g; bgCtx.fillRect(0,H*0.55,W,H*0.45);
+  // Blobs of distant flowers
+  for(let i=0;i<60;i++){
+    const bx=W*(i/60)+rnd(-20,20), by=H*0.55+rnd(20,H*0.3);
+    const br=rnd(15,45), hCol=['#E91E63','#FF9800','#9C27B0','#FFEB3B','#F44336','#E040FB'][i%6];
+    bgCtx.globalAlpha=0.25;
+    bgCtx.fillStyle=hCol;
+    bgCtx.beginPath(); bgCtx.arc(bx,by,br,0,Math.PI*2); bgCtx.fill();
+    // tiny stem hint
+    bgCtx.strokeStyle='#2E7D32'; bgCtx.lineWidth=2;
+    bgCtx.beginPath(); bgCtx.moveTo(bx,by+br); bgCtx.lineTo(bx,by+br+rnd(20,50)); bgCtx.stroke();
+  }
+  bgCtx.globalAlpha=1;
+}
+updateBg();
+
+// ── Sky gradient ──
+function drawSky() {
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#87CEEB');
+  grad.addColorStop(0.3, '#B3E5FC');
+  grad.addColorStop(0.55, '#C8E6C9');
+  grad.addColorStop(1, '#4CAF50');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+  // Sun glow top-right
+  const sunX=W*0.78, sunY=H*0.12;
+  const sg=ctx.createRadialGradient(sunX,sunY,40,sunX,sunY,300);
+  sg.addColorStop(0,'rgba(255,255,200,0.5)');
+  sg.addColorStop(1,'rgba(255,255,200,0)');
+  ctx.fillStyle=sg; ctx.fillRect(0,0,W,H);
+}
+
+function drawBgLayer(){
+  ctx.save();
+  ctx.filter='blur(6px)';
+  ctx.drawImage(bgCanvas,0,0);
+  ctx.restore();
+}
+
+// ── Flower class ──
+class Flower {
+  constructor(x, y, scale, petalColor, centerColor, petalCount, leanAngle) {
+    this.baseX = x;
+    this.baseY = y;
+    this.scale = scale;
+    this.petalColor = petalColor;
+    this.centerColor = centerColor;
+    this.petalCount = petalCount;
+    this.leanAngle = leanAngle;
+    // wind phase offsets for natural variation
+    this.swayPhase = Math.random() * Math.PI * 2;
+    this.swaySpeed = 0.6 + Math.random() * 0.8;
+    this.petalFlutterPhase = Math.random() * Math.PI * 2;
+    this.leafPhase = Math.random() * Math.PI * 2;
+    // stem segments
+    // stem length proportional to viewport height
+    this.stemLength = Math.min(H * 0.28, 150 * scale);
+    this.stemWidth = 4 * scale;
+  }
+
+  get sway() { return Math.sin(t * this.swaySpeed + this.swayPhase) * 0.06; }
+  get flutter() { return Math.sin(t * 2.4 + this.petalFlutterPhase) * 0.04; }
+
+  drawStem() {
+    const lx = this.leanAngle + this.sway;
+    const topX = this.baseX + Math.sin(lx) * this.stemLength * 0.25;
+    const topY = this.baseY - this.stemLength;
+    const cx1 = this.baseX + Math.sin(lx) * 0.7 * this.stemLength * 0.25;
+    const cy1 = this.baseY - this.stemLength * 0.45;
+    const cx2 = this.baseX + Math.sin(lx) * 0.3 * this.stemLength * 0.25;
+    const cy2 = this.baseY - this.stemLength * 0.75;
+    ctx.save();
+    ctx.strokeStyle = '#2E7D32';
+    ctx.lineWidth = this.stemWidth;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(this.baseX, this.baseY);
+    ctx.bezierCurveTo(cx1, cy1, cx2, cy2, topX, topY);
+    ctx.stroke();
+    ctx.strokeStyle = '#4CAF50';
+    ctx.lineWidth = this.stemWidth * 0.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawLeaves() {
+    const lx = this.leanAngle + this.sway;
+    const leafY1 = this.baseY - this.stemLength * 0.3;
+    const leafY2 = this.baseY - this.stemLength * 0.6;
+    const baseX1 = this.baseX + Math.sin(lx) * (this.stemLength * 0.3) * 0.25;
+    const baseX2 = this.baseX + Math.sin(lx) * (this.stemLength * 0.6) * 0.25;
+    const leafTilt = Math.sin(t * 0.8 + this.leafPhase) * 0.15;
+    this._drawLeaf(baseX1, leafY1, -0.6 + leafTilt, this.scale);
+    this._drawLeaf(baseX2, leafY2, 0.6 - leafTilt, this.scale * 0.8);
+    // extra small leaf
+    this._drawLeaf(baseX2 + 15*this.scale, leafY2 - 20*this.scale, 0.2 + leafTilt*0.7, this.scale * 0.5);
+  }
+
+  _drawLeaf(x, y, angle, s) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    const L = 45 * s;
+    ctx.fillStyle = '#388E3C';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(L*0.3, -L*0.25, L*0.7, -L*0.2, L, 0);
+    ctx.bezierCurveTo(L*0.7, L*0.15, L*0.3, L*0.2, 0, 0);
+    ctx.fill();
+    ctx.strokeStyle = '#1B5E20';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(L * 0.9, 0);
+    ctx.stroke();
+    // vein lines
+    ctx.strokeStyle = '#2E7D32';
+    ctx.lineWidth = 0.5;
+    for (let i = 1; i <= 3; i++) {
+      const vx = L * 0.25 * i;
+      ctx.beginPath();
+      ctx.moveTo(vx, 0);
+      ctx.lineTo(vx + 8*s, -6*s);
+      ctx.moveTo(vx, 0);
+      ctx.lineTo(vx + 8*s, 6*s);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  drawPetals() {
+    const lx = this.leanAngle + this.sway;
+    const cx = this.baseX + Math.sin(lx) * this.stemLength * 0.25;
+    const cy = this.baseY - this.stemLength;
+    const R = 38 * this.scale;
+    ctx.save();
+    ctx.translate(cx, cy);
+    for (let i = 0; i < this.petalCount; i++) {
+      const a = (i / this.petalCount) * Math.PI * 2;
+      const flutter = Math.sin(t * 3 + i + this.flutter) * 0.08;
+      const petalAngle = a + flutter;
+      ctx.save();
+      ctx.rotate(petalAngle);
+      ctx.translate(R * 0.35, 0);
+      ctx.beginPath();
+      const pw = 16 * this.scale;
+      const ph = 34 * this.scale;
+      ctx.moveTo(0, -pw * 0.5);
+      ctx.bezierCurveTo(ph*0.35, -pw*0.8, ph*0.75, -pw*0.3, ph, 0);
+      ctx.bezierCurveTo(ph*0.75, pw*0.3, ph*0.35, pw*0.8, 0, pw*0.5);
+      ctx.closePath();
+      // gradient per petal
+      const pg = ctx.createLinearGradient(0, -pw*0.5, ph, pw*0.5);
+      pg.addColorStop(0, this.petalColor);
+      pg.addColorStop(0.6, this.petalColor);
+      pg.addColorStop(1, 'rgba(255,255,255,0.3)');
+      ctx.fillStyle = pg;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.08)';
+      ctx.lineWidth = 0.5;
+      ctx.stroke();
+      // petal fold line
+      ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+      ctx.beginPath();
+      ctx.moveTo(2, 0);
+      ctx.lineTo(ph*0.7, 0);
+      ctx.stroke();
+      ctx.restore();
+    }
+    // center
+    ctx.beginPath();
+    ctx.arc(0, 0, R * 0.35, 0, Math.PI * 2);
+    ctx.fillStyle = this.centerColor;
+    ctx.fill();
+    // pollen dots (deterministic positions per flower)
+    for (let i = 0; i < 12; i++) {
+      const pa = (i / 12) * Math.PI * 2;
+      const pr = R * 0.25 + Math.sin(i * 3.7) * R * 0.08;
+      ctx.beginPath();
+      ctx.arc(Math.cos(pa) * pr, Math.sin(pa) * pr, 2 * this.scale, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFD54F';
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, R * 0.18, 0, Math.PI * 2);
+    ctx.fillStyle = '#FF8F00';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  draw() {
+    this.drawStem();
+    this.drawLeaves();
+    this.drawPetals();
+  }
+}
+
+// ── Create flowers ──
+const flowers = [];
+function createFlowers() {
+  flowers.length = 0;
+  const sBase = Math.min(W, H) / 420;
+  const positions = [
+    { rx: 0.10, ry: 0.65, s: 1.15, pc: '#E91E63', cc: '#FFC107', n: 7, lean: -0.15 },
+    { rx: 0.25, ry: 0.58, s: 1.3, pc: '#FF6F00', cc: '#5D4037', n: 5, lean: 0.08 },
+    { rx: 0.42, ry: 0.70, s: 1.0, pc: '#9C27B0', cc: '#FFEB3B', n: 6, lean: -0.05 },
+    { rx: 0.58, ry: 0.62, s: 1.2, pc: '#FF4081', cc: '#FFE082', n: 8, lean: 0.12 },
+    { rx: 0.75, ry: 0.55, s: 1.35, pc: '#E040FB', cc: '#FFF176', n: 6, lean: -0.08 },
+    { rx: 0.90, ry: 0.68, s: 1.05, pc: '#FF5722', cc: '#FFD54F', n: 5, lean: 0.18 },
+    { rx: 0.50, ry: 0.78, s: 0.95, pc: '#3F51B5', cc: '#FFCC80', n: 7, lean: -0.1 },
+  ];
+  for (const p of positions) {
+    flowers.push(new Flower(p.rx * W, p.ry * H, p.s * sBase, p.pc, p.cc, p.n, p.lean));
+  }
+}
+createFlowers();
+
+// ── Butterfly class ──
+class Butterfly {
+  constructor() {
+    this.reset();
+  }
+  reset() {
+    this.cx = W * (0.15 + Math.random() * 0.7);
+    this.cy = H * (0.2 + Math.random() * 0.5);
+    this.baseY = this.cy;
+    this.ampX = 60 + Math.random() * 120;
+    this.ampY = 30 + Math.random() * 60;
+    this.speedX = 0.3 + Math.random() * 0.5;
+    this.speedY = 0.5 + Math.random() * 0.8;
+    this.phaseX = Math.random() * Math.PI * 2;
+    this.phaseY = Math.random() * Math.PI * 2;
+    this.phaseDrift = Math.random() * Math.PI * 2;
+    this.size = 24 + Math.random() * 20;
+    this.wingColor = ['#FF6F00','#E91E63','#2196F3','#4CAF50','#9C27B0'][Math.floor(Math.random()*5)];
+    this.wingColor2 = ['#FFAB00','#F48FB1','#64B5F6','#81C784','#CE93D8'][Math.floor(Math.random()*5)];
+    this.wingFlapSpeed = 6 + Math.random() * 4;
+    this.wingFlapPhase = Math.random() * Math.PI * 2;
+    this.angle = (Math.random() - 0.5) * 0.7;
+    this.trail = [];
+  }
+  update() {
+    this.x = this.cx + Math.sin(t * this.speedX + this.phaseX) * this.ampX + Math.sin(t * 0.3 + this.phaseDrift) * 30;
+    this.y = this.cy + Math.sin(t * this.speedY + this.phaseY) * this.ampY;
+    this.angle = Math.cos(t * this.speedX + this.phaseX + 1) * 0.5;
+    this.wingAngle = Math.sin(t * this.wingFlapSpeed + this.wingFlapPhase) * 0.85;
+    if (this.x < -50) { this.cx += W * 0.5; this.phaseDrift += 1; }
+    if (this.x > W + 50) { this.cx -= W * 0.5; this.phaseDrift -= 1; }
+    if (this.y < H * 0.1) this.cy = H * 0.15;
+    if (this.y > H * 0.8) this.cy = H * 0.75;
+  }
+  draw() {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.angle);
+    const s = this.size;
+    ctx.fillStyle = '#3E2723';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, s*0.12, s*0.45, 0, 0, Math.PI*2);
+    ctx.fill();
+    ctx.fillStyle = '#4E342E';
+    ctx.beginPath();
+    ctx.arc(0, -s*0.4, s*0.1, 0, Math.PI*2);
+    ctx.fill();
+    ctx.strokeStyle = '#3E2723';
+    ctx.lineWidth = 1;
+    const antBend = Math.sin(t * 2 + this.wingFlapPhase) * 0.2;
+    [1, -1].forEach(d => {
+      ctx.beginPath();
+      ctx.moveTo(d*s*0.05, -s*0.48);
+      ctx.quadraticCurveTo(d*s*0.3, -s*0.65, d*s*0.35 + antBend, -s*0.75);
+      ctx.stroke();
+      ctx.fillStyle = '#5D4037';
+      ctx.beginPath();
+      ctx.arc(d*s*0.35 + antBend, -s*0.75, s*0.04, 0, Math.PI*2);
+      ctx.fill();
+    });
+    const flap = this.wingAngle;
+    this._drawWing(-1, flap, s);
+    this._drawWing(1, flap, s);
+    ctx.restore();
+  }
+  _drawWing(side, flap, s) {
+    ctx.save();
+    const rotY = side * (0.4 + flap * 0.5);
+    ctx.translate(side * s * 0.08, -s * 0.15);
+    ctx.rotate(rotY);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(-side*s*0.65, -s*0.35, -side*s*0.7, -s*0.6, -side*s*0.3, -s*0.72);
+    ctx.bezierCurveTo(-side*s*0.05, -s*0.7, side*s*0.1, -s*0.45, 0, 0);
+    const wg = ctx.createLinearGradient(0, 0, -side*s*0.4, -s*0.5);
+    wg.addColorStop(0, this.wingColor);
+    wg.addColorStop(1, this.wingColor2);
+    ctx.fillStyle = wg;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.beginPath();
+    ctx.arc(-side*s*0.25, -s*0.4, s*0.08, 0, Math.PI*2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.25)';
+    ctx.beginPath();
+    ctx.arc(-side*s*0.15, -s*0.55, s*0.06, 0, Math.PI*2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+    ctx.lineWidth = 0.4;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(-side*s*0.35, -s*0.2, -side*s*0.55, -s*0.45);
+    ctx.stroke();
+    ctx.restore();
+    ctx.save();
+    const rotY2 = side * (0.2 + flap * 0.4);
+    ctx.translate(side * s * 0.05, s * 0.1);
+    ctx.rotate(rotY2);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(-side*s*0.55, s*0.15, -side*s*0.5, s*0.45, -side*s*0.2, s*0.5);
+    ctx.bezierCurveTo(side*s*0.05, s*0.45, side*s*0.1, s*0.15, 0, 0);
+    const wg2 = ctx.createLinearGradient(0, 0, -side*s*0.3, s*0.35);
+    wg2.addColorStop(0, this.wingColor2);
+    wg2.addColorStop(1, this.wingColor);
+    ctx.fillStyle = wg2;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.15)';
+    ctx.lineWidth = 0.6;
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+const butterflies = [];
+for (let i = 0; i < 3; i++) butterflies.push(new Butterfly());
+
+// ── Bee class ──
+class Bee {
+  constructor() {
+    this.reset();
+  }
+  reset() {
+    this.cx = W * (0.1 + Math.random() * 0.8);
+    this.cy = H * (0.25 + Math.random() * 0.5);
+    this.ampX = 40 + Math.random() * 90;
+    this.ampY = 20 + Math.random() * 50;
+    this.speedX = 0.4 + Math.random() * 0.6;
+    this.speedY = 0.6 + Math.random() * 0.9;
+    this.phaseX = Math.random() * Math.PI * 2;
+    this.phaseY = Math.random() * Math.PI * 2;
+    this.phaseDrift = Math.random() * Math.PI * 2;
+    this.size = 10 + Math.random() * 8;
+    this.wingSpeed = 10 + Math.random() * 6;
+    this.wingPhase = Math.random() * Math.PI * 2;
+    this.zigPhase = Math.random() * Math.PI * 2;
+  }
+  update() {
+    this.x = this.cx + Math.sin(t * this.speedX + this.phaseX) * this.ampX + Math.sin(t * 0.4 + this.phaseDrift) * 25;
+    this.y = this.cy + Math.sin(t * this.speedY + this.phaseY) * this.ampY;
+    this.angle = Math.cos(t * this.speedX + this.phaseX) * 0.4;
+    this.wingAngle = Math.sin(t * this.wingSpeed + this.wingPhase);
+    this.buzzY = Math.sin(t * 14 + this.zigPhase) * 1.5;
+    if (this.x < -20) { this.cx += W * 0.4; this.phaseDrift += 0.8; }
+    if (this.x > W + 20) { this.cx -= W * 0.4; this.phaseDrift -= 0.8; }
+    if (this.y < H * 0.15) this.cy = H * 0.2;
+    if (this.y > H * 0.75) this.cy = H * 0.7;
+  }
+  draw() {
+    ctx.save();
+    ctx.translate(this.x, this.y + this.buzzY);
+    ctx.rotate(this.angle);
+    const s = this.size;
+    // Body
+    ctx.fillStyle = '#FFC107';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, s*0.22, s*0.5, 0, 0, Math.PI*2);
+    ctx.fill();
+    // Stripes
+    ctx.fillStyle = '#212121';
+    for (let i = 0; i < 3; i++) {
+      const sy = -s*0.25 + i * s*0.22;
+      ctx.beginPath();
+      ctx.ellipse(0, sy, s*0.2, s*0.06, 0, 0, Math.PI*2);
+      ctx.fill();
+    }
+    // Head
+    ctx.fillStyle = '#212121';
+    ctx.beginPath();
+    ctx.arc(0, -s*0.45, s*0.13, 0, Math.PI*2);
+    ctx.fill();
+    // Eyes
+    ctx.fillStyle = '#FFF';
+    ctx.beginPath();
+    ctx.arc(-s*0.07, -s*0.48, s*0.04, 0, Math.PI*2);
+    ctx.arc(s*0.07, -s*0.48, s*0.04, 0, Math.PI*2);
+    ctx.fill();
+    // Antennae
+    ctx.strokeStyle = '#212121';
+    ctx.lineWidth = 0.6;
+    [1, -1].forEach(d => {
+      ctx.beginPath();
+      ctx.moveTo(d*s*0.05, -s*0.56);
+      ctx.lineTo(d*s*0.18, -s*0.68);
+      ctx.stroke();
+      ctx.fillStyle = '#212121';
+      ctx.beginPath();
+      ctx.arc(d*s*0.18, -s*0.68, s*0.025, 0, Math.PI*2);
+      ctx.fill();
+    });
+    // Wings (fast vibration)
+    const wf = this.wingAngle > 0 ? 0.6 : -0.1;
+    ctx.save();
+    ctx.translate(s*0.08, -s*0.2);
+    ctx.rotate(-0.5 + wf * 0.7);
+    ctx.fillStyle = 'rgba(200,220,255,0.5)';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, s*0.25, s*0.4, 0.3, 0, Math.PI*2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(150,180,220,0.4)';
+    ctx.lineWidth = 0.4;
+    ctx.stroke();
+    ctx.restore();
+    ctx.save();
+    ctx.translate(-s*0.08, -s*0.2);
+    ctx.rotate(0.5 - wf * 0.7);
+    ctx.fillStyle = 'rgba(200,220,255,0.5)';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, s*0.22, s*0.35, -0.3, 0, Math.PI*2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(150,180,220,0.4)';
+    ctx.lineWidth = 0.4;
+    ctx.stroke();
+    ctx.restore();
+    // Legs
+    ctx.strokeStyle = '#212121';
+    ctx.lineWidth = s*0.05;
+    for (let i = 0; i < 3; i++) {
+      const ly = -s*0.1 + i * s*0.15;
+      const d = i % 2 === 0 ? 1 : -1;
+      ctx.beginPath();
+      ctx.moveTo(d*s*0.1, ly);
+      ctx.lineTo(d*s*0.28, ly + s*0.1);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+const bees = [];
+for (let i = 0; i < 2; i++) bees.push(new Bee());
+
+// ── Particles (floating pollen/dust) ──
+const particles = [];
+function createParticles() {
+  particles.length = 0;
+  for (let i = 0; i < 50; i++) {
+    particles.push({
+      x: Math.random() * W,
+      y: Math.random() * H * 0.7,
+      r: 1 + Math.random() * 2.5,
+      vx: (Math.random() - 0.5) * 0.3,
+      vy: -0.1 - Math.random() * 0.3,
+      phase: Math.random() * Math.PI * 2,
+    });
+  }
+}
+createParticles();
+
+function drawParticles() {
+  for (const p of particles) {
+    p.x += p.vx + Math.sin(t * 1.5 + p.phase) * 0.3;
+    p.y += p.vy + Math.cos(t * 2 + p.phase) * 0.1;
+    if (p.y < 0) { p.y = H * 0.7; p.x = Math.random() * W; }
+    if (p.x < 0) p.x = W;
+    if (p.x > W) p.x = 0;
+    const alpha = 0.3 + Math.sin(t * 3 + p.phase) * 0.2;
+    ctx.fillStyle = `rgba(255,255,220,${alpha})`;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// ── Foreground grass blades ──
+function drawForegroundGrass() {
+  const blades = 30;
+  for (let i = 0; i < blades; i++) {
+    const bx = W * (i / blades) + Math.sin(i * 7.3) * 8;
+    const baseY = H;
+    const h = 60 + Math.sin(i * 4.1) * 30;
+    const sway = Math.sin(t * 0.7 + i * 0.5) * 8;
+    ctx.save();
+    ctx.strokeStyle = i % 3 === 0 ? '#2E7D32' : i % 3 === 1 ? '#388E3C' : '#4CAF50';
+    ctx.lineWidth = 2 + (Math.sin(i * 13.7) * 0.5 + 0.5) * 2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(bx, baseY);
+    ctx.quadraticCurveTo(bx + sway * 0.6, baseY - h * 0.5, bx + sway, baseY - h);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+// ── Draw ──
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  drawSky();
+  drawParticles();
+  drawBgLayer();
+  flowers.sort((a, b) => a.baseY - b.baseY);
+  for (const f of flowers) f.draw();
+  // Update & draw insects
+  for (const b of butterflies) { b.update(); b.draw(); }
+  for (const b of bees) { b.update(); b.draw(); }
+  drawForegroundGrass();
+}
+
+// ── Handle resize ──
+window.addEventListener('resize', () => {
+  resize();
+  updateBg();
+  createFlowers();
+  createParticles();
+  // Recreate insects with new viewport bounds
+  butterflies.length = 0; bees.length = 0;
+  for (let i = 0; i < 3; i++) butterflies.push(new Butterfly());
+  for (let i = 0; i < 2; i++) bees.push(new Bee());
+});
+
+function loop() {
+  t += 0.016;
+  draw();
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>

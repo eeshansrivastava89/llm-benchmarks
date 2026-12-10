@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/solar-system/deepseek-flash/2026-10-17T23-11-19-989Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

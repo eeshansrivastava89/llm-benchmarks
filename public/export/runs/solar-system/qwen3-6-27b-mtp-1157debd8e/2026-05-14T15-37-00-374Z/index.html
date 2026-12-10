@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Solar System</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="solar"></canvas>
+<script>
+// --- Configuration ---
+const TILT_ANGLE = 30 * Math.PI / 180; // ~30-degree viewing angle
+const cosTilt = Math.cos(TILT_ANGLE);
+const sinTilt = Math.sin(TILT_ANGLE);
+const DIST_POWER = 0.45; // Power scaling to spread inner planets
+
+// --- Planet Data ---
+// Distances in AU (relative), sizes exaggerated for visibility
+// Orbital periods in Earth years, inclinations in degrees
+const planets = [
+  { name: "Mercury", distAU: 0.387, radius: 3, color: "#b5a895", period: 0.241, inclination: 7.0, eccentricity: 0.2056 },
+  { name: "Venus",   distAU: 0.723, radius: 4.5, color: "#e8cda0", period: 0.615, inclination: 3.4, eccentricity: 0.0068 },
+  { name: "Earth",   distAU: 1.000, radius: 5, color: "#4d9de0", period: 1.000, inclination: 0.0, eccentricity: 0.0167 },
+  { name: "Mars",    distAU: 1.524, radius: 3.5, color: "#c1440e", period: 1.881, inclination: 1.85, eccentricity: 0.0934 },
+  { name: "Jupiter", distAU: 5.203, radius: 12, color: "#c88b3a", period: 11.86, inclination: 1.3, eccentricity: 0.0489 },
+  { name: "Saturn",  distAU: 9.537, radius: 10, color: "#e8d191", period: 29.46, inclination: 2.49, eccentricity: 0.0565, rings: true },
+  { name: "Uranus",  distAU: 19.19, radius: 7, color: "#7de0e0", period: 84.01, inclination: 0.77, eccentricity: 0.0457 },
+  { name: "Neptune", distAU: 30.07, radius: 6.5, color: "#4b70dd", period: 164.8, inclination: 1.77, eccentricity: 0.0113 }
+];
+
+// --- Canvas Setup ---
+const canvas = document.getElementById('solar');
+const ctx = canvas.getContext('2d');
+
+let W, H, cx, cy, scale;
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cx = W / 2;
+  cy = H / 2;
+
+  // Scale so Neptune fits in viewport with margin
+  const maxDistAU = Math.pow(32, DIST_POWER);
+  const margin = 80;
+  const availX = (W - margin * 2) / 2;
+  const availY = (H - margin * 2) / (2 * cosTilt);
+  scale = Math.min(availX, availY) / maxDistAU;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// --- Stars Background ---
+const stars = [];
+for (let i = 0; i < 600; i++) {
+  stars.push({
+    x: Math.random(),
+    y: Math.random(),
+    r: Math.random() * 1.2 + 0.3,
+    brightness: Math.random() * 0.5 + 0.5,
+    twinkleSpeed: Math.random() * 2 + 1
+  });
+}
+
+// --- Asteroid Belt ---
+const asteroids = [];
+for (let i = 0; i < 300; i++) {
+  const distAU = 2.2 + Math.random() * 1.2; // Between Mars and Jupiter
+  const angle = Math.random() * Math.PI * 2;
+  const size = Math.random() * 1.2 + 0.3;
+  const speed = 0.0001 * Math.pow(distAU, -1.5);
+  asteroids.push({ distAU, angle, size, speed, offset: (Math.random() - 0.5) * 0.3 });
+}
+
+// --- Utility ---
+function auToPixels(au) { return Math.pow(au, DIST_POWER) * scale; }
+
+// Convert 3D (x, y, z) to 2D screen with tilt
+function project(x3d, y3d, z3d) {
+  const x2d = x3d;
+  const y2d = y3d * cosTilt - z3d * sinTilt;
+  return { x: cx + x2d, y: cy + y2d };
+}
+
+// --- Draw Functions ---
+function drawStars(time) {
+  for (const s of stars) {
+    const twinkle = 0.6 + 0.4 * Math.sin(time * s.twinkleSpeed + s.x * 100);
+    const alpha = s.brightness * twinkle;
+    ctx.beginPath();
+    ctx.arc(s.x * W, s.y * H, s.r, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+    ctx.fill();
+  }
+}
+
+function drawSun() {
+  // Outer glow layers
+  const glowLayers = [
+    { radius: 35, color: 'rgba(255, 200, 50, 0.03)' },
+    { radius: 25, color: 'rgba(255, 180, 30, 0.06)' },
+    { radius: 18, color: 'rgba(255, 160, 20, 0.12)' },
+    { radius: 14, color: 'rgba(255, 140, 10, 0.2)' },
+  ];
+  for (const layer of glowLayers) {
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, layer.radius);
+    grad.addColorStop(0, layer.color);
+    grad.addColorStop(1, 'rgba(255, 100, 0, 0)');
+    ctx.beginPath();
+    ctx.arc(cx, cy, layer.radius, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+  }
+
+  // Sun body
+  const sunRadius = 8;
+  const sunGrad = ctx.createRadialGradient(cx - 2, cy - 2, 1, cx, cy, sunRadius);
+  sunGrad.addColorStop(0, '#fff8e0');
+  sunGrad.addColorStop(0.3, '#ffe44d');
+  sunGrad.addColorStop(0.7, '#ff9900');
+  sunGrad.addColorStop(1, '#ff6600');
+  ctx.beginPath();
+  ctx.arc(cx, cy, sunRadius, 0, Math.PI * 2);
+  ctx.fillStyle = sunGrad;
+  ctx.fill();
+}
+
+function drawOrbit(planet) {
+  const a = auToPixels(planet.distAU);
+  const e = planet.eccentricity;
+  const b = a * Math.sqrt(1 - e * e);
+  const focusOffset = a * e;
+
+  ctx.beginPath();
+  const steps = 120;
+  for (let i = 0; i <= steps; i++) {
+    const theta = (i / steps) * Math.PI * 2;
+    const x3d = a * Math.cos(theta) - focusOffset;
+    const y3d = 0;
+    const z3d = b * Math.sin(theta);
+    const p = project(x3d, y3d, z3d);
+    if (i === 0) ctx.moveTo(p.x, p.y);
+    else ctx.lineTo(p.x, p.y);
+  }
+  ctx.closePath();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.lineWidth = 0.5;
+  ctx.stroke();
+}
+
+function drawAsteroidBelt(time) {
+  for (const a of asteroids) {
+    a.angle += a.speed;
+    const dist = (a.distAU + a.offset) * scale;
+    const x3d = dist * Math.cos(a.angle);
+    const z3d = dist * Math.sin(a.angle);
+    const p = project(x3d, 0, z3d);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, a.size * 0.5, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(160, 150, 130, 0.4)';
+    ctx.fill();
+  }
+}
+
+function drawPlanet(planet, time) {
+  const a = auToPixels(planet.distAU);
+  const e = planet.eccentricity;
+  const b = a * Math.sqrt(1 - e * e);
+  const focusOffset = a * e;
+  const angularSpeed = (2 * Math.PI) / (planet.period * 60);
+  const theta = time * angularSpeed;
+
+  const x3d = a * Math.cos(theta) - focusOffset;
+  const z3d = b * Math.sin(theta);
+  const p = project(x3d, 0, z3d);
+
+  // Shadow (behind planet)
+  const shadowGrad = ctx.createRadialGradient(p.x + 2, p.y + 1, 0, p.x, p.y, planet.radius * 2);
+  shadowGrad.addColorStop(0, 'rgba(0,0,0,0.3)');
+  shadowGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, planet.radius * 2, 0, Math.PI * 2);
+  ctx.fillStyle = shadowGrad;
+  ctx.fill();
+
+  // Planet body
+  const bodyGrad = ctx.createRadialGradient(
+    p.x - planet.radius * 0.3, p.y - planet.radius * 0.3, planet.radius * 0.1,
+    p.x, p.y, planet.radius
+  );
+  bodyGrad.addColorStop(0, lightenColor(planet.color, 40));
+  bodyGrad.addColorStop(0.7, planet.color);
+  bodyGrad.addColorStop(1, darkenColor(planet.color, 40));
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, planet.radius, 0, Math.PI * 2);
+  ctx.fillStyle = bodyGrad;
+  ctx.fill();
+
+  // Saturn rings
+  if (planet.rings) {
+    drawRings(p.x, p.y, planet.radius);
+  }
+
+  // Planet name label - alternate above/below based on z-position
+  const labelOffset = planet.radius + 14;
+  const labelY = z3d > 0 ? p.y + labelOffset : p.y - labelOffset;
+  ctx.font = '10px sans-serif';
+  ctx.fillStyle = 'rgba(200, 200, 200, 0.7)';
+  ctx.textAlign = 'center';
+  ctx.fillText(planet.name, p.x, labelY);
+}
+
+function drawRings(x, y, planetRadius) {
+  const innerR = planetRadius * 1.3;
+  const outerR = planetRadius * 2.2;
+
+  // Draw rings as tilted ellipses (matching the scene tilt)
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Back half of rings (behind planet)
+  ctx.beginPath();
+  ctx.ellipse(0, 0, outerR, outerR * 0.25, 0, Math.PI, Math.PI * 2);
+  ctx.ellipse(0, 0, innerR, innerR * 0.25, 0, Math.PI * 2, Math.PI, true);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(200, 180, 140, 0.2)';
+  ctx.fill();
+
+  // Front half of rings (in front of planet)
+  ctx.beginPath();
+  ctx.ellipse(0, 0, outerR, outerR * 0.25, 0, 0, Math.PI);
+  ctx.ellipse(0, 0, innerR, innerR * 0.25, 0, Math.PI, 0, true);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(210, 190, 150, 0.4)';
+  ctx.fill();
+
+  // Ring gap (Cassini division)
+  const gapR = (innerR + outerR) * 0.5;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, gapR + 1, (gapR + 1) * 0.25, 0, 0, Math.PI);
+  ctx.ellipse(0, 0, gapR - 1, (gapR - 1) * 0.25, 0, Math.PI, 0, true);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.15)';
+  ctx.fill();
+
+  ctx.restore();
+}
+
+// --- Color Utilities ---
+function lightenColor(hex, amount) {
+  const r = Math.min(255, parseInt(hex.slice(1, 3), 16) + amount);
+  const g = Math.min(255, parseInt(hex.slice(3, 5), 16) + amount);
+  const b = Math.min(255, parseInt(hex.slice(5, 7), 16) + amount);
+  return `rgb(${r},${g},${b})`;
+}
+
+function darkenColor(hex, amount) {
+  const r = Math.max(0, parseInt(hex.slice(1, 3), 16) - amount);
+  const g = Math.max(0, parseInt(hex.slice(3, 5), 16) - amount);
+  const b = Math.max(0, parseInt(hex.slice(5, 7), 16) - amount);
+  return `rgb(${r},${g},${b})`;
+}
+
+// --- Main Loop ---
+let startTime = null;
+
+function animate(timestamp) {
+  if (!startTime) startTime = timestamp;
+  const time = (timestamp - startTime) / 1000; // seconds
+
+  ctx.clearRect(0, 0, W, H);
+
+  // Background
+  const bgGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H));
+  bgGrad.addColorStop(0, '#0a0a1a');
+  bgGrad.addColorStop(1, '#000005');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Stars
+  drawStars(time);
+
+  // Orbits
+  for (const p of planets) drawOrbit(p);
+
+  // Asteroid belt
+  drawAsteroidBelt(time);
+
+  // Sun
+  drawSun();
+
+  // Planets (sorted by z-depth for proper overlap)
+  const sortedPlanets = planets.map(p => {
+    const a = auToPixels(p.distAU);
+    const e = p.eccentricity;
+    const b = a * Math.sqrt(1 - e * e);
+    const focusOffset = a * e;
+    const angularSpeed = (2 * Math.PI) / (p.period * 60);
+    const theta = time * angularSpeed;
+    const z3d = b * Math.sin(theta);
+    return { planet: p, z3d };
+  }).sort((a, b) => a.z3d - b.z3d);
+
+  for (const item of sortedPlanets) {
+    drawPlanet(item.planet, time);
+  }
+
+  requestAnimationFrame(animate);
+}
+
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>

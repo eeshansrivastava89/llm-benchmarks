@@ -22,8 +22,8 @@
   "runDirectory": "export/runs/sakura/nvidia-nemotron-3-5-lightning-free-1a129597b1/2026-10-16T07-20-45-224Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

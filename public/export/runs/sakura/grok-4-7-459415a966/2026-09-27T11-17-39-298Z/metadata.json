@@ -20,7 +20,8 @@
   "runDirectory": "export/runs/sakura/grok-4-7-459415a966/2026-09-27T11-17-39-298Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

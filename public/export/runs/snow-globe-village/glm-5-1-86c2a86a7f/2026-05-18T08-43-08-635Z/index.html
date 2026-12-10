@@ -1,0 +1,959 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Snow Globe</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #0a0a1a; }
+canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H, globeX, globeY, globeR, baseW, baseH, tableY;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  // Size globe to dominate viewport, leaving room for base and table
+  const maxR = Math.min(W * 0.34, (H - 120) / 2.35);
+  globeR = Math.max(80, maxR);
+  globeX = W / 2;
+  globeY = H * 0.45 - globeR * 0.05;
+  baseW = globeR * 1.3;
+  baseH = globeR * 0.3;
+  tableY = globeY + globeR + baseH * 0.12;
+}
+window.addEventListener('resize', resize);
+resize();
+
+let time = 0;
+
+// ─── Chimney smoke ───
+const smokeParticles = [];
+const MAX_SMOKE = 60;
+function spawnSmoke(x, y, b) {
+  if (smokeParticles.length >= MAX_SMOKE) return;
+  smokeParticles.push({
+    x, y, b,
+    vx: (Math.random() - 0.5) * 0.15,
+    vy: -0.2 - Math.random() * 0.3,
+    life: 1, age: 0,
+    size: 1 + Math.random() * 2,
+  });
+}
+
+// ─── Bokeh ───
+const bokeh = [];
+for (let i = 0; i < 60; i++) {
+  bokeh.push({
+    x: Math.random(), y: Math.random(),
+    r: 6 + Math.random() * 22,
+    hue: [20, 30, 42, 10, 50, 190, 210, 345][Math.floor(Math.random() * 8)],
+    phase: Math.random() * Math.PI * 2,
+    speed: 0.12 + Math.random() * 0.45
+  });
+}
+
+// ─── Snowflakes ───
+const SNOW_COUNT = 2000;
+const snowflakes = [];
+function createFlake(scatter) {
+  const a = Math.random() * Math.PI * 2;
+  const r = Math.sqrt(Math.random()) * 0.85;
+  const depth = 0.15 + Math.random() * 0.85;
+  return {
+    gx: Math.cos(a) * r, gy: scatter ? Math.sin(a) * r : -0.4 - Math.random() * 0.5,
+    depth,
+    vx: 0, vy: 0,
+    size: 0.5 + depth * 2 + Math.random() * 0.6,
+    opacity: 0.15 + depth * 0.65 + Math.random() * 0.15,
+    windResp: 0.25 + Math.random() * 0.75,
+    noise: Math.random() * 100
+  };
+}
+for (let i = 0; i < SNOW_COUNT; i++) snowflakes.push(createFlake(true));
+
+// ─── Sleigh ───
+const sleigh = { angle: 0 };
+
+// ─── Pseudo-random ───
+function prand(s) {
+  const x = Math.sin(s * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+// ═══════════════════════════════════════════
+//  UPDATE
+// ═══════════════════════════════════════════
+
+function updateSnow(dt) {
+  const t = time;
+  for (const f of snowflakes) {
+    // Circular wind currents
+    const windA = t * 0.35 + f.noise;
+    const circX = Math.sin(windA) * 0.1;
+    const circY = Math.cos(windA * 0.7) * 0.03;
+
+    // Noise-based turbulence
+    const n1 = Math.sin(f.gx * 3.5 + t * 0.9) * 0.12;
+    const n2 = Math.cos(f.gy * 2.8 + t * 0.65) * 0.08;
+    const n3 = Math.sin((f.gx + f.gy) * 2.2 + t * 0.45) * 0.06;
+
+    // Gravity
+    const grav = 0.055;
+
+    // Gusts
+    const gustX = Math.sin(t * 0.18 + f.noise * 5) * 0.06 * (0.5 + 0.5 * Math.sin(t * 0.12));
+    const gustY = Math.cos(t * 0.14 + f.noise * 3) * 0.025;
+
+    f.vx = (circX + n1 + n2 + gustX) * f.windResp;
+    f.vy = (grav + circY + n3 + gustY) * f.windResp;
+
+    f.gx += f.vx * dt;
+    f.gy += f.vy * dt;
+
+    // Soft boundary
+    const dist = Math.sqrt(f.gx * f.gx + f.gy * f.gy);
+    if (dist > 0.9) {
+      const push = (dist - 0.9) * 2.5;
+      f.gx -= (f.gx / dist) * push * dt;
+      f.gy -= (f.gy / dist) * push * dt;
+    }
+
+    // Hard respawn
+    const d2 = f.gx * f.gx + f.gy * f.gy;
+    if (d2 > 1.1 || f.gy > 1.2) {
+      const spA = (Math.random() - 0.5) * Math.PI * 1.6;
+      const spR = 0.15 + Math.random() * 0.55;
+      f.gx = Math.cos(spA) * spR;
+      f.gy = -0.35 - Math.random() * 0.45;
+      f.vx = 0; f.vy = 0;
+    }
+  }
+}
+
+// ═══════════════════════════════════════════
+//  DRAW — Background layers
+// ═══════════════════════════════════════════
+
+function drawBackground() {
+  const bg = ctx.createRadialGradient(W / 2, H * 0.25, 0, W / 2, H * 0.5, Math.max(W, H) * 0.8);
+  bg.addColorStop(0, '#111530');
+  bg.addColorStop(0.5, '#0b0d20');
+  bg.addColorStop(1, '#060812');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+}
+
+function drawBokeh() {
+  for (const b of bokeh) {
+    const pulse = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(time * b.speed + b.phase));
+    const x = b.x * W, y = b.y * H;
+    const r = b.r * (0.7 + 0.3 * pulse);
+    const grad = ctx.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, `hsla(${b.hue}, 85%, 65%, ${0.3 * pulse})`);
+    grad.addColorStop(0.5, `hsla(${b.hue}, 80%, 60%, ${0.08 * pulse})`);
+    grad.addColorStop(1, `hsla(${b.hue}, 80%, 60%, 0)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawTable() {
+  const grad = ctx.createLinearGradient(0, tableY, 0, H);
+  grad.addColorStop(0, '#4a2d18');
+  grad.addColorStop(0.01, '#5c3822');
+  grad.addColorStop(0.08, '#4d3018');
+  grad.addColorStop(0.35, '#3a2210');
+  grad.addColorStop(1, '#1e1208');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, tableY, W, H - tableY);
+
+  ctx.save();
+  ctx.globalAlpha = 0.07;
+  ctx.strokeStyle = '#7a5535';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 14; i++) {
+    const yy = tableY + 8 + i * ((H - tableY) / 16);
+    ctx.beginPath();
+    ctx.moveTo(0, yy);
+    for (let x = 0; x < W; x += 30) ctx.lineTo(x + 15, yy + Math.sin(x * 0.008 + i * 1.3) * 1.5);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Globe light reflection on table
+  const refl = ctx.createRadialGradient(globeX, tableY + 6, 0, globeX, tableY + 6, globeR * 0.7);
+  refl.addColorStop(0, 'rgba(200, 220, 255, 0.1)');
+  refl.addColorStop(0.4, 'rgba(180, 200, 230, 0.04)');
+  refl.addColorStop(1, 'rgba(180, 200, 230, 0)');
+  ctx.fillStyle = refl;
+  ctx.beginPath();
+  ctx.ellipse(globeX, tableY + 6, globeR * 0.7, globeR * 0.1, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const warm = ctx.createRadialGradient(globeX, tableY + 4, 0, globeX, tableY + 4, globeR * 0.35);
+  warm.addColorStop(0, 'rgba(255, 180, 80, 0.04)');
+  warm.addColorStop(1, 'rgba(255, 180, 80, 0)');
+  ctx.fillStyle = warm;
+  ctx.beginPath();
+  ctx.ellipse(globeX, tableY + 4, globeR * 0.35, globeR * 0.06, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Front table edge (thin highlight for depth)
+  const edgeH = 3;
+  const edgeGrad = ctx.createLinearGradient(0, tableY, 0, tableY + edgeH);
+  edgeGrad.addColorStop(0, 'rgba(120, 80, 50, 0.4)');
+  edgeGrad.addColorStop(1, 'rgba(80, 50, 30, 0)');
+  ctx.fillStyle = edgeGrad;
+  ctx.fillRect(0, tableY, W, edgeH);
+}
+
+function drawGlobeBase() {
+  const bx = globeX, by = globeY + globeR * 1.0;
+  ctx.save();
+
+  // Shadow
+  const sh = ctx.createRadialGradient(bx, by + baseH * 1.12, 0, bx, by + baseH * 1.12, baseW * 0.55);
+  sh.addColorStop(0, 'rgba(0,0,0,0.25)');
+  sh.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = sh;
+  ctx.beginPath();
+  ctx.ellipse(bx, by + baseH * 1.12, baseW * 0.55, baseH * 0.18, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Body
+  ctx.beginPath();
+  ctx.moveTo(bx - baseW * 0.52, by);
+  ctx.quadraticCurveTo(bx - baseW * 0.50, by + baseH * 0.25, bx - baseW * 0.40, by + baseH * 0.82);
+  ctx.quadraticCurveTo(bx - baseW * 0.30, by + baseH * 1.02, bx, by + baseH * 1.04);
+  ctx.quadraticCurveTo(bx + baseW * 0.30, by + baseH * 1.02, bx + baseW * 0.40, by + baseH * 0.82);
+  ctx.quadraticCurveTo(bx + baseW * 0.50, by + baseH * 0.25, bx + baseW * 0.52, by);
+  ctx.closePath();
+  const bGrad = ctx.createLinearGradient(bx - baseW * 0.5, by, bx + baseW * 0.5, by);
+  bGrad.addColorStop(0, '#4a1515');
+  bGrad.addColorStop(0.2, '#6b2020');
+  bGrad.addColorStop(0.4, '#8a2828');
+  bGrad.addColorStop(0.5, '#963030');
+  bGrad.addColorStop(0.6, '#8a2828');
+  bGrad.addColorStop(0.8, '#6b2020');
+  bGrad.addColorStop(1, '#4a1515');
+  ctx.fillStyle = bGrad;
+  ctx.fill();
+
+  // Vertical shading
+  const vGrad = ctx.createLinearGradient(bx, by, bx, by + baseH);
+  vGrad.addColorStop(0, 'rgba(255,255,255,0.07)');
+  vGrad.addColorStop(0.3, 'rgba(255,255,255,0)');
+  vGrad.addColorStop(1, 'rgba(0,0,0,0.12)');
+  ctx.fillStyle = vGrad;
+  ctx.fill();
+
+  // Top rim
+  ctx.beginPath();
+  ctx.ellipse(bx, by, baseW * 0.52, baseH * 0.075, 0, 0, Math.PI * 2);
+  const rimG = ctx.createLinearGradient(bx - baseW * 0.5, by, bx + baseW * 0.5, by);
+  rimG.addColorStop(0, '#551818');
+  rimG.addColorStop(0.4, '#a53535');
+  rimG.addColorStop(0.5, '#b84040');
+  rimG.addColorStop(0.6, '#a53535');
+  rimG.addColorStop(1, '#551818');
+  ctx.fillStyle = rimG;
+  ctx.fill();
+
+  // Gold trim
+  const gold = ctx.createLinearGradient(bx - baseW * 0.5, by, bx + baseW * 0.5, by);
+  gold.addColorStop(0, '#8b7020');
+  gold.addColorStop(0.25, '#d4a840');
+  gold.addColorStop(0.45, '#f5d870');
+  gold.addColorStop(0.55, '#f5d870');
+  gold.addColorStop(0.75, '#d4a840');
+  gold.addColorStop(1, '#8b7020');
+
+  ctx.beginPath();
+  ctx.ellipse(bx, by, baseW * 0.54, baseH * 0.055, 0, 0, Math.PI * 2);
+  ctx.strokeStyle = gold;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.ellipse(bx, by + baseH * 0.5, baseW * 0.46, baseH * 0.035, 0, 0, Math.PI * 2);
+  ctx.strokeStyle = gold;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.ellipse(bx, by + baseH * 0.97, baseW * 0.41, baseH * 0.035, 0, 0, Math.PI * 2);
+  ctx.strokeStyle = gold;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Holly
+  for (let side = -1; side <= 1; side += 2) {
+    ctx.save();
+    ctx.translate(bx + side * baseW * 0.09, by + baseH * 0.52);
+    ctx.scale(side, 1);
+    ctx.fillStyle = '#1a5c1a';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(12, -7, 18, -2);
+    ctx.quadraticCurveTo(12, 3, 0, 0);
+    ctx.fill();
+    ctx.fillStyle = '#cc2020';
+    ctx.beginPath(); ctx.arc(16, -4, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+// ═══ VILLAGE ═══
+
+function drawVillage() {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(globeX, globeY, globeR * 0.96, 0, Math.PI * 2);
+  ctx.clip();
+
+  const s = globeR;
+  const vx = globeX, vy = globeY + s * 0.1;
+
+  // Sky
+  const sky = ctx.createLinearGradient(vx, vy - s, vx, vy + s * 0.4);
+  sky.addColorStop(0, '#081028');
+  sky.addColorStop(0.35, '#0f1d42');
+  sky.addColorStop(0.7, '#15264a');
+  sky.addColorStop(1, '#1a2e50');
+  ctx.fillStyle = sky;
+  ctx.fillRect(vx - s, vy - s, s * 2, s * 2);
+
+  // Stars
+  for (let i = 0; i < 60; i++) {
+    const sx = vx + (prand(i * 3 + 42) - 0.5) * s * 1.8;
+    const sy = vy - s * 0.95 + prand(i * 7 + 42) * s * 0.75;
+    const sr = 0.3 + prand(i * 11 + 42) * 1.0;
+    const tw = 0.4 + 0.6 * Math.sin(time * (0.8 + prand(i) * 1.5) + i * 2);
+    ctx.globalAlpha = tw * 0.8;
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // Moon
+  const moonX = vx + s * 0.3, moonY = vy - s * 0.6, moonR = s * 0.05;
+  const mg = ctx.createRadialGradient(moonX, moonY, moonR * 0.3, moonX, moonY, moonR * 6);
+  mg.addColorStop(0, 'rgba(255,250,220,0.5)');
+  mg.addColorStop(0.15, 'rgba(255,250,220,0.12)');
+  mg.addColorStop(0.5, 'rgba(255,250,220,0.02)');
+  mg.addColorStop(1, 'rgba(255,250,220,0)');
+  ctx.fillStyle = mg;
+  ctx.beginPath(); ctx.arc(moonX, moonY, moonR * 6, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fffbe6';
+  ctx.beginPath(); ctx.arc(moonX, moonY, moonR, 0, Math.PI * 2); ctx.fill();
+
+  // Distant mountains
+  ctx.fillStyle = '#1a2848';
+  ctx.beginPath();
+  ctx.moveTo(vx - s, vy + s * 0.08);
+  const peaks = [[-0.75,-0.03],[-0.52,-0.14],[-0.3,-0.02],[-0.08,-0.18],[0.12,-0.06],[0.28,-0.16],[0.48,-0.04],[0.62,-0.1],[0.78,0.02]];
+  for (const [px, py] of peaks) ctx.lineTo(vx + px * s, vy + py * s);
+  ctx.lineTo(vx + s, vy + s * 0.08);
+  ctx.closePath();
+  ctx.fill();
+
+  // Snow caps
+  ctx.fillStyle = 'rgba(200,215,230,0.22)';
+  ctx.beginPath();
+  ctx.moveTo(vx - s*0.52, vy - s*0.14); ctx.lineTo(vx - s*0.45, vy - s*0.1);
+  ctx.lineTo(vx - s*0.08, vy - s*0.18); ctx.lineTo(vx, vy - s*0.12);
+  ctx.lineTo(vx + s*0.28, vy - s*0.16); ctx.lineTo(vx + s*0.35, vy - s*0.1);
+  ctx.lineTo(vx + s*0.48, vy - s*0.04);
+  ctx.closePath();
+  ctx.fill();
+
+  // Snow hills
+  drawHill(vx - s*0.12, vy + s*0.17, s*0.58, s*0.1, '#c5d5e5');
+  drawHill(vx + s*0.22, vy + s*0.19, s*0.42, s*0.08, '#b8ccdb');
+  drawHill(vx - s*0.38, vy + s*0.22, s*0.38, s*0.09, '#b0c5d5');
+
+  // Back trees (small dim)
+  drawPine(vx - s*0.68, vy + s*0.24, s*0.038, 0.32);
+  drawPine(vx - s*0.56, vy + s*0.19, s*0.042, 0.38);
+  drawPine(vx + s*0.56, vy + s*0.17, s*0.038, 0.38);
+  drawPine(vx + s*0.68, vy + s*0.22, s*0.032, 0.3);
+  drawPine(vx + s*0.74, vy + s*0.26, s*0.028, 0.25);
+  drawPine(vx - s*0.75, vy + s*0.28, s*0.025, 0.22);
+
+  // Houses
+  drawHouse(vx - s*0.52, vy + s*0.16, s*0.065, 0.45);
+  drawHouse(vx - s*0.24, vy + s*0.1, s*0.095, 0.72);
+  drawHouse(vx + s*0.05, vy + s*0.06, s*0.12, 1.0);
+  drawHouse(vx + s*0.28, vy + s*0.1, s*0.085, 0.68);
+  drawHouse(vx + s*0.48, vy + s*0.15, s*0.058, 0.48);
+
+  // Tower
+  drawTower(vx + s*0.4, vy + s*0.02, s*0.065);
+
+  // Mid trees
+  drawPine(vx - s*0.38, vy + s*0.16, s*0.06, 0.55);
+  drawPine(vx - s*0.13, vy + s*0.14, s*0.065, 0.62);
+  drawPine(vx + s*0.19, vy + s*0.12, s*0.075, 0.72);
+  drawPine(vx + s*0.5, vy + s*0.13, s*0.05, 0.5);
+  drawPine(vx - s*0.03, vy + s*0.16, s*0.055, 0.58);
+  drawPine(vx + s*0.62, vy + s*0.2, s*0.042, 0.38);
+
+  // Foreground snow
+  const fg = ctx.createLinearGradient(vx, vy + s*0.26, vx, vy + s*0.9);
+  fg.addColorStop(0, '#d5e2ee');
+  fg.addColorStop(0.25, '#c0d0e0');
+  fg.addColorStop(0.6, '#a0b5cc');
+  fg.addColorStop(1, 'rgba(25,45,75,0.25)');
+  ctx.fillStyle = fg;
+  ctx.beginPath();
+  ctx.moveTo(vx - s, vy + s * 0.28);
+  for (let i = 0; i <= 28; i++) {
+    const t = i / 28;
+    ctx.lineTo(vx - s + t * s * 2, vy + s * 0.26 + Math.sin(t * Math.PI * 4 + 0.7) * s * 0.03 + Math.sin(t * Math.PI * 9) * s * 0.006);
+  }
+  ctx.lineTo(vx + s, vy + s); ctx.lineTo(vx - s, vy + s);
+  ctx.closePath();
+  ctx.fill();
+
+  // Chimney smoke (drawn inside globe clip)
+  drawChimneySmoke(vx, vy, s);
+
+  ctx.restore();
+}
+
+function drawHill(cx, cy, rx, ry, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0, Math.PI, 0);
+  ctx.fill();
+}
+
+function drawHouse(x, y, size, b) {
+  const wallH = size * 1.3, roofH = size * 0.75;
+
+  // Wall
+  ctx.fillStyle = `rgb(${70*b|0},${45*b|0},${30*b|0})`;
+  ctx.fillRect(x - size*0.4, y - wallH, size*0.8, wallH);
+
+  // Roof
+  ctx.beginPath();
+  ctx.moveTo(x - size*0.55, y - wallH);
+  ctx.lineTo(x, y - wallH - roofH);
+  ctx.lineTo(x + size*0.55, y - wallH);
+  ctx.closePath();
+  ctx.fillStyle = `rgb(${90*b|0},${30*b|0},${25*b|0})`;
+  ctx.fill();
+
+  // Snow on roof
+  ctx.beginPath();
+  ctx.moveTo(x - size*0.52, y - wallH + size*0.015);
+  ctx.lineTo(x, y - wallH - roofH + size*0.05);
+  ctx.lineTo(x + size*0.52, y - wallH + size*0.015);
+  ctx.closePath();
+  ctx.fillStyle = `rgba(225,238,248,${0.7*b})`;
+  ctx.fill();
+
+  // Chimney
+  if (size > 0.065 * globeR) {
+    const cx2 = x + size*0.18, cw = size*0.1, ctop = y - wallH - roofH*0.55;
+    ctx.fillStyle = `rgb(${55*b|0},${32*b|0},${22*b|0})`;
+    ctx.fillRect(cx2, ctop, cw, roofH * 0.55 + size*0.02);
+    ctx.fillStyle = `rgba(225,238,248,${0.65*b})`;
+    ctx.fillRect(cx2 - 1, ctop - 1, cw + 2, size*0.035);
+  }
+
+  // Windows
+  const ws = size * 0.13;
+  const gp = 0.6 + 0.4 * Math.sin(time * 1.1 + x * 7);
+  if (size > 0.08 * globeR) {
+    drawWindowGlow(x - size*0.14, y - wallH*0.5, ws, ws*1.3, gp, b);
+    drawWindowGlow(x + size*0.14, y - wallH*0.5, ws, ws*1.3, gp, b);
+  } else {
+    drawWindowGlow(x, y - wallH*0.5, ws, ws*1.2, gp, b);
+  }
+
+  // Door
+  ctx.fillStyle = `rgb(${48*b|0},${26*b|0},${16*b|0})`;
+  ctx.fillRect(x - size*0.07, y - size*0.3, size*0.14, size*0.3);
+}
+
+function drawWindowGlow(x, y, w, h, glow, b) {
+  const gr = Math.max(1, w * 3);
+  const halo = ctx.createRadialGradient(x, y, 0, x, y, gr);
+  halo.addColorStop(0, `rgba(255,210,100,${0.4*glow*b})`);
+  halo.addColorStop(0.4, `rgba(255,180,60,${0.1*glow*b})`);
+  halo.addColorStop(1, 'rgba(255,180,60,0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath(); ctx.arc(x, y, gr, 0, Math.PI*2); ctx.fill();
+
+  ctx.fillStyle = `rgba(255,220,110,${0.88*glow*b})`;
+  ctx.fillRect(x - w/2, y - h/2, w, h);
+  ctx.strokeStyle = `rgba(50,30,15,${0.85*b})`;
+  ctx.lineWidth = 0.7;
+  ctx.beginPath();
+  ctx.moveTo(x - w/2, y); ctx.lineTo(x + w/2, y);
+  ctx.moveTo(x, y - h/2); ctx.lineTo(x, y + h/2);
+  ctx.stroke();
+}
+
+function drawPine(x, y, size, b) {
+  ctx.fillStyle = `rgb(${50*b|0},${30*b|0},${20*b|0})`;
+  ctx.fillRect(x - size*0.06, y - size*0.3, size*0.12, size*0.3);
+
+  for (let l = 0; l < 3; l++) {
+    const ly = y - size*0.3 - l*size*0.4;
+    const lw = size*(0.42 - l*0.07);
+    const lh = size*0.48;
+    ctx.beginPath();
+    ctx.moveTo(x - lw, ly); ctx.lineTo(x, ly - lh); ctx.lineTo(x + lw, ly);
+    ctx.closePath();
+    ctx.fillStyle = `rgb(${(15+20*b)|0},${(42+40*b)|0},${(15+14*b)|0})`;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(x - lw*0.72, ly - lh*0.07);
+    ctx.lineTo(x, ly - lh + lh*0.1);
+    ctx.lineTo(x + lw*0.72, ly - lh*0.07);
+    ctx.closePath();
+    ctx.fillStyle = `rgba(218,234,246,${0.6*b})`;
+    ctx.fill();
+  }
+}
+
+function drawTower(x, y, size) {
+  const b = 0.85, bodyH = size*2.8, bodyW = size*0.55;
+
+  ctx.fillStyle = `rgb(${60*b|0},${45*b|0},${38*b|0})`;
+  ctx.fillRect(x - bodyW/2, y - bodyH, bodyW, bodyH);
+
+  // Roof
+  ctx.beginPath();
+  ctx.moveTo(x - bodyW*0.75, y - bodyH);
+  ctx.lineTo(x, y - bodyH - size*1.4);
+  ctx.lineTo(x + bodyW*0.75, y - bodyH);
+  ctx.closePath();
+  ctx.fillStyle = `rgb(${75*b|0},${28*b|0},${25*b|0})`;
+  ctx.fill();
+
+  // Snow
+  ctx.beginPath();
+  ctx.moveTo(x - bodyW*0.68, y - bodyH + size*0.025);
+  ctx.lineTo(x, y - bodyH - size*1.25);
+  ctx.lineTo(x + bodyW*0.68, y - bodyH + size*0.025);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(228,240,250,0.5)';
+  ctx.fill();
+
+  // Clock
+  const cY = y - bodyH*0.62, cR = size*0.17;
+  ctx.fillStyle = 'rgba(255,245,210,0.82)';
+  ctx.beginPath(); ctx.arc(x, cY, cR, 0, Math.PI*2); ctx.fill();
+  ctx.strokeStyle = 'rgba(50,35,25,0.7)';
+  ctx.lineWidth = 0.7; ctx.stroke();
+
+  const ha = time*0.08, ma = time*0.96;
+  ctx.strokeStyle = 'rgba(50,30,20,0.85)';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath(); ctx.moveTo(x, cY);
+  ctx.lineTo(x + Math.cos(ha - Math.PI/2)*cR*0.42, cY + Math.sin(ha - Math.PI/2)*cR*0.42);
+  ctx.stroke();
+  ctx.lineWidth = 0.7;
+  ctx.beginPath(); ctx.moveTo(x, cY);
+  ctx.lineTo(x + Math.cos(ma - Math.PI/2)*cR*0.62, cY + Math.sin(ma - Math.PI/2)*cR*0.62);
+  ctx.stroke();
+
+  // Window
+  const wg = 0.6 + 0.4*Math.sin(time*0.7+1);
+  const aw = size*0.09, ay = y - bodyH*0.3;
+  const wh = ctx.createRadialGradient(x, ay, 0, x, ay, size*0.28);
+  wh.addColorStop(0, `rgba(255,200,80,${0.32*wg})`);
+  wh.addColorStop(1, 'rgba(255,200,80,0)');
+  ctx.fillStyle = wh;
+  ctx.beginPath(); ctx.arc(x, ay, size*0.28, 0, Math.PI*2); ctx.fill();
+
+  ctx.fillStyle = `rgba(255,200,90,${0.78*wg})`;
+  ctx.beginPath();
+  ctx.arc(x, ay, aw, Math.PI, 0);
+  ctx.lineTo(x + aw, ay + aw*1.6);
+  ctx.lineTo(x - aw, ay + aw*1.6);
+  ctx.closePath();
+  ctx.fill();
+}
+
+// ═══ CHIMNEY SMOKE ═══
+
+const chimneyPositions = [ // house_x offset, house_y offset, house_size (fraction of s)
+  [-0.24, 0.1, 0.095],
+  [+0.05, 0.06, 0.12],
+  [+0.28, 0.1, 0.085],
+];
+
+function updateSmoke(dt) {
+  // Spawn new smoke from chimney positions
+  if (Math.random() < dt * 10) {
+    const cp = chimneyPositions[Math.floor(Math.random() * chimneyPositions.length)];
+    const s = globeR;
+    const vx = globeX, vy = globeY + s * 0.1;
+    const hx = vx + cp[0] * s + cp[2] * s * 0.18; // chimney center x
+    const hy = vy + cp[1] * s - cp[2] * s * 1.72; // chimney top y
+    spawnSmoke(hx, hy, 1.0);
+  }
+
+  for (let i = smokeParticles.length - 1; i >= 0; i--) {
+    const p = smokeParticles[i];
+    p.age += dt;
+    p.life = Math.max(0, 1 - p.age / 2.5);
+    p.x += p.vx * dt * globeR;
+    p.y += p.vy * dt * globeR;
+    p.vx += (Math.random() - 0.5) * 0.3 * dt;
+    p.size += dt * 1.2;
+    if (p.life <= 0) smokeParticles.splice(i, 1);
+  }
+}
+
+function drawChimneySmoke(vx, vy, s) {
+  for (const p of smokeParticles) {
+    const alpha = p.life * 0.15 * p.b;
+    if (alpha < 0.01) continue;
+    const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.size);
+    grad.addColorStop(0, `rgba(180,195,210,${alpha})`);
+    grad.addColorStop(1, `rgba(180,195,210,0)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.size * 3, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+// ═══ SNOWFLAKES DRAW ═══
+
+function drawSnowflakes() {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(globeX, globeY, globeR * 0.97, 0, Math.PI * 2);
+  ctx.clip();
+
+  // Batch snowflakes by quantized alpha for fewer fillStyle changes
+  const buckets = new Array(10);
+  for (let i = 0; i < 10; i++) buckets[i] = [];
+
+  for (const f of snowflakes) {
+    const dist = Math.sqrt(f.gx * f.gx + f.gy * f.gy);
+    const edgeFade = Math.max(0, 1 - dist / 0.9);
+    const alpha = f.opacity * edgeFade;
+    if (alpha < 0.02) continue;
+
+    const px = globeX + f.gx * globeR;
+    const py = globeY + f.gy * globeR;
+    const bi = Math.min(9, (alpha * 10) | 0);
+    // Also need to store size for varied radius
+    buckets[bi].push(px, py, f.size, f.depth);
+  }
+
+  for (let bi = 0; bi < 10; bi++) {
+    const arr = buckets[bi];
+    if (arr.length === 0) continue;
+    const a = ((bi + 0.5) / 10); // quantized alpha
+    // Draw back flakes (depth < 0.5) first with dimmer alpha
+    // Then front flakes with full alpha
+    // Actually just use two sub-batches per bucket
+    for (let sub = 0; sub < 2; sub++) {
+      const isBackBatch = sub === 0;
+      ctx.fillStyle = `rgba(255,255,255,${isBackBatch ? a * 0.5 : a})`;
+      ctx.beginPath();
+      let hasAny = false;
+      for (let i = 0; i < arr.length; i += 4) {
+        const depth = arr[i + 3];
+        if (isBackBatch && depth >= 0.5) continue;
+        if (!isBackBatch && depth < 0.5) continue;
+        const r = Math.max(0.3, arr[i + 2]);
+        ctx.moveTo(arr[i] + r, arr[i + 1]);
+        ctx.arc(arr[i], arr[i + 1], r, 0, Math.PI * 2);
+        hasAny = true;
+      }
+      if (hasAny) ctx.fill();
+    }
+  }
+
+  ctx.restore();
+}
+
+// ═══ SLEIGH ═══
+
+function drawSleigh() {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(globeX, globeY, globeR * 0.96, 0, Math.PI * 2);
+  ctx.clip();
+
+  const a = sleigh.angle;
+  const pRX = globeR * 0.60, pRY = globeR * 0.20;
+  const pCX = globeX, pCY = globeY - globeR * 0.40;
+
+  const sx = pCX + Math.cos(a) * pRX;
+  const sy = pCY + Math.sin(a) * pRY;
+
+  // Back/forward depth cue
+  const backFade = Math.sin(a) > 0.25 ? Math.max(0.25, 1 - Math.sin(a) * 0.7) : 1;
+
+  // Trail
+  for (let i = 1; i <= 25; i++) {
+    const ta = a - i * 0.022;
+    const tx = pCX + Math.cos(ta) * pRX;
+    const ty = pCY + Math.sin(ta) * pRY;
+    const tb = Math.sin(ta) > 0.25 ? Math.max(0.25, 1 - Math.sin(ta) * 0.7) : 1;
+    const al = (1 - i/25) * 0.2 * tb;
+    if (al > 0.01) {
+      ctx.fillStyle = `rgba(255,218,140,${al})`;
+      ctx.beginPath(); ctx.arc(tx, ty, 1.2, 0, Math.PI*2); ctx.fill();
+    }
+  }
+
+  // Direction
+  const dX = -Math.sin(a) * pRX;
+  const dY = Math.cos(a) * pRY;
+  const heading = Math.atan2(dY, dX);
+
+  ctx.save();
+  ctx.translate(sx, sy);
+  ctx.rotate(heading);
+  ctx.globalAlpha = backFade;
+
+  const ss = globeR * 0.024;
+
+  // Reindeer (3)
+  for (let i = 0; i < 3; i++) {
+    const dx = -ss * (3.2 + i * 1.7);
+    ctx.fillStyle = '#121222';
+    ctx.beginPath(); ctx.ellipse(dx, 0, ss*0.7, ss*0.28, 0, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(dx + ss*0.6, -ss*0.2, ss*0.2, ss*0.16, -0.3, 0, Math.PI*2); ctx.fill();
+    ctx.strokeStyle = '#121222';
+    ctx.lineWidth = Math.max(1, ss*0.05);
+    ctx.beginPath();
+    ctx.moveTo(dx + ss*0.5, -ss*0.36);
+    ctx.lineTo(dx + ss*0.42, -ss*0.65);
+    ctx.lineTo(dx + ss*0.3, -ss*0.75);
+    ctx.moveTo(dx + ss*0.42, -ss*0.65);
+    ctx.lineTo(dx + ss*0.55, -ss*0.78);
+    ctx.stroke();
+  }
+
+  // Sleigh body
+  ctx.fillStyle = '#221018';
+  ctx.beginPath();
+  ctx.moveTo(ss*0.8, -ss*0.18);
+  ctx.quadraticCurveTo(ss*2.2, -ss*0.22, ss*2.8, -ss*0.08);
+  ctx.quadraticCurveTo(ss*3.1, ss*0.15, ss*2.8, ss*0.3);
+  ctx.lineTo(ss*0.6, ss*0.3);
+  ctx.quadraticCurveTo(ss*0.3, ss*0.12, ss*0.8, -ss*0.18);
+  ctx.fill();
+
+  // Runner
+  ctx.strokeStyle = '#121222';
+  ctx.lineWidth = Math.max(1, ss*0.05);
+  ctx.beginPath();
+  ctx.moveTo(-ss*1.2, ss*0.45);
+  ctx.quadraticCurveTo(ss*3.2, ss*0.55, ss*3.5, ss*0.4);
+  ctx.stroke();
+
+  // Santa
+  ctx.fillStyle = '#7a1515';
+  ctx.beginPath(); ctx.ellipse(ss*1.8, -ss*0.32, ss*0.32, ss*0.38, 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(ss*1.55, -ss*0.62);
+  ctx.lineTo(ss*1.78, -ss*1.08);
+  ctx.lineTo(ss*2.05, -ss*0.62);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.globalAlpha = 1;
+  ctx.restore();
+  ctx.restore();
+}
+
+// ═══ GLASS DOME ═══
+// Split into underlays and overlays for proper z-ordering
+
+function drawGlassUnderlays() {
+  // Outer ambient glow
+  const og = ctx.createRadialGradient(globeX, globeY, globeR*0.85, globeX, globeY, globeR*1.35);
+  og.addColorStop(0, 'rgba(170,200,255,0.04)');
+  og.addColorStop(0.4, 'rgba(170,200,255,0.012)');
+  og.addColorStop(1, 'rgba(170,200,255,0)');
+  ctx.fillStyle = og;
+  ctx.beginPath(); ctx.arc(globeX, globeY, globeR*1.35, 0, Math.PI*2); ctx.fill();
+
+  // Inner warm glow from village
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(globeX, globeY, globeR*0.96, 0, Math.PI*2);
+  ctx.clip();
+  const wg = ctx.createRadialGradient(globeX, globeY + globeR*0.12, 0, globeX, globeY, globeR*0.45);
+  wg.addColorStop(0, 'rgba(255,180,80,0.025)');
+  wg.addColorStop(1, 'rgba(255,180,80,0)');
+  ctx.fillStyle = wg;
+  ctx.fillRect(globeX - globeR, globeY - globeR, globeR*2, globeR*2);
+  ctx.restore();
+
+  // Warm uplight from base (like a real illuminated snow globe)
+  const bglow = ctx.createRadialGradient(
+    globeX, globeY + globeR * 0.9, 0,
+    globeX, globeY + globeR * 0.5, globeR * 1.1
+  );
+  bglow.addColorStop(0, 'rgba(255,200,120,0.04)');
+  bglow.addColorStop(0.3, 'rgba(255,180,100,0.02)');
+  bglow.addColorStop(0.7, 'rgba(255,180,100,0)');
+  bglow.addColorStop(1, 'rgba(255,180,100,0)');
+  ctx.fillStyle = bglow;
+  ctx.beginPath(); ctx.arc(globeX, globeY, globeR * 1.05, 0, Math.PI * 2); ctx.fill();
+}
+
+function drawGlassOverlays() {
+  // ── Frosted rim ──
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(globeX, globeY, globeR * 1.01, 0, Math.PI * 2);
+  ctx.clip();
+
+  for (let layer = 0; layer < 4; layer++) {
+    const startY = globeY + globeR * (0.72 + layer * 0.065);
+    const endY = globeY + globeR * (1.0 + layer * 0.005);
+    const fg2 = ctx.createLinearGradient(globeX, startY, globeX, endY);
+    const a = [0.04, 0.07, 0.12, 0.18][layer];
+    fg2.addColorStop(0, 'rgba(200,225,255,0)');
+    fg2.addColorStop(0.3, `rgba(210,230,255,${a})`);
+    fg2.addColorStop(1, `rgba(220,235,255,${a * 1.4})`);
+    ctx.fillStyle = fg2;
+    ctx.fillRect(globeX - globeR, startY, globeR * 2, endY - startY);
+  }
+
+  // Frost speckles
+  ctx.fillStyle = 'rgba(225,238,255,0.05)';
+  for (let i = 0; i < 35; i++) {
+    const fa = (prand(i*5+99) * 0.7 + 0.15) * Math.PI;
+    const fr = globeR * (0.87 + prand(i*7+99) * 0.13);
+    const fx = globeX + Math.cos(fa) * fr;
+    const fy = globeY + Math.sin(fa) * fr;
+    const fRad = 2 + prand(i*3+99) * 5;
+    ctx.beginPath(); ctx.arc(fx, fy, fRad, 0, Math.PI*2); ctx.fill();
+  }
+  ctx.restore();
+
+  // ── Highlights & speculars ──
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(globeX, globeY, globeR, 0, Math.PI * 2);
+  ctx.clip();
+
+  // Large soft highlight (upper left)
+  const hlX = globeX - globeR*0.3, hlY = globeY - globeR*0.4;
+  const hl = ctx.createRadialGradient(hlX, hlY, 0, hlX, hlY, globeR*0.52);
+  hl.addColorStop(0, 'rgba(255,255,255,0.2)');
+  hl.addColorStop(0.2, 'rgba(255,255,255,0.08)');
+  hl.addColorStop(0.5, 'rgba(255,255,255,0.02)');
+  hl.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = hl;
+  ctx.fillRect(globeX - globeR, globeY - globeR, globeR*2, globeR*2);
+
+  // Specular drift
+  const dX = Math.sin(time*0.4) * globeR*0.012;
+  const dY = Math.cos(time*0.25) * globeR*0.006;
+
+  // Primary specular
+  const sp1X = globeX - globeR*0.34 + dX;
+  const sp1Y = globeY - globeR*0.44 + dY;
+  const sp1R = globeR * 0.06;
+  const sg1 = ctx.createRadialGradient(sp1X, sp1Y, 0, sp1X, sp1Y, sp1R);
+  sg1.addColorStop(0, 'rgba(255,255,255,0.72)');
+  sg1.addColorStop(0.25, 'rgba(255,255,255,0.25)');
+  sg1.addColorStop(0.6, 'rgba(255,255,255,0.05)');
+  sg1.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sg1;
+  ctx.beginPath(); ctx.arc(sp1X, sp1Y, sp1R, 0, Math.PI*2); ctx.fill();
+
+  // Secondary specular
+  const sp2X = globeX - globeR*0.2 + dX*0.4;
+  const sp2Y = globeY - globeR*0.52 + dY*0.4;
+  const sp2R = globeR * 0.028;
+  const sg2 = ctx.createRadialGradient(sp2X, sp2Y, 0, sp2X, sp2Y, sp2R);
+  sg2.addColorStop(0, 'rgba(255,255,255,0.5)');
+  sg2.addColorStop(0.5, 'rgba(255,255,255,0.1)');
+  sg2.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sg2;
+  ctx.beginPath(); ctx.arc(sp2X, sp2Y, sp2R, 0, Math.PI*2); ctx.fill();
+
+  // Curved reflection arcs
+  ctx.beginPath();
+  ctx.arc(globeX + globeR*0.55, globeY + globeR*0.08, globeR*0.72, Math.PI*1.15, Math.PI*1.5);
+  ctx.strokeStyle = 'rgba(255,255,255,0.045)';
+  ctx.lineWidth = Math.max(2, globeR*0.035);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(globeX + globeR*0.32, globeY + globeR*0.38, globeR*0.65, Math.PI*1.82, Math.PI*2.05);
+  ctx.strokeStyle = 'rgba(200,220,255,0.035)';
+  ctx.lineWidth = Math.max(1.5, globeR*0.022);
+  ctx.stroke();
+
+  // Edge caustic tint
+  const caustic = ctx.createRadialGradient(globeX, globeY, globeR*0.78, globeX, globeY, globeR);
+  caustic.addColorStop(0, 'rgba(150,200,255,0)');
+  caustic.addColorStop(0.7, 'rgba(150,200,255,0)');
+  caustic.addColorStop(0.88, 'rgba(150,200,255,0.035)');
+  caustic.addColorStop(1, 'rgba(150,200,255,0.07)');
+  ctx.fillStyle = caustic;
+  ctx.beginPath(); ctx.arc(globeX, globeY, globeR, 0, Math.PI*2); ctx.fill();
+
+  ctx.restore();
+
+  // Glass rim strokes
+  ctx.strokeStyle = 'rgba(160,200,255,0.18)';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(globeX, globeY, globeR, 0, Math.PI*2); ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(160,200,255,0.06)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(globeX, globeY, globeR*0.985, 0, Math.PI*2); ctx.stroke();
+}
+
+// ═══ ANIMATION ═══
+
+let lastTime = 0;
+function animate(ts) {
+  const dt = Math.min((ts - lastTime) / 1000, 0.05);
+  lastTime = ts;
+  time += dt;
+
+  updateSnow(dt);
+  updateSmoke(dt);
+  sleigh.angle += 0.38 * dt;
+
+  // Draw order: back to front
+  drawBackground();
+  drawBokeh();
+  drawTable();
+  drawGlobeBase();
+  drawGlassUnderlays();   // outer glow + inner warmth
+  drawVillage();          // clipped inside globe
+  drawSnowflakes();       // clipped inside globe
+  drawSleigh();           // clipped inside globe
+  drawGlassOverlays();    // frost, highlights, speculars ON TOP
+
+  requestAnimationFrame(animate);
+}
+
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>

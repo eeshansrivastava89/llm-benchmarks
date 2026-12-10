@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Hanami — A Petal Dream</title>
+<style>
+  html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#eadbe8}
+  canvas{display:block;width:100vw;height:100vh}
+  .vignette{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 13vmin rgba(83,58,89,.12)}
+  .poem{position:fixed;left:3.2vw;top:5vh;color:rgba(91,61,78,.54);font:500 10px/1.8 Georgia,serif;letter-spacing:.34em;writing-mode:vertical-rl;user-select:none;text-shadow:0 1px 0 rgba(255,255,255,.4)}
+  @media(max-width:560px){.poem{opacity:.55;font-size:8px}}
+</style>
+</head>
+<body>
+<canvas id="scene" aria-label="A serene cherry blossom tree in a soft petal storm"></canvas>
+<div class="poem">春の夢　花は風に舞う</div>
+<div class="vignette"></div>
+<script>
+(() => {
+'use strict';
+const canvas=document.getElementById('scene'), ctx=canvas.getContext('2d',{alpha:false});
+let W=0,H=0,D=1,staticLayer,staticCtx,petals=[],t0=performance.now(),last=t0;
+const TAU=Math.PI*2;
+let seed=78193;
+function rnd(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}
+function mix(a,b,t){return a+(b-a)*t}
+function resize(){
+  D=Math.min(devicePixelRatio||1,1.5);W=innerWidth;H=innerHeight;
+  canvas.width=Math.round(W*D);canvas.height=Math.round(H*D);
+  ctx.setTransform(D,0,0,D,0,0);
+  staticLayer=document.createElement('canvas');staticLayer.width=canvas.width;staticLayer.height=canvas.height;
+  staticCtx=staticLayer.getContext('2d');staticCtx.setTransform(D,0,0,D,0,0);
+  seed=78193; paintStatic(); makePetals();
+}
+function paintStatic(){
+ const c=staticCtx;
+ // Dawn sky
+ let g=c.createLinearGradient(0,0,0,H);
+ g.addColorStop(0,'#e8d8ef');g.addColorStop(.36,'#f4dce8');g.addColorStop(.72,'#f8e8e6');g.addColorStop(1,'#eadfdf');
+ c.fillStyle=g;c.fillRect(0,0,W,H);
+ // Sunlight from upper right
+ let sun=c.createRadialGradient(W*.84,H*.08,0,W*.84,H*.08,Math.max(W,H)*.46);
+ sun.addColorStop(0,'rgba(255,252,224,.72)');sun.addColorStop(.18,'rgba(255,245,224,.25)');sun.addColorStop(1,'rgba(255,239,230,0)');
+ c.fillStyle=sun;c.fillRect(0,0,W,H);
+ // Distant mountains
+ const horizon=H*.72;
+ function mountain(color,base,amp,phase,blur){
+  c.save();c.filter=`blur(${blur}px)`;c.beginPath();c.moveTo(-30,H);
+  c.lineTo(-30,base);
+  for(let x=-30;x<=W+40;x+=W/10){
+   const nx=x/W; let y=base-amp*(.32+.68*Math.abs(Math.sin(nx*7.3+phase)))*(0.72+0.28*Math.sin(nx*17+phase));
+   c.quadraticCurveTo(x+W/20,y-amp*.12,x+W/10,y);
+  }
+  c.lineTo(W+40,H);c.closePath();c.fillStyle=color;c.fill();c.restore();
+ }
+ mountain('rgba(124,113,148,.13)',horizon+H*.015,H*.18,.9,2.8);
+ mountain('rgba(118,119,140,.16)',horizon+H*.07,H*.115,2.4,1.5);
+ mountain('rgba(116,118,128,.11)',horizon+H*.115,H*.075,4.1,1);
+ // Valley haze and ground
+ g=c.createLinearGradient(0,H*.68,0,H);g.addColorStop(0,'rgba(255,246,245,0)');g.addColorStop(.27,'rgba(246,237,239,.82)');g.addColorStop(1,'#d9d4d5');
+ c.fillStyle=g;c.fillRect(0,H*.64,W,H*.36);
+ for(let i=0;i<5;i++){c.beginPath();c.ellipse(W*(.1+i*.23),H*(.78+i%2*.035),W*.24,H*.022,0,0,TAU);c.fillStyle=`rgba(255,250,249,${.13+i*.018})`;c.fill()}
+ drawTree(c);
+ // soft foreground shadow
+ c.save();c.filter='blur(10px)';c.beginPath();c.ellipse(W*.5,H*.89,W*.16,H*.018,0,0,TAU);c.fillStyle='rgba(77,61,70,.13)';c.fill();c.restore();
+}
+function drawTree(c){
+ const scale=Math.min(W,H*1.34), cx=W*.5, ground=H*.885;
+ const trunkH=Math.min(H*.39,scale*.36), thick=Math.max(5,scale*.017);
+ // Recursive branch skeleton, compact crown
+ const twigs=[];
+ function branch(x,y,len,ang,width,depth,bias){
+  const bend=ang+(rnd()-.5)*.18;
+  const ex=x+Math.cos(bend)*len, ey=y+Math.sin(bend)*len;
+  const mx=x+Math.cos(ang)*len*.48 + Math.cos(ang+Math.PI/2)*len*(rnd()-.5)*.18;
+  const my=y+Math.sin(ang)*len*.48 + Math.sin(ang+Math.PI/2)*len*(rnd()-.5)*.18;
+  c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(mx,my,ex,ey);
+  c.strokeStyle=depth>3?'#49343c':depth>1?'#573e48':'#684853';c.lineWidth=Math.max(.65,width);c.lineCap='round';c.stroke();
+  if(depth<=0){twigs.push([ex,ey,len]);return}
+  const n=depth>3?3:2;
+  for(let i=0;i<n;i++){
+   let spread=(i-(n-1)/2)*(.48+depth*.025)+(rnd()-.5)*.22;
+   if(depth>3) spread += bias*.08;
+   branch(ex,ey,len*(.64+rnd()*.08),bend+spread,width*.65,depth-1,bias);
+  }
+  if(depth<4 && rnd()<.72) twigs.push([mix(x,ex,.68),mix(y,ey,.68),len*.6]);
+ }
+ // Main trunk drawn broad to narrow with gracefully split crown
+ c.save();
+ c.beginPath();c.moveTo(cx-thick*.55,ground);c.bezierCurveTo(cx-thick*.8,ground-trunkH*.36,cx-thick*.18,ground-trunkH*.72,cx-thick*.08,ground-trunkH);
+ c.bezierCurveTo(cx+thick*.4,ground-trunkH*.68,cx+thick*.72,ground-trunkH*.34,cx+thick*.62,ground);c.closePath();
+ let tg=c.createLinearGradient(cx-thick,0,cx+thick,0);tg.addColorStop(0,'#3b2b34');tg.addColorStop(.42,'#5b4048');tg.addColorStop(.72,'#33272f');tg.addColorStop(1,'#74525b');c.fillStyle=tg;c.fill();
+ c.strokeStyle='rgba(240,180,190,.18)';c.lineWidth=1;c.beginPath();c.moveTo(cx-thick*.18,ground-H*.02);c.bezierCurveTo(cx,ground-trunkH*.4,cx-thick*.35,ground-trunkH*.72,cx-thick*.08,ground-trunkH*.95);c.stroke();
+ const by=ground-trunkH*.70;
+ branch(cx,by,trunkH*.39,-Math.PI*.75,thick*.55,5,-1);
+ branch(cx+thick*.12,by-H*.01,trunkH*.42,-Math.PI*.28,thick*.58,5,1);
+ branch(cx,ground-trunkH*.9,trunkH*.31,-Math.PI*.55,thick*.42,5,0);
+ branch(cx-thick*.1,ground-trunkH*.55,trunkH*.30,-Math.PI*.87,thick*.38,4,-1);
+ branch(cx+thick*.25,ground-trunkH*.62,trunkH*.28,-Math.PI*.10,thick*.36,4,1);
+ c.restore();
+ // clusters, made of translucent flower clouds + distinct five-petal blooms
+ c.save();c.globalCompositeOperation='source-over';
+ for(const [x,y,l] of twigs){
+   const rad=Math.max(5,scale*(.008+rnd()*.012));
+   c.beginPath();c.arc(x,y,rad*1.25,0,TAU);c.fillStyle=`rgba(244,168,190,${.07+rnd()*.08})`;c.fill();
+   const count=3+Math.floor(rnd()*6);
+   for(let j=0;j<count;j++){
+    const a=rnd()*TAU, rr=Math.sqrt(rnd())*rad*1.35, bx=x+Math.cos(a)*rr, by=y+Math.sin(a)*rr;
+    blossom(c,bx,by,rad*(.27+rnd()*.18),rnd()*TAU,rnd());
+   }
+ }
+ c.restore();
+}
+function blossom(c,x,y,r,rot,v){
+ c.save();c.translate(x,y);c.rotate(rot);
+ const colors=['rgba(255,244,246,.92)','rgba(255,225,233,.9)','rgba(247,191,210,.86)','rgba(255,249,246,.95)'];
+ c.fillStyle=colors[Math.floor(v*colors.length)];
+ for(let k=0;k<5;k++){c.rotate(TAU/5);c.beginPath();c.ellipse(0,-r*.72,r*.46,r*.78,0,0,TAU);c.fill()}
+ c.beginPath();c.arc(0,0,r*.22,0,TAU);c.fillStyle='rgba(207,116,143,.75)';c.fill();c.restore();
+}
+function makePetals(){
+ petals=[];seed=93371;
+ const count=Math.min(1900,Math.max(1050,Math.floor(W*H/620)));
+ for(let i=0;i<count;i++) petals.push(newPetal(true,i/count));
+}
+function newPetal(initial,p=0){
+ const z=rnd();
+ return {x:rnd()*(W+160)-80,y:initial?rnd()*H:-20-rnd()*H*.18,z,
+  s:1.15+z*2.8+rnd()*1.4,vy:11+z*25+rnd()*18,vx:-4+rnd()*8,
+  phase:rnd()*TAU,spin:(rnd()-.5)*(1.1+z*2.4),rot:rnd()*TAU,wob:.45+rnd()*1.35,
+  tone:Math.floor(rnd()*4),seed:rnd()*100};
+}
+function drawPetal(c,p,time,alpha=1){
+ const flutter=Math.sin(time*p.wob+p.phase);
+ c.save();c.translate(p.x,p.y);c.rotate(p.rot+flutter*.6);c.scale(1,Math.max(.16,Math.abs(Math.cos(time*1.2+p.phase))));
+ c.beginPath();c.moveTo(0,-p.s*1.35);c.bezierCurveTo(p.s*1.25,-p.s*.5,p.s*.9,p.s*.75,0,p.s*1.28);c.bezierCurveTo(-p.s*.9,p.s*.75,-p.s*1.25,-p.s*.5,0,-p.s*1.35);c.closePath();
+ const cols=['rgba(255,245,246,','rgba(251,213,225,','rgba(243,177,201,','rgba(255,232,237,'];
+ c.fillStyle=cols[p.tone]+(.42+alpha*.48)+')';c.fill();c.restore();
+}
+function frame(now){
+ const dt=Math.min(.035,(now-last)/1000);last=now;const time=(now-t0)/1000;
+ ctx.drawImage(staticLayer,0,0,W,H);
+ // periodic small gusts, eased rather than abrupt
+ const gust=Math.pow(Math.max(0,Math.sin(time*.31-1.15)),9)*34 + Math.pow(Math.max(0,Math.sin(time*.17+2.2)),14)*18;
+ // atmospheric veil behind moving foreground petals
+ for(const p of petals){
+  const wave=Math.sin(time*.55+p.phase+p.y/H*2.8);
+  p.x+=(p.vx+wave*(3+8*p.z)+gust*(.35+p.z))*dt;
+  p.y+=(p.vy+4*Math.sin(time*.7+p.seed))*dt;
+  p.rot+=p.spin*dt;
+  if(p.y>H+25 || p.x>W+70){Object.assign(p,newPetal(false));if(p.x>W+70)p.x=-30-rnd()*80}
+  if(p.x<-90)p.x=W+50;
+  drawPetal(ctx,p,time,p.z);
+ }
+ requestAnimationFrame(frame);
+}
+addEventListener('resize',resize,{passive:true});resize();requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

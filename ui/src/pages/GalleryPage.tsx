@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Search } from "lucide-react";
 
@@ -58,7 +58,9 @@ export function GalleryPage({
     if (sort === "model") list = [...list].sort((a, b) => a.model.id.localeCompare(b.model.id));
     else if (sort === "fps") {
       list = [...list].sort(
-        (a, b) => (b.capture?.video?.quality?.measuredFps ?? -1) - (a.capture?.video?.quality?.measuredFps ?? -1),
+        (a, b) =>
+          (b.capture?.preview?.quality?.measuredFps ?? b.capture?.video?.quality?.measuredFps ?? -1) -
+          (a.capture?.preview?.quality?.measuredFps ?? a.capture?.video?.quality?.measuredFps ?? -1),
       );
     }
     return list;
@@ -258,28 +260,34 @@ function RunCard({
   onOpen: () => void;
   onTogglePick: () => void;
 }) {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const hoveredRef = useRef(false);
-  const [hovered, setHovered] = useState(false);
-  const [videoReady, setVideoReady] = useState(false);
+  const hoverTimerRef = useRef<number | null>(null);
+  const [livePreview, setLivePreview] = useState(false);
+  const [iframeLoaded, setIframeLoaded] = useState(false);
   const backend = run.runner?.backendLabel ?? run.runner?.modelSource ?? "Unrecorded";
-  const fps = run.capture?.video?.quality?.measuredFps;
+  const fps = run.capture?.preview?.quality?.measuredFps ?? run.capture?.video?.quality?.measuredFps;
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
+    };
+  }, []);
 
   const startHover = () => {
-    hoveredRef.current = true;
-    setHovered(true);
-    const v = videoRef.current;
-    if (!v || !run.urls.video) return;
-    if (!v.src) v.src = run.urls.video;
-    v.play().catch(() => {});
+    if (!run.urls.html) return;
+    if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
+    hoverTimerRef.current = window.setTimeout(() => {
+      hoverTimerRef.current = null;
+      setLivePreview(true);
+    }, 150);
   };
+
   const stopHover = () => {
-    hoveredRef.current = false;
-    setHovered(false);
-    setVideoReady(false);
-    const v = videoRef.current;
-    if (!v) return;
-    v.pause();
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    setLivePreview(false);
+    setIframeLoaded(false);
   };
 
   return (
@@ -297,23 +305,15 @@ function RunCard({
         ) : (
           <div className="grid size-full place-items-center text-label text-faint">No preview captured</div>
         )}
-        {run.urls.video && (
-          <video
-            ref={videoRef}
-            muted
-            loop
-            playsInline
-            preload="none"
-            onLoadedMetadata={(e) => {
-              const v = e.currentTarget;
-              if (v.duration > 0.6 && v.currentTime < 0.25) v.currentTime = 0.25;
-            }}
-            onPlaying={() => {
-              if (hoveredRef.current) setVideoReady(true);
-            }}
+        {livePreview && run.urls.html && (
+          <iframe
+            sandbox="allow-scripts"
+            src={run.urls.html}
+            title={`${run.model.id} live preview`}
+            onLoad={() => setIframeLoaded(true)}
             className={cn(
-              "pointer-events-none absolute inset-0 size-full object-cover transition-opacity duration-200",
-              hovered && videoReady ? "opacity-100" : "opacity-0",
+              "pointer-events-none absolute inset-0 size-full border-0 transition-opacity duration-150",
+              iframeLoaded ? "opacity-100" : "opacity-0",
             )}
           />
         )}

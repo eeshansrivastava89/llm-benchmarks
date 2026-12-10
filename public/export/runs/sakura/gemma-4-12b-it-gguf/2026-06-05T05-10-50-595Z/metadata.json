@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/sakura/gemma-4-12b-it-gguf/2026-06-05T05-10-50-595Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

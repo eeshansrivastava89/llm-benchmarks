@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Alpine Snow Globe</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #060a14;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+  }
+</style>
+</head>
+<body>
+<canvas id="globe"></canvas>
+<script>
+(() => {
+  "use strict";
+
+  const canvas = document.getElementById("globe");
+  const ctx = canvas.getContext("2d");
+
+  let W = 0, H = 0, DPR = 1;
+
+  // Seeded PRNG so the village layout is stable across resizes
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t) ^ t);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // ---------- Scene layout (recomputed on resize) ----------
+  let globe = null;        // { cx, cy, R, baseY }
+  let snow = [];           // snowflakes inside the globe
+  let bokeh = [];          // warm lights behind the globe
+  let bgStars = [];        // faint stars in the dark sky
+  let village = null;      // precomputed draw data for houses/trees/hills
+
+  const FLAKE_COUNT = 1400;
+  const BOKEH_COUNT = 26;
+
+  // ---------- Globe geometry ----------
+  function computeGlobe() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    DPR = dpr;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const R = Math.max(10, Math.min(W, H) * 0.36);
+    const cx = W / 2;
+    const cy = H / 2 - R * 0.04;          // slight lift so the base sits comfortably
+    globe = { cx, cy, R, baseY: cy + R * 0.86 };
+  }
+
+  // ---------- Background: stars + warm bokeh ----------
+  function buildBackground() {
+    const rnd = mulberry32(90210);
+    bgStars = [];
+    for (let i = 0; i < 110; i++) {
+      bgStars.push({
+        x: rnd() * W,
+        y: rnd() * H * 0.9,
+        r: 0.4 + rnd() * 1.1,
+        a: 0.15 + rnd() * 0.5,
+        tw: rnd() * Math.PI * 2,
+        ts: 0.4 + rnd() * 1.2
+      });
+    }
+    bokeh = [];
+    const huePool = [36, 41, 30, 46, 18, 50, 24];
+    for (let i = 0; i < BOKEH_COUNT; i++) {
+      const depth = rnd(); // 0 far, 1 near
+      bokeh.push({
+        x: rnd() * W,
+        y: rnd() * H,
+        r: 6 + depth * 34 + rnd() * 10,
+        hue: huePool[(rnd() * huePool.length) | 0],
+        baseA: 0.05 + rnd() * 0.16 + depth * 0.05,
+        drift: 6 + rnd() * 18,
+        ph: rnd() * Math.PI * 2,
+        ps: 0.15 + rnd() * 0.5,
+        depth
+      });
+    }
+  }
+
+  // ---------- Village inside the globe ----------
+  function buildVillage() {
+    const { cx, cy, R } = globe;
+    const rnd = mulberry32(4127);
+    const v = { hills: [], trees: [], houses: [], posts: [] };
+
+    // Three layered snow hills, back to front
+    const hillDefs = [
+      { fy: 0.52, amp: 0.16, colA: "#8ea3c8", colB: "#c7d6ee", seed: 11 },
+      { fy: 0.66, amp: 0.14, colA: "#aebfdd", colB: "#dde8fa", seed: 23 },
+      { fy: 0.82, amp: 0.11, colA: "#c6d4ec", colB: "#f2f6fe", seed: 37 }
+    ];
+    for (const hd of hillDefs) {
+      const k = 0.9 + rnd() * 0.5;
+      v.hills.push({ fy: hd.fy, amp: hd.amp * (0.7 + rnd() * 0.6), colA: hd.colA, colB: hd.colB, k, ph: rnd() * 6.28 });
+    }
+
+    // Pine trees — clustered along the hills
+    for (let i = 0; i < 26; i++) {
+      const layer = i % 3;
+      const tx = (rnd() * 1.5 - 0.75);          // -0.75..0.75 of R
+      const ty = hillDefs[layer].fy + (rnd() - 0.5) * 0.10;
+      const scale = (0.55 + rnd() * 0.75) * (layer === 0 ? 0.62 : layer === 1 ? 0.8 : 1);
+      v.trees.push({
+        tx, ty, scale, layer,
+        h: (0.16 + rnd() * 0.1) * R * scale,
+        w: (0.10 + rnd() * 0.05) * R * scale,
+        tiers: 3 + ((rnd() * 2) | 0),
+        hue: 152 + rnd() * 18,
+        lit: rnd() < 0.3,
+        ph: rnd() * Math.PI * 2
+      });
+    }
+    v.trees.sort((a, b) => a.ty - b.ty);
+
+    // Houses
+    const houseSpots = [
+      { tx: -0.52, ty: 0.80, s: 1.00 },
+      { tx: -0.24, ty: 0.85, s: 0.82 },
+      { tx: 0.05, ty: 0.82, s: 1.12 },
+      { tx: 0.34, ty: 0.86, s: 0.90 },
+      { tx: 0.58, ty: 0.79, s: 0.74 },
+      { tx: -0.40, ty: 0.70, s: 0.62 },
+      { tx: 0.22, ty: 0.68, s: 0.68 }
+    ];
+    const bodyHues = [8, 220, 150, 262, 350, 210, 12];
+    houseSpots.forEach((sp, i) => {
+      const bw = (0.13 + sp.s * 0.06) * R;
+      const bh = bw * (0.72 + rnd() * 0.2);
+      const roofH = bh * (0.55 + rnd() * 0.2);
+      const winCols = [];
+      const wins = 2 + ((rnd() * 2) | 0);
+      for (let wI = 0; wI < wins; wI++) {
+        winCols.push({
+          ox: 0.22 + (wI / wins) * 0.5 + (rnd() - 0.5) * 0.08,
+          oy: 0.55 + rnd() * 0.2,
+          s: 0.10 + rnd() * 0.05,
+          fl: rnd() * 6.28
+        });
+      }
+      v.houses.push({
+        tx: sp.tx + (rnd() - 0.5) * 0.04, ty: sp.ty, s: sp.s,
+        bw, bh, roofH,
+        bodyHue: bodyHues[i % bodyHues.length],
+        wins: winCols
+      });
+    });
+    v.houses.sort((a, b) => a.ty - b.ty);
+
+    // Small fence posts near the front house
+    for (let i = 0; i < 7; i++) {
+      v.posts.push({ tx: -0.08 + i * 0.05, ty: 0.90 + (rnd() - 0.5) * 0.01, h: R * (0.05 + rnd() * 0.02) });
+    }
+
+    village = v;
+  }
+
+  // ---------- Snowflakes with globe-ish circular physics ----------
+  function buildSnow() {
+    const { R } = globe;
+    snow = [];
+    for (let i = 0; i < FLAKE_COUNT; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const rad = Math.sqrt(Math.random());
+      const depth = Math.random();            // 0 far (small/dim) … 1 near
+      const swirlR = R * (0.15 + rad * 0.72); // distance from axis they orbit
+      snow.push({
+        ang: a,                               // orbital angle
+        r: swirlR,
+        spin: (0.05 + Math.random() * 0.22) * (Math.random() < 0.5 ? 1 : 1) * 0.9, // rad/s orbital
+        depth,
+        fall: (6 + depth * 26 + Math.random() * 14),
+        y: Math.random() * 2 - 1,             // normalized vertical position in dome
+        size: 0.7 + depth * 2.1 + Math.random() * 0.9,
+        wob: Math.random() * Math.PI * 2,
+        wobS: 0.6 + Math.random() * 1.6,
+        wobA: 1.5 + depth * 4
+      });
+    }
+  }
+
+  // Circle-clip helpers: point falls inside dome of radius R around (cx, cy)
+  // Dome interior: sphere clipped by base plane; flatten bottom below baseY.
+  const baseFlat = 0.14; // how far below cy the visible floor is (fraction of R)
+
+  function rebuildAll() {
+    computeGlobe();
+    buildBackground();
+    buildVillage();
+    buildSnow();
+  }
+
+  // ---------- Drawing ----------
+  function drawBackground(t) {
+    // Night sky gradient
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, "#04060e");
+    g.addColorStop(0.55, "#081022");
+    g.addColorStop(1, "#0b1530");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    // Stars
+    for (const s of bgStars) {
+      const a = s.a * (0.6 + 0.4 * Math.sin(t * s.ts + s.tw));
+      ctx.globalAlpha = Math.max(0.05, a);
+      ctx.fillStyle = "#cdd8ff";
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, 6.2832);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Warm bokeh (drawn with additive soft glow)
+    ctx.globalCompositeOperation = "lighter";
+    const rg = ctx.createRadialGradient(W / 2, H * 0.62, 0, W / 2, H * 0.62, Math.max(W, H) * 0.75);
+    rg.addColorStop(0, "rgba(255,170,80,0.10)");
+    rg.addColorStop(0.5, "rgba(255,140,60,0.05)");
+    rg.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = rg;
+    ctx.fillRect(0, 0, W, H);
+
+    for (const b of bokeh) {
+      const x = b.x + Math.sin(t * b.ps + b.ph) * b.drift;
+      const y = b.y + Math.cos(t * b.ps * 0.8 + b.ph) * b.drift * 0.5;
+      const pulse = 0.75 + 0.25 * Math.sin(t * (0.6 + b.depth) * 1.3 + b.ph * 2);
+      const a = b.baseA * pulse;
+      const gr = ctx.createRadialGradient(x, y, 0, x, y, b.r);
+      gr.addColorStop(0, `hsla(${b.hue}, 95%, 68%, ${a})`);
+      gr.addColorStop(0.6, `hsla(${b.hue}, 90%, 60%, ${a * 0.4})`);
+      gr.addColorStop(1, `hsla(${b.hue}, 90%, 55%, 0)`);
+      ctx.fillStyle = gr;
+      ctx.beginPath();
+      ctx.arc(x, y, b.r, 0, 6.2832);
+      ctx.fill();
+    }
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  function drawGlowBehindGlobe() {
+    // Soft warm halo around the globe
+    const { cx, cy, R } = globe;
+    const gr = ctx.createRadialGradient(cx, cy, R * 0.6, cx, cy, R * 2.1);
+    gr.addColorStop(0, "rgba(255,190,110,0.16)");
+    gr.addColorStop(0.55, "rgba(255,160,80,0.05)");
+    gr.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = gr;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 2.1, 0, 6.2832);
+    ctx.fill();
+  }
+
+  function drawBase() {
+    const { cx, baseY, R } = globe;
+    const bw = R * 1.56;          // base width
+    const bh = R * 0.52;          // base height
+    const topY = baseY - R * 0.10;
+
+    // Shadow under the base
+    ctx.save();
+    const sh = ctx.createRadialGradient(cx, baseY + bh * 0.72, 0, cx, baseY + bh * 0.72, bw * 0.75);
+    sh.addColorStop(0, "rgba(0,0,0,0.55)");
+    sh.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = sh;
+    ctx.beginPath();
+    ctx.ellipse(cx, baseY + bh * 0.72, bw * 0.75, bh * 0.42, 0, 0, 6.2832);
+    ctx.fill();
+    ctx.restore();
+
+    // Wooden base body
+    const bg = ctx.createLinearGradient(cx - bw / 2, 0, cx + bw / 2, 0);
+    bg.addColorStop(0, "#2a1a10");
+    bg.addColorStop(0.18, "#5c3a20");
+    bg.addColorStop(0.45, "#8a5a2e");
+    bg.addColorStop(0.6, "#96652f");
+    bg.addColorStop(0.82, "#55351c");
+    bg.addColorStop(1, "#241609");
+
+    ctx.beginPath();
+    ctx.moveTo(cx - bw / 2, topY);
+    ctx.lineTo(cx - bw * 0.56, baseY + bh * 0.55);
+    ctx.quadraticCurveTo(cx, baseY + bh * 1.12, cx + bw * 0.56, baseY + bh * 0.55);
+    ctx.lineTo(cx + bw / 2, topY);
+    ctx.closePath();
+    ctx.fillStyle = bg;
+    ctx.fill();
+
+    // Rims (top and bottom edges of the base)
+    ctx.beginPath();
+    ctx.ellipse(cx, topY, bw / 2, R * 0.115, 0, 0, 6.2832);
+    ctx.fillStyle = "#a86f38";
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(cx, topY, bw * 0.44, R * 0.085, 0, 0, 6.2832);
+    ctx.fillStyle = "#3a2412";
+    ctx.fill();
+
+    // Wood grain lines
+    ctx.strokeStyle = "rgba(30,17,8,0.35)";
+    ctx.lineWidth = 1.2;
+    for (let i = 1; i < 4; i++) {
+      const yy = topY + (bh * 0.62) * (i / 4);
+      const wAt = bw / 2 * (1 - 0.10 * (i / 4));
+      ctx.beginPath();
+      ctx.moveTo(cx - wAt, yy);
+      ctx.quadraticCurveTo(cx, yy + bh * 0.08, cx + wAt, yy);
+      ctx.stroke();
+    }
+
+    // Subtle top sheen on wood
+    ctx.beginPath();
+    ctx.ellipse(cx - bw * 0.18, topY + bh * 0.28, bw * 0.2, bh * 0.16, -0.15, 0, 6.2832);
+    ctx.fillStyle = "rgba(255,220,160,0.10)";
+    ctx.fill();
+  }
+
+  function drawGlobeInterior(t) {
+    const { cx, cy, R } = globe;
+    const floorR = R * (1 - baseFlat); // effective clipping radius for scene content
+
+    ctx.save();
+    // Clip to dome
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 0.985, 0, 6.2832);
+    ctx.clip();
+
+    // Inside of the dome — cool night air
+    const inner = ctx.createRadialGradient(cx, cy - R * 0.3, R * 0.1, cx, cy, R * 1.05);
+    inner.addColorStop(0, "#182742");
+    inner.addColorStop(0.6, "#0d1830");
+    inner.addColorStop(1, "#060b18");
+    ctx.fillStyle = inner;
+    ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+
+    // Faint moonlight through the glass
+    const moon = ctx.createRadialGradient(cx - R * 0.35, cy - R * 0.5, 0, cx - R * 0.35, cy - R * 0.5, R * 1.1);
+    moon.addColorStop(0, "rgba(160,200,255,0.10)");
+    moon.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = moon;
+    ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+
+    // Hills
+    for (const h of village.hills) {
+      const yMid = cy + h.fy * R;
+      const grd = ctx.createLinearGradient(0, yMid - h.amp * R, 0, cy + R);
+      grd.addColorStop(0, h.colB);
+      grd.addColorStop(1, h.colA);
+      ctx.fillStyle = grd;
+      ctx.beginPath();
+      ctx.moveTo(cx - R, cy + R);
+      const steps = 26;
+      for (let i = 0; i <= steps; i++) {
+        const x = cx - R + (2 * R * i) / steps;
+        const yy = yMid + Math.sin(i * 0.42 * h.k + h.ph) * h.amp * R * 0.35 + Math.sin(i * 1.13 + h.ph * 2) * h.amp * R * 0.12;
+        ctx.lineTo(x, yy);
+      }
+      ctx.lineTo(cx + R, cy + R);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Trees (far to near)
+    for (const tr of village.trees) {
+      const x = cx + tr.tx * R;
+      const y = cy + tr.ty * R + Math.sin(tr.ty * 9 + tr.ph) * 2;
+      const dim = 0.55 + tr.layer * 0.22;
+      // trunk
+      ctx.fillStyle = `rgba(52,36,26,${0.5 * dim})`;
+      ctx.fillRect(x - tr.w * 0.09, y - tr.h * 0.16, tr.w * 0.18, tr.h * 0.2);
+      // tiers
+      for (let tier = 0; tier < tr.tiers; tier++) {
+        const f = tier / tr.tiers;
+        const ty = y - tr.h * f;
+        const tw = tr.w * (1 - f * 0.72);
+        const th = tr.h * (0.42 - f * 0.12);
+        ctx.fillStyle = `hsla(${tr.hue}, 42%, ${26 + tr.layer * 6 - f * 6}%, ${dim})`;
+        ctx.beginPath();
+        ctx.moveTo(x, ty - th);
+        ctx.lineTo(x - tw / 2, ty + th * 0.35);
+        ctx.lineTo(x + tw / 2, ty + th * 0.35);
+        ctx.closePath();
+        ctx.fill();
+        // snow cap
+        ctx.fillStyle = `rgba(235,243,255,${0.85 * dim})`;
+        ctx.beginPath();
+        ctx.moveTo(x, ty - th);
+        ctx.lineTo(x - tw * 0.3, ty - th * 0.5);
+        ctx.lineTo(x + tw * 0.3, ty - th * 0.5);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // string lights on some trees
+      if (tr.lit) {
+        ctx.globalCompositeOperation = "lighter";
+        for (let li = 0; li < 5; li++) {
+          const lx = x + Math.sin(li * 2.1 + tr.ph) * tr.w * 0.28;
+          const ly = y - tr.h * (0.15 + li * 0.16);
+          const hue = li % 2 ? 42 : 0;
+          const a = 0.5 * (0.6 + 0.4 * Math.sin(t * 2 + li + tr.ph));
+          const gl = ctx.createRadialGradient(lx, ly, 0, lx, ly, tr.w * 0.3);
+          gl.addColorStop(0, `hsla(${hue}, 100%, 70%, ${a})`);
+          gl.addColorStop(1, `hsla(${hue}, 100%, 60%, 0)`);
+          ctx.fillStyle = gl;
+          ctx.beginPath();
+          ctx.arc(lx, ly, tr.w * 0.3, 0, 6.2832);
+          ctx.fill();
+        }
+        ctx.globalCompositeOperation = "source-over";
+      }
+    }
+
+    // Houses
+    for (const hs of village.houses) {
+      const x = cx + hs.tx * R;
+      const y = cy + hs.ty * R;
+      const dim = hs.ty > 0.8 ? 1 : hs.ty > 0.7 ? 0.8 : 0.62;
+
+      // glow spill from windows
+      ctx.globalCompositeOperation = "lighter";
+      const wg = ctx.createRadialGradient(x, y - hs.bh * 0.35, 0, x, y - hs.bh * 0.35, hs.bw * 1.6);
+      wg.addColorStop(0, `rgba(255,190,90,${0.16 * dim})`);
+      wg.addColorStop(1, "rgba(255,190,90,0)");
+      ctx.fillStyle = wg;
+      ctx.fillRect(x - hs.bw * 2, y - hs.bh * 2, hs.bw * 4, hs.bh * 4);
+      ctx.globalCompositeOperation = "source-over";
+
+      // body
+      ctx.fillStyle = `hsla(${hs.bodyHue}, 34%, ${20 + dim * 8}%, 1)`;
+      ctx.fillRect(x - hs.bw / 2, y - hs.bh, hs.bw, hs.bh);
+      // side shading
+      ctx.fillStyle = "rgba(0,0,0,0.22)";
+      ctx.fillRect(x + hs.bw * 0.18, y - hs.bh, hs.bw * 0.32, hs.bh);
+
+      // roof
+      ctx.fillStyle = `hsl(${hs.bodyHue}, 30%, ${13 + dim * 5}%)`;
+      ctx.beginPath();
+      ctx.moveTo(x - hs.bw * 0.62, y - hs.bh);
+      ctx.lineTo(x, y - hs.bh - hs.roofH);
+      ctx.lineTo(x + hs.bw * 0.62, y - hs.bh);
+      ctx.closePath();
+      ctx.fill();
+      // snow on roof
+      ctx.fillStyle = "rgba(240,246,255,0.95)";
+      ctx.beginPath();
+      ctx.moveTo(x - hs.bw * 0.56, y - hs.bh - hs.roofH * 0.12);
+      ctx.lineTo(x, y - hs.bh - hs.roofH);
+      ctx.lineTo(x + hs.bw * 0.56, y - hs.bh - hs.roofH * 0.12);
+      ctx.quadraticCurveTo(x + hs.bw * 0.3, y - hs.bh - hs.roofH * 0.28, x, y - hs.bh - hs.roofH * 0.36);
+      ctx.quadraticCurveTo(x - hs.bw * 0.3, y - hs.bh - hs.roofH * 0.28, x - hs.bw * 0.56, y - hs.bh - hs.roofH * 0.12);
+      ctx.closePath();
+      ctx.fill();
+      // snow overhang on eaves
+      ctx.fillStyle = "rgba(240,246,255,0.9)";
+      ctx.fillRect(x - hs.bw * 0.58, y - hs.bh - hs.roofH * 0.08, hs.bw, hs.bh * 0.07);
+
+      // glowing windows
+      for (const w of hs.wins) {
+        const wx = x + (w.ox - 0.5) * hs.bw;
+        const wy = y - hs.bh * w.oy;
+        const ws = hs.bw * w.s;
+        const flick = 0.75 + 0.25 * Math.sin(t * (1.3 + w.fl) + w.fl * 5);
+        ctx.globalCompositeOperation = "lighter";
+        const wgl = ctx.createRadialGradient(wx, wy, 0, wx, wy, ws * 3.2);
+        wgl.addColorStop(0, `rgba(255,205,110,${0.55 * flick * dim})`);
+        wgl.addColorStop(0.5, `rgba(255,180,80,${0.2 * flick * dim})`);
+        wgl.addColorStop(1, "rgba(255,180,80,0)");
+        ctx.fillStyle = wgl;
+        ctx.beginPath();
+        ctx.arc(wx, wy, ws * 3.2, 0, 6.2832);
+        ctx.fill();
+        ctx.globalCompositeOperation = "source-over";
+
+        ctx.fillStyle = `rgba(255,${215 - 30 * (1 - flick)},${140 - 60 * (1 - flick)},${flick * dim})`;
+        ctx.fillRect(wx - ws / 2, wy - ws * 0.7, ws, ws * 1.4);
+        // mullions
+        ctx.fillStyle = "rgba(30,20,15,0.8)";
+        ctx.fillRect(wx - 0.8, wy - ws * 0.7, 1.6, ws * 1.4);
+        ctx.fillRect(wx - ws / 2, wy - 0.8, ws, 1.6);
+      }
+    }
+
+    // Fence posts
+    for (const p of village.posts) {
+      const x = cx + p.tx * R;
+      const y = cy + p.ty * R;
+      ctx.fillStyle = "rgba(70,50,38,0.8)";
+      ctx.fillRect(x - 1.5, y - p.h, 3, p.h);
+      ctx.fillStyle = "rgba(238,245,255,0.9)";
+      ctx.fillRect(x - 2, y - p.h - 1.5, 4, 2.5);
+    }
+
+    // Snow pile at the very bottom of the dome
+    const pileY = cy + R * 0.92;
+    ctx.fillStyle = "#eef4ff";
+    ctx.beginPath();
+    ctx.moveTo(cx - R, cy + R);
+    for (let i = 0; i <= 20; i++) {
+      const x = cx - R + (2 * R * i) / 20;
+      const yy = pileY - Math.sin((i / 20) * Math.PI) * R * 0.1 - Math.sin(i * 0.9) * R * 0.03;
+      ctx.lineTo(x, Math.max(yy, cy + R * 0.8));
+    }
+    ctx.lineTo(cx + R, cy + R);
+    ctx.closePath();
+    ctx.fill();
+
+    // ---- Snowflakes ----
+    const innerR = R * 0.98;
+    for (const f of snow) {
+      // position from orbit + fall
+      const ox = Math.cos(f.ang) * f.r;
+      const oy = Math.sin(f.ang) * f.r * 0.35; // squashed ellipse for a 3D-ish swirl
+      const wobOff = Math.sin(t * f.wobS + f.wob) * f.wobA;
+      const x = cx + ox + wobOff;
+      // f.y spans -1..1 mapped across the interior height; blend with orbit
+      const y = cy + f.y * R * 0.46 + oy * 0.6;
+
+      // stay inside dome
+      const dx = x - cx, dy = y - cy;
+      if (dx * dx + dy * dy > innerR * innerR) continue;
+
+      const depth = f.depth;
+      const alpha = 0.25 + depth * 0.7;
+      const sz = f.size * (0.8 + 0.4 * Math.sin(t * 1.4 + f.wob));
+      // slight blue tint for far flakes, white for near
+      const rC = 235 + depth * 20;
+      const gC = 242 + depth * 13;
+      const bC = 255;
+      ctx.fillStyle = `rgba(${rC | 0},${gC | 0},${bC},${alpha})`;
+      if (depth > 0.55) {
+        // larger near flakes: tiny soft disk
+        ctx.beginPath();
+        ctx.arc(x, y, sz, 0, 6.2832);
+        ctx.fill();
+      } else {
+        // far flakes: cheap 1px rects
+        ctx.fillRect(x, y, sz * 0.8, sz * 0.8);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  function drawGlass(t) {
+    const { cx, cy, R } = globe;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, 6.2832);
+    ctx.clip();
+
+    // cool tint inside glass edges (thickness illusion)
+    const edge = ctx.createRadialGradient(cx, cy, R * 0.72, cx, cy, R);
+    edge.addColorStop(0, "rgba(120,170,235,0)");
+    edge.addColorStop(0.85, "rgba(140,185,245,0.10)");
+    edge.addColorStop(1, "rgba(170,210,255,0.30)");
+    ctx.fillStyle = edge;
+    ctx.fillRect(cx - R, cy - R, 2 * R, 2 * R);
+
+    // big curved highlight, upper-left
+    const hl = ctx.createRadialGradient(cx - R * 0.42, cy - R * 0.5, 0, cx - R * 0.42, cy - R * 0.5, R * 0.75);
+    hl.addColorStop(0, "rgba(255,255,255,0.30)");
+    hl.addColorStop(0.25, "rgba(255,255,255,0.10)");
+    hl.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = hl;
+    ctx.fillRect(cx - R, cy - R, 2 * R, 2 * R);
+
+    // bright specular crescent (the "shine")
+    ctx.globalCompositeOperation = "lighter";
+    ctx.beginPath();
+    ctx.ellipse(cx - R * 0.34, cy - R * 0.48, R * 0.30, R * 0.16, -0.62, 0, 6.2832);
+    ctx.fillStyle = "rgba(255,255,255,0.55)";
+    ctx.filter = "blur(2px)";
+    ctx.fill();
+    ctx.filter = "none";
+    // small hotspot
+    ctx.beginPath();
+    ctx.ellipse(cx - R * 0.40, cy - R * 0.55, R * 0.07, R * 0.045, -0.62, 0, 6.2832);
+    ctx.fillStyle = "rgba(255,255,255,0.9)";
+    ctx.fill();
+
+    // secondary reflection — a soft curved band on the lower-right rim
+    ctx.beginPath();
+    ctx.ellipse(cx + R * 0.42, cy + R * 0.28, R * 0.5, R * 0.62, 0.5, Math.PI * 0.55, Math.PI * 1.15);
+    ctx.strokeStyle = "rgba(255,255,255,0.10)";
+    ctx.lineWidth = R * 0.09;
+    ctx.lineCap = "round";
+    ctx.filter = "blur(3px)";
+    ctx.stroke();
+    ctx.filter = "none";
+
+    // faint vertical reflection band
+    ctx.beginPath();
+    ctx.ellipse(cx + R * 0.18, cy - R * 0.1, R * 0.10, R * 0.55, 0.15, 0, 6.2832);
+    ctx.fillStyle = "rgba(200,225,255,0.06)";
+    ctx.fill();
+    ctx.globalCompositeOperation = "source-over";
+    ctx.restore();
+
+    // glass rim
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, 6.2832);
+    const rim = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
+    rim.addColorStop(0, "rgba(210,230,255,0.85)");
+    rim.addColorStop(0.5, "rgba(150,185,235,0.35)");
+    rim.addColorStop(1, "rgba(190,215,250,0.6)");
+    ctx.strokeStyle = rim;
+    ctx.lineWidth = Math.max(1.5, R * 0.014);
+    ctx.stroke();
+  }
+
+  // ---------- Animation ----------
+  let last = performance.now();
+
+  function tick(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    const t = now / 1000;
+
+    // Global gentle rotation of the snow field (like the globe was nudged)
+    const sway = Math.sin(t * 0.12) * 0.06;
+
+    for (const f of snow) {
+      // orbital spin + a slow collective swirl that eases in/out
+      const swirl = Math.sin(t * 0.2 + f.depth * 2.2) * 0.35 + sway * (1 - f.depth);
+      f.ang += (f.spin + swirl) * dt * (0.35 + f.depth * 0.85);
+      // fall
+      f.y += f.fall * dt * 0.028;
+      if (f.y > 1) {
+        f.y -= 2; // f.y now spans -1..1
+        f.ang = Math.random() * Math.PI * 2;
+        f.r = globe.R * (0.15 + Math.sqrt(Math.random()) * 0.72);
+        f.wob = Math.random() * Math.PI * 2;
+      }
+    }
+
+    // Nothing to draw until the viewport has real dimensions
+    if (W > 0 && H > 0) {
+      drawBackground(t);
+      drawGlowBehindGlobe();
+      drawBase();
+      drawGlobeInterior(t);
+      drawGlass(t);
+    }
+
+    requestAnimationFrame(tick);
+  }
+
+  let resizeTimer = 0;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(rebuildAll, 120);
+  });
+
+  // For file:// pages the document can already report "complete" before the
+  // parser reached this script, so a load-ready gate is unreliable. Rebuild
+  // eagerly (guarding against a zero viewport) and keep it current on resize.
+  rebuildAll();
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(() => rebuildAll()).observe(document.documentElement);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

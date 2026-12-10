@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>The Solar System</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{width:100%;height:100%;overflow:hidden;background:#04060e;
+    font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#cfe}
+  #wrap{position:fixed;inset:0}
+  canvas{position:absolute;inset:0;display:block}
+  #bg{z-index:1}
+  #fg{z-index:2}
+  #title{position:fixed;z-index:3;left:18px;top:12px;font-size:12px;letter-spacing:3px;
+    color:rgba(180,205,240,0.62);text-transform:uppercase;font-weight:600;
+    text-shadow:0 1px 4px rgba(0,0,0,0.6);pointer-events:none}
+  #title small{display:block;font-size:9.5px;letter-spacing:1.5px;color:rgba(150,175,210,0.45);
+    margin-top:3px;font-weight:400}
+  #panel{position:fixed;z-index:3;right:14px;top:14px;
+    background:rgba(10,16,28,0.55);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+    border:1px solid rgba(120,160,220,0.18);border-radius:10px;padding:10px 13px;
+    font-size:11.5px;color:#bcd;user-select:none;min-width:188px}
+  #panel .row{display:flex;align-items:center;gap:8px;margin:5px 0}
+  #panel label.lab{color:rgba(180,200,230,0.8);min-width:38px;font-size:10.5px;letter-spacing:0.5px}
+  #panel .val{color:rgba(210,225,250,0.9);font-variant-numeric:tabular-nums;min-width:34px;text-align:right}
+  input[type=range]{-webkit-appearance:none;appearance:none;flex:1;height:3px;border-radius:2px;
+    background:linear-gradient(90deg,rgba(120,170,230,0.5),rgba(120,170,230,0.15));outline:none;cursor:pointer}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;
+    background:#bcd8ff;border:1px solid rgba(255,255,255,0.5);box-shadow:0 0 6px rgba(120,170,230,0.6)}
+  input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;background:#bcd8ff;
+    border:1px solid rgba(255,255,255,0.5);box-shadow:0 0 6px rgba(120,170,230,0.6)}
+  button{flex:1;background:rgba(120,160,220,0.14);border:1px solid rgba(120,160,220,0.25);
+    color:#cde;border-radius:6px;padding:5px 10px;font-size:11px;cursor:pointer;transition:background 0.15s}
+  button:hover{background:rgba(120,160,220,0.26)}
+  .chk{display:flex;align-items:center;gap:5px;cursor:pointer;flex:1;font-size:11px;color:rgba(190,210,240,0.85)}
+  .chk input{accent-color:#7ab4ff}
+  #hint{position:fixed;z-index:3;left:18px;bottom:12px;font-size:10px;letter-spacing:0.5px;
+    color:rgba(140,165,200,0.4);pointer-events:none}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="bg"></canvas>
+  <canvas id="fg"></canvas>
+</div>
+<div id="title">The Solar System<small>oblique view · Kepler orbits · relative scale</small></div>
+<div id="panel">
+  <div class="row"><label class="lab">Speed</label>
+    <input id="speed" type="range" min="0.1" max="12" step="0.1" value="1">
+    <span class="val" id="speedVal">1.0×</span></div>
+  <div class="row">
+    <button id="pause">Pause</button>
+    <label class="chk"><input id="labels" type="checkbox" checked> Labels</label></div>
+  <div class="row">
+    <label class="lab">Tilt</label>
+    <input id="tilt" type="range" min="15" max="85" step="1" value="30">
+    <span class="val" id="tiltVal">30°</span></div>
+</div>
+<div id="hint">drag tilt · scroll not needed — everything fits in view</div>
+
+<script>
+"use strict";
+/* ---------- constants & orbital data (J2000) ---------- */
+const ELEV_DEG_DEFAULT = 30;        // viewing elevation above the ecliptic plane (deg)
+const SQUASH_REF        = Math.sin(ELEV_DEG_DEFAULT*Math.PI/180);
+const POWER             = 0.5;       // distance compression exponent (sqrt) so inner planets stay visible
+const BASE_EARTH_SEC    = 6;         // real seconds for one Earth orbit at speed 1x
+const MOON_YEARS        = 0.0748;    // Moon sidereal period in years
+const SS                = 2;         // sprite super-sampling factor for crispness on HiDPI
+const ORBIT_COLOR       = 'rgba(155,180,228,0.22)';
+
+let ELEV_DEG = ELEV_DEG_DEFAULT;
+let SQUASH   = SQUASH_REF;
+
+// a (AU), e, T (yr), longitude of perihelion (deg), mean anomaly at J2000 (deg)
+const PLANETS = [
+  {name:'Mercury', a:0.387098, e:0.205635, T:0.240846, peri:77.46,  M0:91.20,  r:3.0,
+    base:'#9a8a78', patches:[['#6f5e4c',-0.25,0.05,0.24,0.16,0.3],['#6f5e4c',0.22,-0.18,0.15,0.1,-0.2],['#7a6a56',0.05,0.3,0.17,0.12,0.1]]},
+  {name:'Venus',   a:0.723332, e:0.006773, T:0.615198, peri:131.57, M0:276.43, r:5.0,
+    base:'#d9b87a', patches:[['#f0dca0',0.15,0.1,0.38,0.1,0.2],['#e8cf95',-0.2,-0.15,0.34,0.09,-0.3],['#f4e2a8',0.05,-0.25,0.28,0.07,0.1],['#d8b06a',-0.05,0.28,0.3,0.08,0.15]],
+    rim:['rgba(235,210,140,0.30)',1.22]},
+  {name:'Earth',   a:1.000001, e:0.016709, T:1.000017, peri:102.94, M0:253.11, r:5.3,
+    base:'#2d6fb0', land:[['#3a8a4a',-0.18,0.0,0.42,0.26,0.5],['#357a45',0.30,-0.22,0.32,0.2,-0.4],['#2f7a40',0.12,0.34,0.22,0.16,0.2],['#4a9a55',-0.32,0.26,0.18,0.12,0.3]],
+    clouds:[['#f2f6fb',0.22,-0.06,0.34,0.09,0.25],['#eef4fa',-0.18,0.24,0.3,0.08,-0.2],['#f4f8fc',0.05,-0.3,0.26,0.06,0.1]],
+    caps:[['top',0.55,'#eef4f8'],['bottom',0.42,'#eef4f8']], rim:['rgba(110,180,255,0.36)',1.3]},
+  {name:'Mars',    a:1.523679, e:0.093405, T:1.880848, peri:336.06, M0:42.54,  r:3.8,
+    base:'#c1502e', patches:[['#8a3818',0.14,0.12,0.24,0.17,0.2],['#9a3a18',-0.24,-0.05,0.22,0.14,-0.3],['#7a2e10',0.0,0.32,0.2,0.1,0.1]],
+    caps:[['top',0.5,'#f2ece2']], rim:['rgba(210,120,70,0.30)',1.26]},
+  {name:'Jupiter', a:5.20260,  e:0.048498, T:11.862,   peri:14.27,  M0:5.6,    r:13.0,
+    base:'#d8b88a', bands:[['#c49a5a',0,0.1],['#e8d4a0',0.1,0.2],['#b8884a',0.2,0.26],['#e0c890',0.26,0.34],['#a87838',0.34,0.41],['#d8b878',0.41,0.49],['#bf9858',0.49,0.56],['#e8d8a8',0.56,0.64],['#a87838',0.64,0.71],['#d6b886',0.71,0.8],['#9a6a28',0.8,0.87],['#caa870',0.87,1.0]],
+    spot:['#b8502e',0.22,0.13,0.17,0.08], rim:['rgba(220,190,140,0.22)',1.16]},
+  {name:'Saturn',  a:9.55491,  e:0.055508, T:29.4571,  peri:93.06,  M0:224.0,  r:11.0,
+    base:'#e3d4a8', bands:[['#d8c490',0,0.1],['#ece0b8',0.1,0.2],['#cdb878',0.2,0.28],['#ead8a0',0.28,0.38],['#d4be84',0.38,0.48],['#e8d8a0',0.48,0.6],['#cbb674',0.6,0.72],['#e0cc94',0.72,1.0]],
+    rings:true, rim:['rgba(225,205,150,0.22)',1.14]},
+  {name:'Uranus',  a:19.2184,  e:0.046381, T:84.011,   peri:173.01, M0:315.0,  r:8.0,
+    base:'#a8d8e0', bands:[['#b8e0e8',0,0.3],['#98c8d8',0.3,0.55],['#a8d4e0',0.55,0.75],['#88b8c8',0.75,1.0]],
+    rim:['rgba(170,220,235,0.30)',1.2]},
+  {name:'Neptune', a:30.069,   e:0.0086,   T:164.79,   peri:48.1,   M0:69.0,   r:7.8,
+    base:'#3a5fcd', bands:[['#4a6fdb',0,0.3],['#3050b5',0.3,0.5],['#3a5fcd',0.5,0.72],['#2848a5',0.72,1.0]],
+    spot:['#1e3890',0.20,-0.16,0.15,0.08], rim:['rgba(120,160,230,0.30)',1.2]},
+];
+
+/* ---------- runtime state ---------- */
+let bg, fg, fctx;
+let W, H, dpr, cx, cy, scale = 1;
+let simYears = 0, speed = 1, paused = false, showLabels = true;
+let lastT = 0;
+let sunSprite, lightMask;
+let beltInR = 0, beltOutR = 0;
+
+/* ---------- math ---------- */
+function solveKepler(M, e){
+  M = M - 2*Math.PI*Math.floor(M/(2*Math.PI));
+  let E = M + e*Math.sin(M);
+  for(let i=0;i<5;i++){ const f=E-e*Math.sin(E)-M; E -= f/(1-e*Math.cos(E)); }
+  return E;
+}
+function posOf(p){
+  const M = (2*Math.PI/p.T)*simYears + p.M0R;
+  const E = solveKepler(M, p.e);
+  const x = p.aScreen*(Math.cos(E)-p.e);
+  const y = p.bScreen*Math.sin(E);
+  const cw=p.cw, sw=p.sw;
+  const xr = x*cw - y*sw;
+  const yr = x*sw + y*cw;
+  return {x: cx+xr, y: cy-yr*SQUASH, depth: yr};
+}
+
+/* ---------- sprite builders ---------- */
+function buildSurface(cfg){
+  const r = cfg.r, pad = Math.max(2.6, r*0.55);
+  const disp = (r+pad)*2;
+  const px = Math.ceil(disp*SS);
+  const c = document.createElement('canvas'); c.width=c.height=px;
+  const g = c.getContext('2d');
+  const cxp=px/2, cyp=px/2, R=r*SS;
+  // atmospheric / limb rim halo (drawn first, base will cover its inner part)
+  if(cfg.rim){
+    const [col,rf]=cfg.rim;
+    const rg=g.createRadialGradient(cxp,cyp,R*0.97, cxp,cyp,R*rf);
+    rg.addColorStop(0,col); rg.addColorStop(1,'rgba(0,0,0,0)');
+    g.fillStyle=rg; g.beginPath(); g.arc(cxp,cyp,R*rf,0,2*Math.PI); g.fill();
+  }
+  g.save(); g.beginPath(); g.arc(cxp,cyp,R,0,2*Math.PI); g.clip();
+  g.fillStyle=cfg.base; g.fillRect(cxp-R,cyp-R,2*R,2*R);
+  if(cfg.bands){
+    for(const b of cfg.bands){ g.fillStyle=b[0]; g.fillRect(cxp-R, cyp-R+2*R*b[1], 2*R, 2*R*(b[2]-b[1])); }
+  }
+  const drawEll=(arr)=>{ g.fillStyle=arr[0]; g.beginPath();
+    g.ellipse(cxp+arr[1]*R, cyp+arr[2]*R, arr[3]*R, arr[4]*R, arr[5]?arr[5]*Math.PI:0, 0, 2*Math.PI); g.fill(); };
+  if(cfg.land)    for(const p of cfg.land)    drawEll(p);
+  if(cfg.patches) for(const p of cfg.patches) drawEll(p);
+  if(cfg.clouds)  for(const p of cfg.clouds)  drawEll(p);
+  if(cfg.spot){ const s=cfg.spot; g.fillStyle=s[0]; g.beginPath();
+    g.ellipse(cxp+s[1]*R, cyp+s[2]*R, s[3]*R, s[4]*R, 0,0,2*Math.PI); g.fill(); }
+  if(cfg.caps){
+    for(const cp of cfg.caps){ g.fillStyle=cp[2]; g.beginPath();
+      const cy2 = cp[0]==='top' ? cyp-R : cyp+R;
+      g.ellipse(cxp, cy2, cp[1]*R, cp[1]*R*0.55, 0,0,2*Math.PI); g.fill(); }
+  }
+  g.restore();
+  c._disp=disp;
+  return c;
+}
+function buildSunSprite(){
+  const glowR=44, coreR=12, disp=glowR*2;
+  const px=Math.ceil(disp*SS);
+  const c=document.createElement('canvas'); c.width=c.height=px;
+  const g=c.getContext('2d');
+  const cxp=px/2, cyp=px/2, GR=glowR*SS, CR=coreR*SS;
+  const og=g.createRadialGradient(cxp,cyp,CR*0.4, cxp,cyp,GR);
+  og.addColorStop(0,'rgba(255,248,212,0.96)');
+  og.addColorStop(0.12,'rgba(255,226,134,0.82)');
+  og.addColorStop(0.33,'rgba(255,178,58,0.42)');
+  og.addColorStop(0.62,'rgba(255,132,26,0.15)');
+  og.addColorStop(1,'rgba(255,100,0,0)');
+  g.fillStyle=og; g.beginPath(); g.arc(cxp,cyp,GR,0,2*Math.PI); g.fill();
+  const cg=g.createRadialGradient(cxp-CR*0.22,cyp-CR*0.22,CR*0.08, cxp,cyp,CR);
+  cg.addColorStop(0,'rgba(255,255,253,1)');
+  cg.addColorStop(0.55,'rgba(255,243,192,1)');
+  cg.addColorStop(1,'rgba(255,206,96,1)');
+  g.fillStyle=cg; g.beginPath(); g.arc(cxp,cyp,CR,0,2*Math.PI); g.fill();
+  c._disp=disp;
+  return c;
+}
+function buildLightMask(){
+  const R=64, px=R*2;
+  const c=document.createElement('canvas'); c.width=c.height=px;
+  const g=c.getContext('2d');
+  const cxp=R, cyp=R;
+  g.save(); g.beginPath(); g.arc(cxp,cyp,R,0,2*Math.PI); g.clip();
+  // terminator: dark on far (-x) side, transparent on lit (+x) side
+  const tg=g.createLinearGradient(cxp-R,0, cxp+R,0);
+  tg.addColorStop(0,'rgba(0,0,0,0.62)'); tg.addColorStop(0.5,'rgba(0,0,0,0.0)'); tg.addColorStop(1,'rgba(0,0,0,0.0)');
+  g.fillStyle=tg; g.fillRect(0,0,px,px);
+  // limb darkening all around the edge
+  const lg=g.createRadialGradient(cxp,cyp,R*0.55, cxp,cyp,R);
+  lg.addColorStop(0,'rgba(0,0,0,0)'); lg.addColorStop(1,'rgba(0,0,0,0.42)');
+  g.fillStyle=lg; g.fillRect(0,0,px,px);
+  // specular highlight on the lit side
+  const hl=g.createRadialGradient(cxp+0.42*R, cyp-0.32*R, R*0.04, cxp+0.42*R, cyp-0.32*R, R*0.72);
+  hl.addColorStop(0,'rgba(255,250,235,0.6)'); hl.addColorStop(0.4,'rgba(255,250,235,0.12)'); hl.addColorStop(1,'rgba(255,250,235,0)');
+  g.fillStyle=hl; g.fillRect(0,0,px,px);
+  g.restore();
+  return c;
+}
+
+/* ---------- starfield + asteroid belt (background canvas, drawn once) ---------- */
+function buildStarfield(){
+  const bw=bg.width, bh=bg.height;
+  const bx=bg.getContext('2d');
+  const bgg=bx.createRadialGradient(bw/2,bh*0.42,0, bw/2,bh/2, Math.max(bw,bh)*0.75);
+  bgg.addColorStop(0,'#0c1224'); bgg.addColorStop(0.6,'#070b16'); bgg.addColorStop(1,'#03050c');
+  bx.fillStyle=bgg; bx.fillRect(0,0,bw,bh);
+  // subtle milky band
+  bx.save(); bx.translate(bw/2,bh/2); bx.rotate(-0.32);
+  const mb=bx.createLinearGradient(0,-bh*0.12,0,bh*0.12);
+  mb.addColorStop(0,'rgba(0,0,0,0)'); mb.addColorStop(0.5,'rgba(120,130,170,0.05)'); mb.addColorStop(1,'rgba(0,0,0,0)');
+  bx.fillStyle=mb; bx.fillRect(-bw, -bh*0.12, bw*2, bh*0.24); bx.restore();
+  // stars
+  const n=Math.floor(bw*bh/3200);
+  for(let i=0;i<n;i++){
+    const x=Math.random()*bw, y=Math.random()*bh;
+    const b=Math.random();
+    let rad, a, col;
+    if(b<0.78){ rad=0.55*dpr; a=0.25+Math.random()*0.4; col='225,235,255'; }
+    else if(b<0.95){ rad=0.85*dpr; a=0.5+Math.random()*0.4; col=Math.random()<0.5?'230,240,255':'255,235,210'; }
+    else { rad=1.3*dpr; a=0.7+Math.random()*0.3; col=Math.random()<0.5?'255,250,235':'210,225,255'; }
+    bx.fillStyle=`rgba(${col},${a})`;
+    bx.beginPath(); bx.arc(x,y,rad,0,2*Math.PI); bx.fill();
+    if(b>=0.95){ // faint cross glint on bright stars
+      bx.fillStyle=`rgba(${col},${a*0.25})`;
+      bx.fillRect(x-rad*2.2, y-0.4*dpr, rad*4.4, 0.8*dpr);
+      bx.fillRect(x-0.4*dpr, y-rad*2.2, 0.8*dpr, rad*4.4);
+    }
+  }
+  // asteroid belt (between Mars & Jupiter), in the ecliptic plane
+  const nA=460;
+  for(let i=0;i<nA;i++){
+    const t=Math.pow(Math.random(),0.6);
+    const rr=(beltInR + (beltOutR-beltInR)*t);
+    const ang=Math.random()*2*Math.PI;
+    const X=(cx + rr*Math.cos(ang))*dpr;
+    const Y=(cy - rr*Math.sin(ang)*SQUASH)*dpr;
+    const a=0.16+Math.random()*0.42;
+    bx.fillStyle=`rgba(170,155,128,${a})`;
+    bx.beginPath(); bx.arc(X,Y,(0.4+Math.random()*0.4)*dpr,0,2*Math.PI); bx.fill();
+  }
+}
+
+/* ---------- orbits (Path2D, rebuilt on resize) ---------- */
+function buildOrbits(){
+  const margin=62;
+  const availW=W/2-margin, availH=H/2-margin;
+  const nep=PLANETS.find(p=>p.name==='Neptune');
+  const maxA=Math.min(availW/(1+nep.e), availH/(Math.sqrt(1-nep.e*nep.e)*SQUASH))*0.97;
+  scale=maxA/Math.pow(nep.a,POWER);
+  beltInR=scale*Math.pow(2.1,POWER);   // ~2.1 AU
+  beltOutR=scale*Math.pow(3.3,POWER);  // ~3.3 AU
+  for(const p of PLANETS){
+    const a=scale*Math.pow(p.a,POWER);
+    p.aScreen=a; p.bScreen=a*Math.sqrt(1-p.e*p.e);
+    p.cw=Math.cos(p.periR); p.sw=Math.sin(p.periR);
+    const path=new Path2D();
+    const N=220, cw=p.cw, sw=p.sw;
+    for(let i=0;i<=N;i++){
+      const E=(i/N)*2*Math.PI;
+      const x=a*(Math.cos(E)-p.e), y=p.bScreen*Math.sin(E);
+      const xr=x*cw-y*sw, yr=x*sw+y*cw;
+      const sx=cx+xr, sy=cy-yr*SQUASH;
+      if(i===0) path.moveTo(sx,sy); else path.lineTo(sx,sy);
+    }
+    path.closePath();
+    p.orbitPath=path;
+  }
+}
+
+/* ---------- drawing ---------- */
+function drawSun(){
+  const pulse=1+0.028*Math.sin(simYears*7.0);
+  const disp=sunSprite._disp*pulse;
+  fctx.drawImage(sunSprite, cx-disp/2, cy-disp/2, disp, disp);
+}
+function drawMoon(x,y){
+  fctx.fillStyle='#b8b4ac';
+  fctx.beginPath(); fctx.arc(x,y,1.4,0,2*Math.PI); fctx.fill();
+}
+function drawRings(p,pos,half){
+  const outer=p.r*2.25, outerY=outer*SQUASH;
+  const bands=[
+    {r:1.00,w:2.4,a:0.58},{r:0.94,w:1.7,a:0.45},{r:0.88,w:0.5,a:0.10},
+    {r:0.82,w:2.1,a:0.52},{r:0.74,w:1.5,a:0.4},{r:0.66,w:1.0,a:0.26},{r:0.59,w:0.6,a:0.16}
+  ];
+  fctx.lineCap='butt';
+  for(const b of bands){
+    const rx=outer*b.r, ry=outerY*b.r;
+    fctx.beginPath();
+    if(half==='back') fctx.ellipse(pos.x,pos.y,rx,ry,0,Math.PI,2*Math.PI);
+    else fctx.ellipse(pos.x,pos.y,rx,ry,0,0,Math.PI);
+    fctx.strokeStyle=`rgba(232,212,160,${b.a})`;
+    fctx.lineWidth=b.w; fctx.stroke();
+  }
+}
+function drawPlanet(p,pos){
+  const r=p.r;
+  if(p.rings) drawRings(p,pos,'back');
+  let moon=null;
+  if(p.name==='Earth'){
+    const ma=2*Math.PI*simYears/MOON_YEARS;
+    moon={lx:9.5*Math.cos(ma), ly:9.5*Math.sin(ma)};
+    moon.sx=pos.x+moon.lx; moon.sy=pos.y-moon.ly*SQUASH;
+    if(moon.ly>0) drawMoon(moon.sx,moon.sy);   // far side -> behind Earth
+  }
+  // surface (un-rotated: keeps bands horizontal & poles vertical, physically correct)
+  const d=p.surface._disp;
+  fctx.drawImage(p.surface, pos.x-d/2, pos.y-d/2, d, d);
+  // directional lighting toward the Sun
+  fctx.save();
+  fctx.translate(pos.x,pos.y);
+  fctx.rotate(Math.atan2(cy-pos.y, cx-pos.x));
+  fctx.drawImage(lightMask, -r, -r, 2*r, 2*r);
+  fctx.restore();
+  if(p.name==='Earth' && moon && moon.ly<=0) drawMoon(moon.sx,moon.sy);
+  if(p.rings) drawRings(p,pos,'front');
+}
+function drawLabel(p,pos){
+  const tx=pos.x+p.r+7, ty=pos.y;
+  fctx.font='11px system-ui,sans-serif';
+  fctx.textBaseline='middle';
+  fctx.fillStyle='rgba(0,0,0,0.55)';
+  fctx.fillText(p.name, tx+1, ty+1);
+  fctx.fillStyle='rgba(208,225,250,0.82)';
+  fctx.fillText(p.name, tx, ty);
+}
+function draw(){
+  fctx.clearRect(0,0,W,H);
+  // orbits
+  fctx.lineWidth=1; fctx.strokeStyle=ORBIT_COLOR;
+  for(const p of PLANETS) fctx.stroke(p.orbitPath);
+  // sun (under planets)
+  drawSun();
+  // planets sorted by depth (far first) for correct layering
+  const list=PLANETS.map(p=>{const pos=posOf(p); return {p,pos};});
+  list.sort((a,b)=>b.pos.depth-a.pos.depth);
+  for(const it of list) drawPlanet(it.p, it.pos);
+  if(showLabels) for(const it of list) drawLabel(it.p, it.pos);
+}
+
+/* ---------- loop ---------- */
+function loop(now){
+  let dt=(now-lastT)/1000; lastT=now;
+  if(dt>0.05) dt=0.05;
+  if(!paused) simYears += dt*speed/BASE_EARTH_SEC;
+  draw();
+  requestAnimationFrame(loop);
+}
+
+/* ---------- resize & init ---------- */
+function resize(){
+  dpr=Math.min(window.devicePixelRatio||1, 2);
+  W=window.innerWidth; H=window.innerHeight;
+  cx=W/2; cy=H/2;
+  bg.width=Math.floor(W*dpr); bg.height=Math.floor(H*dpr);
+  bg.style.width=W+'px'; bg.style.height=H+'px';
+  fg.width=Math.floor(W*dpr); fg.height=Math.floor(H*dpr);
+  fg.style.width=W+'px'; fg.style.height=H+'px';
+  fctx.setTransform(dpr,0,0,dpr,0,0);
+  buildOrbits();
+  buildStarfield();
+}
+function setupUI(){
+  const sp=document.getElementById('speed'), sv=document.getElementById('speedVal');
+  sp.addEventListener('input',()=>{ speed=parseFloat(sp.value); sv.textContent=speed.toFixed(1)+'×'; });
+  const pb=document.getElementById('pause');
+  pb.addEventListener('click',()=>{ paused=!paused; pb.textContent=paused?'Play':'Pause'; });
+  const lb=document.getElementById('labels');
+  lb.addEventListener('change',()=>{ showLabels=lb.checked; });
+  const tl=document.getElementById('tilt'), tv=document.getElementById('tiltVal');
+  tl.addEventListener('input',()=>{ ELEV_DEG=parseFloat(tl.value); SQUASH=Math.sin(ELEV_DEG*Math.PI/180);
+    tv.textContent=ELEV_DEG+'°'; buildOrbits(); buildStarfield(); });
+  // drag to tilt on the canvas
+  let dragging=false, startY=0, startTilt=30;
+  fg.addEventListener('pointerdown',e=>{ dragging=true; startY=e.clientY; startTilt=ELEV_DEG;
+    fg.setPointerCapture(e.pointerId); });
+  fg.addEventListener('pointermove',e=>{ if(!dragging) return;
+    const d=(e.clientY-startY)/H*90; let t=startTilt-d; t=Math.max(15,Math.min(85,t));
+    ELEV_DEG=t; SQUASH=Math.sin(ELEV_DEG*Math.PI/180); tl.value=Math.round(t);
+    tv.textContent=Math.round(t)+'°'; });
+  fg.addEventListener('pointerup',e=>{ dragging=false; });
+  fg.addEventListener('pointerleave',e=>{ dragging=false; });
+}
+function init(){
+  for(const p of PLANETS){
+    p.periR=p.peri*Math.PI/180;
+    p.M0R =p.M0 *Math.PI/180;
+  }
+  sunSprite=buildSunSprite();
+  lightMask=buildLightMask();
+  for(const p of PLANETS) p.surface=buildSurface(p);
+  bg=document.getElementById('bg'); fg=document.getElementById('fg');
+  fctx=fg.getContext('2d');
+  resize();
+  setupUI();
+  lastT=performance.now();
+  requestAnimationFrame(loop);
+}
+window.addEventListener('resize', resize);
+window.addEventListener('load', init);
+</script>
+</body>
+</html>

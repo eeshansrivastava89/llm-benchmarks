@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/sakura/qwen3-6-35b-a3b-mtp-8a33bb4733/2026-05-18T07-42-04-595Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

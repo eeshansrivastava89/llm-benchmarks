@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/macro-wildflower-meadow/deepseek-flash/2026-10-17T22-03-47-923Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

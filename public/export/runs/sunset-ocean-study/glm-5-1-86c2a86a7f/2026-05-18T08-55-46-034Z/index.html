@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ocean Sunset</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0a0a1a; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+// ── Setup ──
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H, horizonY, t = 0;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  horizonY = H * 0.52;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ── Utility ──
+function lerp(a, b, t) { return a + (b - a) * t; }
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function fract(x) { return x - Math.floor(x); }
+function smoothstep(edge0, edge1, x) {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+// ── Draw sky gradient ──
+function drawSky() {
+  // Gradient from deep blue at top to warm amber at horizon
+  const g = ctx.createLinearGradient(0, 0, 0, horizonY + 10);
+  g.addColorStop(0, '#0b0b2e');
+  g.addColorStop(0.15, '#1a1045');
+  g.addColorStop(0.35, '#3b1854');
+  g.addColorStop(0.55, '#8a2a4a');
+  g.addColorStop(0.72, '#c44e3d');
+  g.addColorStop(0.85, '#e8864a');
+  g.addColorStop(0.95, '#f5b861');
+  g.addColorStop(1.0, '#fcd98a');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, horizonY + 10);
+}
+
+// ── Draw sun ──
+function drawSun() {
+  const sunX = W * 0.5;
+  const sunR = Math.min(W, H) * 0.065;
+  // Sun center: 1/3 above horizon, 2/3 below
+  const sunCenterY = horizonY + sunR * (2/3 - 1/3);
+
+  // Glow layers
+  for (let i = 8; i >= 0; i--) {
+    const r = sunR * (1 + i * 0.8);
+    const alpha = 0.025 + (8 - i) * 0.018;
+    const grd = ctx.createRadialGradient(sunX, sunCenterY, 0, sunX, sunCenterY, r);
+    grd.addColorStop(0, `rgba(255,220,140,${alpha})`);
+    grd.addColorStop(0.4, `rgba(255,160,80,${alpha * 0.5})`);
+    grd.addColorStop(1, 'rgba(255,100,50,0)');
+    ctx.fillStyle = grd;
+    ctx.fillRect(sunX - r, Math.max(0, sunCenterY - r), r * 2, r * 2);
+  }
+
+  // Sun disk
+  const diskG = ctx.createRadialGradient(sunX, sunCenterY - sunR * 0.2, 0, sunX, sunCenterY, sunR);
+  diskG.addColorStop(0, '#fffce8');
+  diskG.addColorStop(0.35, '#ffe8a8');
+  diskG.addColorStop(0.7, '#ffb850');
+  diskG.addColorStop(1, '#ff8a40');
+  ctx.save();
+  // Clip to above-horizon so sun disk doesn't bleed into water
+  ctx.beginPath();
+  ctx.rect(0, 0, W, horizonY);
+  ctx.clip();
+  ctx.beginPath();
+  ctx.arc(sunX, sunCenterY, sunR, 0, Math.PI * 2);
+  ctx.fillStyle = diskG;
+  ctx.fill();
+  ctx.restore();
+
+  // Horizon glow (bright band at horizon)
+  const hGlow = ctx.createLinearGradient(0, horizonY - H * 0.02, 0, horizonY + H * 0.02);
+  hGlow.addColorStop(0, 'rgba(255,200,100,0)');
+  hGlow.addColorStop(0.35, 'rgba(255,200,100,0.35)');
+  hGlow.addColorStop(0.5, 'rgba(255,220,150,0.5)');
+  hGlow.addColorStop(0.65, 'rgba(255,200,100,0.35)');
+  hGlow.addColorStop(1, 'rgba(255,200,100,0)');
+  ctx.fillStyle = hGlow;
+  ctx.fillRect(0, horizonY - H * 0.02, W, H * 0.04);
+
+  return { sunX, sunCenterY, sunR };
+}
+
+// ── Sun rays ──
+function drawSunRays(sunX, sunCenterY) {
+  const numRays = 14;
+  ctx.save();
+  for (let i = 0; i < numRays; i++) {
+    const angle = (i / numRays) * Math.PI - Math.PI / 2 + Math.sin(t * 0.15 + i * 1.3) * 0.06;
+    const len = H * (0.25 + 0.15 * Math.sin(t * 0.2 + i * 2.1));
+    const width = W * (0.02 + 0.01 * Math.sin(t * 0.3 + i));
+
+    ctx.save();
+    ctx.translate(sunX, sunCenterY);
+    ctx.rotate(angle);
+    const rg = ctx.createLinearGradient(0, 0, len, 0);
+    const pulse = 0.5 + 0.5 * Math.sin(t * 0.25 + i * 0.9);
+    rg.addColorStop(0, `rgba(255,210,130,${0.06 * pulse})`);
+    rg.addColorStop(0.3, `rgba(255,180,100,${0.04 * pulse})`);
+    rg.addColorStop(1, 'rgba(255,150,80,0)');
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.moveTo(0, -width / 2);
+    ctx.lineTo(len, 0);
+    ctx.lineTo(0, width / 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// ── Clouds ──
+function drawClouds() {
+  // Several cloud layers near horizon
+  const clouds = [
+    { y: horizonY - H * 0.2, count: 4, scale: 1.4, speed: 0.006 },
+    { y: horizonY - H * 0.11, count: 6, scale: 0.9, speed: 0.01 },
+    { y: horizonY - H * 0.045, count: 5, scale: 1.6, speed: 0.005 },
+  ];
+
+  clouds.forEach(layer => {
+    for (let i = 0; i < layer.count; i++) {
+      const baseX = ((i / layer.count) * W * 1.5 - W * 0.25 + t * layer.speed * W + i * 137) % (W * 1.5) - W * 0.25;
+      const cy = layer.y + Math.sin(i * 2.7) * H * 0.015;
+      const cw = W * (0.1 + 0.08 * Math.sin(i * 1.9)) * layer.scale;
+      const ch = H * (0.006 + 0.003 * Math.sin(i * 3.1)) * layer.scale;
+
+      drawCloudBlob(baseX, cy, cw, ch, layer.y);
+    }
+  });
+}
+
+function drawCloudBlob(cx, cy, w, h, horizY) {
+  // Glowing top edge, darker underside
+  // Use a horizontal ellipse with gradient fill
+  ctx.save();
+
+  // Dark underside
+  const darkG = ctx.createLinearGradient(cx, cy - h, cx, cy + h * 2);
+  darkG.addColorStop(0, 'rgba(60,30,50,0.25)');
+  darkG.addColorStop(1, 'rgba(30,15,35,0.1)');
+  ctx.fillStyle = darkG;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + h * 0.5, w / 2, h * 2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Bright glowing top edge
+  const glowG = ctx.createLinearGradient(cx, cy - h * 1.5, cx, cy);
+  glowG.addColorStop(0, 'rgba(255,200,120,0)');
+  glowG.addColorStop(0.3, `rgba(255,190,110,${0.15 + 0.05 * Math.sin(t * 0.4)})`);
+  glowG.addColorStop(0.7, `rgba(255,170,90,${0.12 + 0.04 * Math.sin(t * 0.5)})`);
+  glowG.addColorStop(1, 'rgba(200,100,60,0)');
+  ctx.fillStyle = glowG;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy - h * 0.3, w / 2, h * 1.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Core body (semi-transparent for stretched look)
+  const coreG = ctx.createLinearGradient(cx, cy - h, cx, cy + h);
+  coreG.addColorStop(0, 'rgba(180,110,80,0.08)');
+  coreG.addColorStop(0.5, 'rgba(100,50,60,0.12)');
+  coreG.addColorStop(1, 'rgba(40,20,40,0.06)');
+  ctx.fillStyle = coreG;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, w / 2, h, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+// ── Ocean base gradient ──
+function drawOceanBase(sunX) {
+  const g = ctx.createLinearGradient(0, horizonY, 0, H);
+  // Warm near sun fading to deep blue-violet in foreground
+  g.addColorStop(0, '#c87848');
+  g.addColorStop(0.06, '#9a5545');
+  g.addColorStop(0.15, '#5a3055');
+  g.addColorStop(0.3, '#302458');
+  g.addColorStop(0.5, '#1e1848');
+  g.addColorStop(0.75, '#121038');
+  g.addColorStop(1, '#080a20');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, horizonY, W, H - horizonY);
+}
+
+// ── Shimmering reflection path ──
+function drawShimmerPath(sunX) {
+  // Bright vertical band from sun down to foreground
+  const pathW = W * 0.15;
+  const segments = 80;
+
+  for (let i = 0; i < segments; i++) {
+    const frac = i / segments;
+    const y = horizonY + frac * (H - horizonY);
+    const wobble = Math.sin(frac * 14 + t * 1.8) * pathW * 0.35 * frac;
+    const segW = pathW * (0.4 + 0.6 * frac) * (0.7 + 0.3 * Math.sin(frac * 10 + t * 1.2));
+    const alpha = (1 - frac * 0.7) * (0.18 + 0.1 * Math.sin(frac * 18 + t * 2.5));
+
+    const rg = ctx.createRadialGradient(sunX + wobble, y, 0, sunX + wobble, y, segW);
+    rg.addColorStop(0, `rgba(255,225,170,${alpha})`);
+    rg.addColorStop(0.4, `rgba(255,190,110,${alpha * 0.5})`);
+    rg.addColorStop(1, 'rgba(255,150,80,0)');
+    ctx.fillStyle = rg;
+    ctx.fillRect(sunX + wobble - segW, y - 4, segW * 2, 8);
+  }
+}
+
+// ── Rolling waves ──
+function drawWaves() {
+  const numWaves = 18;
+  for (let i = 0; i < numWaves; i++) {
+    const frac = i / numWaves;
+    const y = horizonY + frac * (H - horizonY) * 0.95;
+    const waveH = (2 + frac * 8) * (H / 600);
+    const speed = 0.3 + frac * 0.6;
+    const phase = t * speed;
+
+    // Build wave path
+    ctx.beginPath();
+    ctx.moveTo(-10, y);
+    const segments = 80;
+    for (let s = 0; s <= segments; s++) {
+      const sx = (s / segments) * (W + 20) - 10;
+      const wave1 = Math.sin(sx * 0.005 + phase + i * 0.7) * waveH;
+      const wave2 = Math.sin(sx * 0.012 + phase * 1.3 + i) * waveH * 0.3;
+      const wave3 = Math.sin(sx * 0.025 + phase * 0.7 + i * 1.5) * waveH * 0.1;
+      ctx.lineTo(sx, y + wave1 + wave2 + wave3);
+    }
+    ctx.lineTo(W + 10, H + 10);
+    ctx.lineTo(-10, H + 10);
+    ctx.closePath();
+
+    // Color: warmer near horizon, cooler blue-violet in foreground
+    const r = Math.round(lerp(130, 10, frac));
+    const g = Math.round(lerp(60, 12, frac));
+    const b = Math.round(lerp(65, 60, frac));
+    const a = 0.05 + frac * 0.09;
+    ctx.fillStyle = `rgba(${r},${g},${b},${a})`;
+    ctx.fill();
+  }
+}
+
+// ── Small ripples ──
+function drawRipples() {
+  const count = 120;
+  for (let i = 0; i < count; i++) {
+    const seed = i * 137.508;
+    const frac = fract(seed * 0.37);
+    const x = fract(seed * 0.618) * W;
+    const y = horizonY + frac * (H - horizonY) * 0.9 + 10;
+    const rippleW = 8 + frac * 25;
+    const phase = t * (0.5 + frac);
+    const alpha = 0.04 + 0.04 * Math.sin(phase + seed);
+
+    // Warmer near horizon, cooler in foreground
+    const rr = Math.round(lerp(255, 120, frac));
+    const rg = Math.round(lerp(200, 140, frac));
+    const rb = Math.round(lerp(160, 200, frac));
+    ctx.strokeStyle = `rgba(${rr},${rg},${rb},${alpha})`;
+    ctx.lineWidth = 0.5 + frac * 0.5;
+    ctx.beginPath();
+    ctx.ellipse(x + Math.sin(phase * 0.5 + seed) * 5, y, rippleW, 1.5 + frac, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
+
+// ── Reflected highlights on wave crests ──
+function drawWaveHighlights(sunX) {
+  const count = 50;
+  for (let i = 0; i < count; i++) {
+    const frac = (i + 0.5) / count;
+    const y = horizonY + frac * (H - horizonY);
+    const drift = Math.sin(t * 0.4 + i * 1.1) * W * 0.02;
+    const x = sunX + drift + (Math.sin(i * 2.3) * W * 0.35);
+    const wobble = Math.sin(t * 0.8 + i * 0.7);
+    const size = 2 + frac * 7;
+    const alpha = (0.18 - frac * 0.12) * (0.5 + 0.5 * wobble);
+
+    if (alpha > 0.01) {
+      ctx.fillStyle = `rgba(255,235,190,${alpha})`;
+      ctx.beginPath();
+      ctx.ellipse(x, y, size * 2.5, size * 0.35, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+// ── Specular sparkles near sun reflection ──
+function drawSparkles(sunX) {
+  const count = 25;
+  for (let i = 0; i < count; i++) {
+    const frac = 0.05 + fract(i * 0.618 + 0.3) * 0.7;
+    const y = horizonY + frac * (H - horizonY);
+    const xSpread = (0.5 - frac) * 1.5;
+    const x = sunX + (Math.sin(i * 3.7 + t * 0.3) * xSpread * W * 0.5);
+    const flicker = Math.sin(t * 3.5 + i * 7.3) * 0.5 + 0.5;
+    const alpha = flicker * (1 - frac) * 0.25;
+
+    if (alpha > 0.05) {
+      const s = 1.5 + flicker * 2;
+      ctx.fillStyle = `rgba(255,255,230,${alpha})`;
+      ctx.beginPath();
+      ctx.arc(x, y, s, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+// ── Foam accents on a few wave crests ──
+function drawFoam() {
+  const foamWaves = [3, 6, 11, 15];
+  foamWaves.forEach(i => {
+    const frac = i / 18;
+    const y = horizonY + frac * (H - horizonY) * 0.95;
+    const phase = t * (0.3 + frac * 0.6);
+
+    for (let s = 0; s < 12; s++) {
+      const sx = fract(s * 0.618 + 0.1) * W;
+      const waveY = y + Math.sin(sx * 0.005 + phase + i * 0.7) * (2 + frac * 8) * (H / 600);
+      const pulse = Math.sin(t * 1.2 + s * 0.9 + i) * 0.5 + 0.5;
+      const alpha = pulse * 0.12 * (1 - frac);
+      const size = 3 + frac * 4;
+
+      if (alpha > 0.01) {
+        ctx.fillStyle = `rgba(255,255,240,${alpha})`;
+        ctx.beginPath();
+        ctx.ellipse(sx, waveY - size * 0.3, size * 1.5, size * 0.3, Math.sin(sx * 0.01) * 0.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  });
+}
+
+// ── Sun reflection in water (the part below horizon) ──
+function drawSunReflectionWater(sunX, sunCenterY, sunR) {
+  // Bright reflected column below the sun
+  const segments = 14;
+
+  for (let i = 0; i < segments; i++) {
+    const frac = i / segments;
+    const y = horizonY + frac * (H - horizonY) * 0.35;
+    const wobble = Math.sin(y * 0.025 + t * 1.8) * (4 + frac * 12);
+    const spread = sunR * (1.2 + frac * 3.5);
+    const alpha = (1 - frac) * 0.22;
+
+    const rg = ctx.createRadialGradient(sunX + wobble, y, 0, sunX + wobble, y, spread);
+    rg.addColorStop(0, `rgba(255,230,170,${alpha})`);
+    rg.addColorStop(0.4, `rgba(255,180,100,${alpha * 0.5})`);
+    rg.addColorStop(1, 'rgba(255,130,60,0)');
+    ctx.fillStyle = rg;
+    ctx.fillRect(sunX + wobble - spread, y - spread * 0.3, spread * 2, spread * 0.6);
+  }
+}
+
+// ── Atmospheric haze near horizon ──
+function drawAtmosphericHaze() {
+  // Soft misty band around the horizon line
+  const bandH = H * 0.06;
+  const g = ctx.createLinearGradient(0, horizonY - bandH, 0, horizonY + bandH);
+  g.addColorStop(0, 'rgba(255,210,160,0)');
+  g.addColorStop(0.3, 'rgba(255,210,160,0.04)');
+  g.addColorStop(0.5, 'rgba(255,220,170,0.07)');
+  g.addColorStop(0.7, 'rgba(255,210,160,0.04)');
+  g.addColorStop(1, 'rgba(255,210,160,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, horizonY - bandH, W, bandH * 2);
+}
+
+// ── Subtle vignette ──
+function drawVignette() {
+  const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);
+  g.addColorStop(0, 'rgba(0,0,0,0)');
+  g.addColorStop(1, 'rgba(0,0,10,0.35)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+}
+
+// ── Ambient color shift animation ──
+function drawColorShift() {
+  // Subtle warm-cool oscillation overlay on water
+  const pulse = Math.sin(t * 0.1) * 0.5 + 0.5;
+  const g = ctx.createLinearGradient(0, horizonY, 0, H);
+  g.addColorStop(0, `rgba(255,180,100,${0.03 * pulse})`);
+  g.addColorStop(0.35, 'rgba(0,0,0,0)');
+  g.addColorStop(0.7, `rgba(40,20,100,${0.04 * (1 - pulse)})`);
+  g.addColorStop(1, `rgba(30,30,130,${0.06 * (1 - pulse)})`);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, horizonY, W, H - horizonY);
+}
+
+// ── Main loop ──
+function frame(now) {
+  t = now * 0.001; // seconds
+
+  ctx.clearRect(0, 0, W, H);
+
+  // Sky
+  drawSky();
+
+  // Sun & glow
+  const { sunX, sunCenterY, sunR } = drawSun();
+
+  // Sun rays (behind clouds)
+  drawSunRays(sunX, sunCenterY);
+
+  // Clouds
+  drawClouds();
+
+  // Ocean
+  drawOceanBase(sunX);
+  drawSunReflectionWater(sunX, sunCenterY, sunR);
+  drawShimmerPath(sunX);
+  drawWaves();
+  drawWaveHighlights(sunX);
+  drawSparkles(sunX);
+  drawRipples();
+  drawFoam();
+  drawColorShift();
+  drawAtmosphericHaze();
+  drawVignette();
+
+  requestAnimationFrame(frame);
+}
+
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

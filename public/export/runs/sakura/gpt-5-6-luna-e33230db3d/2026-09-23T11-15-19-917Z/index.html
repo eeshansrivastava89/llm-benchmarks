@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Petal Dream</title>
+<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#d9c7e0}canvas{display:block;width:100vw;height:100vh}</style>
+</head>
+<body>
+<canvas id="scene" aria-label="A dreamy cherry blossom tree in a gentle petal storm"></canvas>
+<script>
+(()=>{const c=document.getElementById('scene'),ctx=c.getContext('2d',{alpha:false});let W,H,D,tree,petals=[],last=0,breeze=0;const TAU=Math.PI*2,rand=(a=0,b=1)=>a+Math.random()*(b-a);
+function resize(){W=innerWidth;H=innerHeight;D=Math.min(2,devicePixelRatio||1);c.width=W*D;c.height=H*D;ctx.setTransform(D,0,0,D,0,0);tree={s:.78*Math.min(W/760,H/920),cx:W*.5,base:H*.9,top:H*.315,span:Math.min(W*.64,540)}}
+function reset(p,initial){p.x=rand(-30,W+30);p.y=initial?rand(-H,H):rand(-80,-8);p.z=rand(.55,1.25);p.size=rand(1.6,4.4)*p.z;p.v=rand(20,62)*p.z;p.wind=rand(5,22);p.phase=rand(0,TAU);p.spin=rand(-3.2,3.2);p.a=rand(.48,.9);p.hue=rand(328,350)}
+function fit(x,y){return[tree.cx+x*tree.s,tree.base-y*tree.s]}
+function branch(x1,y1,x2,y2,w,depth){if(depth<0)return;let[a,b]=fit(x1,y1),[d,e]=fit(x2,y2);ctx.beginPath();ctx.moveTo(a,b);ctx.quadraticCurveTo((a+d)/2+Math.sin(depth*2.8)*5,(b+e)/2,d,e);ctx.strokeStyle=depth>1?'#33222b':'#3d2932';ctx.lineWidth=w*tree.s;ctx.lineCap='round';ctx.stroke();if(depth>0)branch(x2,y2,x2+rand(-40,40)*(depth/4),y2+rand(18,50),w*.67,depth-1)}
+function blossom(x,y,r,alpha){let[X,Y]=fit(x,y);ctx.save();ctx.translate(X,Y);ctx.globalAlpha=alpha;for(let i=0;i<5;i++){let a=i*TAU/5-.5,px=Math.cos(a)*r*.46*tree.s,py=Math.sin(a)*r*.46*tree.s;ctx.beginPath();ctx.ellipse(px,py,r*.48*tree.s,r*.32*tree.s,a,0,TAU);ctx.fillStyle=i%2?'#ffdce5':'#fff0f2';ctx.fill()}ctx.beginPath();ctx.arc(0,0,r*.16*tree.s,0,TAU);ctx.fillStyle='#e9a8b9';ctx.fill();ctx.restore()}
+function sky(){let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#f6d9df');g.addColorStop(.46,'#e6d1e6');g.addColorStop(1,'#b9b5d0');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);let s=ctx.createRadialGradient(W*.83,H*.11,0,W*.83,H*.11,Math.min(W,H)*.48);s.addColorStop(0,'rgba(255,250,220,.58)');s.addColorStop(1,'rgba(255,240,220,0)');ctx.fillStyle=s;ctx.fillRect(0,0,W,H);ctx.save();ctx.globalAlpha=.23;ctx.fillStyle='#9b99bb';ctx.beginPath();ctx.moveTo(0,H*.66);for(let x=0;x<=W+80;x+=80)ctx.lineTo(x,H*.59+Math.sin(x*.012+1)*H*.045);ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.fill();ctx.restore();ctx.save();ctx.globalAlpha=.2;ctx.filter='blur(16px)';ctx.fillStyle='#f6e7ea';ctx.beginPath();ctx.ellipse(W*.5,H*.73,W*.6,H*.1,0,0,TAU);ctx.fill();ctx.restore()}
+function treeDraw(t){ctx.save();ctx.shadowColor='rgba(47,29,45,.12)';ctx.shadowBlur=8;let[bx,by]=fit(0,0),[tx,ty]=fit(0,420);ctx.beginPath();ctx.moveTo(bx,by);ctx.bezierCurveTo(bx-20*tree.s,by-100*tree.s,tx-35*tree.s,ty+130*tree.s,tx,ty);ctx.strokeStyle='#352630';ctx.lineWidth=18*tree.s;ctx.lineCap='round';ctx.stroke();ctx.restore();[[-3,270,-150,415,13,3],[5,310,145,442,12,3],[-4,370,-205,500,10,3],[4,402,190,515,10,3],[-15,455,-125,590,8,2],[8,470,112,600,8,2],[-150,415,-244,525,6,1],[145,442,246,522,6,1]].forEach(b=>branch(...b));[[-250,520,27],[-195,590,30],[-120,650,34],[-38,625,36],[55,658,34],[140,610,36],[220,560,30],[-205,465,28],[-105,505,35],[-10,535,34],[90,505,34],[180,480,27],[-165,690,24],[-75,715,27],[30,710,30],[125,685,24],[-260,585,20],[255,575,22],[-50,760,20],[65,750,21]].forEach((b,i)=>{for(let j=0;j<3;j++)blossom(b[0]+rand(-18,18),b[1]+rand(-16,16),b[2]*rand(.7,1.1),.75+Math.sin(t*.001+i)*.06)})}
+function petalsDraw(dt,t){breeze=Math.sin(t*.00032)*.5+Math.sin(t*.00091)*.22;for(const p of petals){p.y+=p.v*dt;p.x+=(breeze*14+p.wind*.35+Math.sin(t*.001+p.phase)*7)*dt;p.phase+=dt*.8;p.rot=(p.rot||rand(0,TAU))+p.spin*dt;if(p.y>H+18||p.x>W+50||p.x<-50)reset(p,false);ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.rot);ctx.globalAlpha=p.a;ctx.fillStyle=`hsl(${p.hue},72%,${p.z>1?'90%':'86%'})`;ctx.beginPath();ctx.ellipse(0,0,p.size*1.25,p.size*.55,.15,0,TAU);ctx.fill();ctx.restore()}}
+function frame(t){let dt=Math.min(.035,(t-last)/1000||.016);last=t;sky();treeDraw(t);petalsDraw(dt,t);requestAnimationFrame(frame)}addEventListener('resize',resize,{passive:true});resize();petals=Array.from({length:1150},()=>{let p={};reset(p,true);return p});requestAnimationFrame(frame)})()
+</script></body></html>

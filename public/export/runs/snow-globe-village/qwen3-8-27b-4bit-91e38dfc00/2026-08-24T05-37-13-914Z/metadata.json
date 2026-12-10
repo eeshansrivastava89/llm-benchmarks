@@ -22,8 +22,8 @@
   "runDirectory": "export/runs/snow-globe-village/qwen3-8-27b-4bit-91e38dfc00/2026-08-24T05-37-13-914Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

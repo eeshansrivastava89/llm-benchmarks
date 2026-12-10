@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Ocean Sunset</title>
+<style>
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#241a3a;}
+  canvas{display:block;width:100vw;height:100vh;}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(function(){
+'use strict';
+
+var cv = document.getElementById('c');
+var ctx = cv.getContext('2d', {alpha:false});
+
+/* ---------- sine table ---------- */
+var TN = 2048, TM = TN-1, RADC = TN/(Math.PI*2);
+var SIN = new Float32Array(TN);
+for (var i=0;i<TN;i++) SIN[i] = Math.sin(i/RADC);
+function cs(idx){ return SIN[(idx+512)&TM]; }
+
+/* ---------- sky palette ---------- */
+var SKY = [
+  [0.00, [ 58,  44,  98]],
+  [0.16, [ 84,  62, 122]],
+  [0.32, [128,  86, 140]],
+  [0.46, [181, 106, 141]],
+  [0.58, [222, 128, 132]],
+  [0.70, [240, 152, 122]],
+  [0.80, [248, 178, 116]],
+  [0.89, [246, 176, 110]],
+  [0.96, [250, 190, 124]],
+  [1.00, [252, 204, 140]]
+];
+function skyAt(t){
+  if (t<=0) return SKY[0][1];
+  if (t>=1) return SKY[SKY.length-1][1];
+  for (var i=1;i<SKY.length;i++){
+    if (t<=SKY[i][0]){
+      var a=SKY[i-1], b=SKY[i], f=(t-a[0])/(b[0]-a[0]);
+      return [a[1][0]+(b[1][0]-a[1][0])*f, a[1][1]+(b[1][1]-a[1][1])*f, a[1][2]+(b[1][2]-a[1][2])*f];
+    }
+  }
+  return SKY[SKY.length-1][1];
+}
+
+/* ---------- cloud sprites ---------- */
+function blob(color, soft){
+  var s = document.createElement('canvas');
+  s.width = 256; s.height = 128;
+  var g = s.getContext('2d');
+  g.save();
+  g.translate(128,64); g.scale(1, 0.34);
+  var rg = g.createRadialGradient(0,0,0,0,0,126);
+  var c = color[0]+','+color[1]+','+color[2];
+  rg.addColorStop(0, 'rgba('+c+',1)');
+  rg.addColorStop(soft, 'rgba('+c+',0.55)');
+  rg.addColorStop(1, 'rgba('+c+',0)');
+  g.fillStyle = rg;
+  g.beginPath(); g.arc(0,0,126,0,Math.PI*2); g.fill();
+  g.restore();
+  return s;
+}
+var SPRITES = {
+  litAmber : blob([255,176, 96], 0.35),
+  litPeach : blob([255,196,130], 0.30),
+  litCoral : blob([245,138,116], 0.28),
+  peach    : blob([247,178,143], 0.42),
+  rose     : blob([206,124,138], 0.45),
+  mauve    : blob([150,110,158], 0.45),
+  dusk     : blob([ 96, 70,124], 0.50)
+};
+
+/* ---------- clouds ---------- */
+var clouds = [];
+function buildClouds(){
+  clouds = [];
+  var defs = [
+    // [yFrac, wFrac, hFrac, sprite, alpha, speed, xFrac]
+    [0.16, 0.62, 0.045, 'dusk',  0.60, 0.0055, 0.20],
+    [0.25, 0.48, 0.038, 'mauve', 0.58, 0.0080, 0.72],
+    [0.34, 0.70, 0.042, 'mauve', 0.50, 0.0042, 0.35],
+    [0.42, 0.55, 0.036, 'rose',  0.55, 0.0068, 0.85],
+    [0.50, 0.80, 0.040, 'rose',  0.50, 0.0034, 0.10],
+    [0.58, 0.66, 0.034, 'peach', 0.52, 0.0052, 0.58],
+    [0.66, 0.90, 0.032, 'peach', 0.48, 0.0026, 0.44],
+    [0.73, 0.74, 0.026, 'litPeach', 0.46, 0.0040, 0.66],
+    [0.80, 0.95, 0.022, 'litAmber', 0.52, 0.0018, 0.30],
+    [0.86, 0.60, 0.018, 'litAmber', 0.58, 0.0030, 0.80],
+    [0.90, 1.05, 0.016, 'litAmber', 0.56, 0.0012, 0.50],
+    [0.94, 0.72, 0.013, 'litCoral', 0.50, 0.0022, 0.12],
+    [0.98, 1.20, 0.011, 'litCoral', 0.48, 0.0009, 0.62],
+    [0.62, 0.42, 0.020, 'litPeach', 0.38, 0.0075, 0.92],
+    [0.55, 0.38, 0.024, 'peach',  0.36, 0.0090, 0.05],
+    [0.30, 0.52, 0.030, 'dusk',  0.45, 0.0062, 0.50],
+    [0.46, 0.66, 0.026, 'mauve', 0.40, 0.0048, 0.66]
+  ];
+  for (var i=0;i<defs.length;i++){
+    var d = defs[i];
+    clouds.push({y:d[0], wf:d[1], hf:d[2], sp:SPRITES[d[3]], a:d[4], v:d[5], x:d[6],
+                 lit:(d[3].indexOf('lit')===0)});
+  }
+}
+buildClouds();
+
+/* ---------- state ---------- */
+var W=0,H=0,DPR=1,LW=0,LH=0,scale=1,hy=0,Lhy=0;
+var wat, wctx, wimg, wdata;
+var lutR, lutG, lutB;
+var skyGrad=null, sunX=0, sunY=0, sunR=0, LsunY=0, LsunR=0;
+var rows=0;
+
+var F = 0.9;           // focal factor (relative to low-res width)
+var WAVES = [          // amp, kx, kz, speed
+  [1.00, 7.0, 38.0, 1.30],
+  [0.48, 12.0, 61.0, 1.75],
+  [0.22, 19.0, 96.0, 2.30]
+];
+var ZF = 1.6, ZM = 5.2;   // swell amplitude fade window (world z)
+var RIP = [               // amp, fx, fy, speed
+  [0.60,  0.017, 0.085, 1.00],
+  [0.34, -0.031, 0.170, 1.50],
+  [0.16,  0.058, 0.300, 2.20]
+];
+var SLOPE = 0.85, KL = 0.0016, SPEC = 1.05;
+
+function resize(){
+  W = Math.max(1, window.innerWidth);
+  H = Math.max(1, window.innerHeight);
+  DPR = Math.min(window.devicePixelRatio||1, 2);
+  cv.width = Math.round(W*DPR); cv.height = Math.round(H*DPR);
+  cv.style.width = W+'px'; cv.style.height = H+'px';
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+
+  scale = Math.min(1, 640 / W);
+  LW = Math.max(120, Math.round(W*scale));
+  LH = Math.max(120, Math.round(H*scale));
+
+  hy  = Math.round(H*0.455);
+  Lhy = Math.round(hy*scale);
+  rows = Math.max(2, LH - Lhy);
+
+  sunR = Math.max(34, Math.min(Math.min(W,H)*0.115, 132));
+  sunX = W*0.5;
+  sunY = hy + sunR*0.42;
+  LsunR = sunR*scale;
+  LsunY = Lhy - LsunR*0.25;
+
+  // low-res water buffer
+  wat = wat || document.createElement('canvas');
+  wat.width = LW; wat.height = rows;
+  wctx = wat.getContext('2d');
+  wimg = wctx.createImageData(LW, rows);
+  wdata = wimg.data;
+  for (var p=3;p<wdata.length;p+=4) wdata[p]=255;
+
+  // sky gradient
+  skyGrad = ctx.createLinearGradient(0,0,0,hy);
+  for (var s=0;s<SKY.length;s++) skyGrad.addColorStop(SKY[s][0], 'rgb('+SKY[s][1].join(',')+')');
+
+  // sky colour LUT over low-res rows
+  lutR = new Float32Array(Lhy+1); lutG = new Float32Array(Lhy+1); lutB = new Float32Array(Lhy+1);
+  for (var y=0;y<=Lhy;y++){
+    var c = skyAt(y/Math.max(1,Lhy));
+    lutR[y]=c[0]; lutG[y]=c[1]; lutB[y]=c[2];
+  }
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* ---------- sky + sun ---------- */
+function drawSky(t){
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0,0,W,hy+1);
+
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0,0,W,hy+1); ctx.clip();
+
+  // broad horizon glow
+  var hg = ctx.createRadialGradient(sunX, hy, 0, sunX, hy, Math.max(W*0.55, H*0.4));
+  hg.addColorStop(0,   'rgba(255,198,124,0.30)');
+  hg.addColorStop(0.35,'rgba(255,150,104,0.13)');
+  hg.addColorStop(0.7, 'rgba(232,110,120,0.05)');
+  hg.addColorStop(1,   'rgba(180,90,140,0)');
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.fillStyle = hg;
+  ctx.save();
+  ctx.translate(sunX, hy); ctx.scale(1, 0.42); ctx.translate(-sunX, -hy);
+  ctx.fillRect(0,0,W,H);
+  ctx.restore();
+
+  // sun glow
+  var sg = ctx.createRadialGradient(sunX, sunY, sunR*0.4, sunX, sunY, sunR*5.2);
+  sg.addColorStop(0,   'rgba(255,238,196,0.50)');
+  sg.addColorStop(0.16,'rgba(255,196,128,0.26)');
+  sg.addColorStop(0.45,'rgba(255,142,104,0.10)');
+  sg.addColorStop(1,   'rgba(255,120,110,0)');
+  ctx.fillStyle = sg;
+  ctx.fillRect(sunX-sunR*5.4, sunY-sunR*5.4, sunR*10.8, sunR*10.8);
+
+  // sun disc (cut by horizon)
+  var dg = ctx.createRadialGradient(sunX, sunY-sunR*0.15, sunR*0.1, sunX, sunY, sunR);
+  dg.addColorStop(0,   'rgba(255,254,248,1)');
+  dg.addColorStop(0.65,'rgba(255,250,226,1)');
+  dg.addColorStop(0.90,'rgba(255,238,190,1)');
+  dg.addColorStop(1,   'rgba(255,222,150,1)');
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = dg;
+  ctx.beginPath(); ctx.arc(sunX, sunY, sunR, 0, Math.PI*2); ctx.fill();
+
+  // clouds
+  for (var i=0;i<clouds.length;i++){
+    var c = clouds[i];
+    var x = ((c.x + t*c.v) % 1.5 + 1.5) % 1.5;
+    x = (x - 0.25) * W;
+    var y = c.y * hy;
+    var w = c.wf * W, h = Math.max(6, c.hf * H);
+    ctx.globalAlpha = c.a;
+    ctx.globalCompositeOperation = c.lit ? 'lighter' : 'source-over';
+    ctx.drawImage(c.sp, x - w/2, y - h/2, w, h);
+  }
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.restore();
+}
+
+/* ---------- water ---------- */
+function drawWater(t){
+  var d = wdata;
+  var invF = 1/(LW*F);
+  var cxw = LW*0.5;
+  var R0=WAVES[0], R1=WAVES[1], R2=WAVES[2];
+  var P0=RIP[0], P1=RIP[1], P2=RIP[2];
+  var deepR=46, deepG=34, deepB=92;
+  var foamR=255, foamG=238, foamB=220;
+  var sunCR=255, sunCG=208, sunCB=148;
+  var hazeR=255, hazeG=206, hazeB=152;
+  var lx0 = LW*0.5;
+
+  for (var iy=0; iy<rows; iy++){
+    var dy = iy+1;                 // rows below horizon
+    var yl = Lhy + iy;             // low-res screen y
+    var z  = rows/dy;
+    var rowOff = iy*LW*4;
+
+    // swell envelope
+    var att = z<=ZF ? 1 : (z>=ZM ? 0 : (ZM-z)/(ZM-ZF));
+    att = att*att*(3-2*att);
+
+    // base colour: mirrored sky reflection over deep water
+    var yr = Lhy - dy*0.50;
+    if (yr < 0) yr = 0; else if (yr > Lhy) yr = Lhy;
+    yr = yr|0;
+    var near = dy/rows;                       // 0 at horizon .. 1 at bottom
+    var refl = 0.76 - 0.24*near;              // sky reflection strength
+    var mix  = 0.24 + 0.30*near;              // deep-water tint (heavier up close)
+    var br = lutR[yr]*refl*(1-mix) + deepR*mix;
+    var bg = lutG[yr]*refl*(1-mix) + deepG*mix;
+    var bb = lutB[yr]*refl*(1-mix) + deepB*mix;
+    // warm haze just under the horizon (sun-weighted per pixel below)
+    var hzRaw = 1 - (dy/(rows*0.20)); if (hzRaw<0) hzRaw=0; if (hzRaw>1) hzRaw=1;
+    hzRaw = hzRaw*hzRaw;
+    var hz = hzRaw*0.42;
+
+    // sun column glow (widens toward viewer)
+    var colW = LW*0.075 + dy*0.60;
+    var invW2 = 1/(colW*colW);
+    var glowAmp = (0.10 + 0.24*(1-near)) * (0.30 + 0.70*hzRaw);
+
+    // per-row wave phase constants
+    var ux = z*invF;
+    var b0 = z*R0[2] + t*R0[3];
+    var b1 = z*R1[2] + t*R1[3];
+    var b2 = z*R2[2] + t*R2[3];
+    var a0 = ux*R0[1]*RADC, a1 = ux*R1[1]*RADC, a2 = ux*R2[1]*RADC;
+    var d0x = R0[1]*ux, d1x = R1[1]*ux, d2x = R2[1]*ux;
+    var zdr = z/dy;
+    var d0y = R0[2]*zdr, d1y = R1[2]*zdr, d2y = R2[2]*zdr;
+    var A0 = R0[0]*att, A1 = R1[0]*att, A2 = R2[0]*att;
+    var ripAtt = 0.35 + 0.65*(1-hz);
+    var A3 = P0[0]*ripAtt, A4 = P1[0]*ripAtt, A5 = P2[0]*ripAtt;
+
+    // ripple phase per row
+    var rp0 = yl*P0[2] - t*P0[3], rp1 = yl*P1[2] - t*P1[3], rp2 = yl*P2[2] - t*P2[3];
+    var r0x = P0[1]*RADC, r1x = P1[1]*RADC, r2x = P2[1]*RADC;
+
+    // light direction toward sun
+    var Ly = (LsunY - yl)*KL;
+
+    var v0 = (-cxw*a0 + b0*RADC);
+    var v1 = (-cxw*a1 + b1*RADC);
+    var v2 = (-cxw*a2 + b2*RADC);
+    var q0 = (-cxw*r0x + rp0*RADC);
+    var q1 = (-cxw*r1x + rp1*RADC);
+    var q2 = (-cxw*r2x + rp2*RADC);
+
+    for (var x=0; x<LW; x++){
+      var wh = 0, gx = 0, gy = 0;
+      if (att > 0){
+        var i0 = v0|0, i1 = v1|0, i2 = v2|0;
+        wh += A0*SIN[i0&TM] + A1*SIN[i1&TM] + A2*SIN[i2&TM];
+        gx += A0*d0x*cs(i0) + A1*d1x*cs(i1) + A2*d2x*cs(i2);
+        gy -= A0*d0y*cs(i0) + A1*d1y*cs(i1) + A2*d2y*cs(i2);
+        v0+=a0; v1+=a1; v2+=a2;
+      }
+      var j0 = q0|0, j1 = q1|0, j2 = q2|0;
+      wh += A3*SIN[j0&TM] + A4*SIN[j1&TM] + A5*SIN[j2&TM];
+      gx += A3*P0[1]*cs(j0) + A4*P1[1]*cs(j1) + A5*P2[1]*cs(j2);
+      gy += A3*P0[2]*cs(j0) + A4*P1[2]*cs(j1) + A5*P2[2]*cs(j2);
+      q0+=r0x; q1+=r1x; q2+=r2x;
+
+      // normal
+      var nx = -gx*SLOPE, ny = -gy*SLOPE;
+      var nInv = 1/Math.sqrt(nx*nx + ny*ny + 1);
+      nx*=nInv; ny*=nInv; var nz = nInv;
+
+      // half-vector with viewer (0,0,1)
+      var lx = (lx0 - x)*KL;
+      var invL = 1/Math.sqrt(lx*lx + Ly*Ly + 1);
+      var hx = lx*invL, hyv = Ly*invL, hz2 = invL + 1;
+      var hInv = 1/Math.sqrt(hx*hx + hyv*hyv + hz2*hz2);
+      var dp = (nx*hx + ny*hyv + nz*hz2)*hInv;
+      var spec = 0;
+      if (dp > 0){
+        var s2=dp*dp, s4=s2*s2, s8=s4*s4, s16=s8*s8;
+        spec = s16*s16 + 0.10*s4;
+      }
+
+      // sun column mask
+      var dx = x - lx0;
+      var u = dx*dx*invW2;
+      var g = 1/(1+u); g = g*g;
+
+      // wave form shading + foam
+      var sh = 0.92 + 0.24*wh; if (sh < 0.55) sh = 0.55; else if (sh > 1.25) sh = 1.25;
+      var foam = 0;
+      if (wh > 0.62) { foam = (wh-0.62)*1.5; if (foam>1) foam=1; foam = foam*foam*(0.20+0.80*g); }
+
+      var gl = glowAmp*g;
+      var sp = spec*SPEC*(0.26 + 0.74*g);
+
+      var hzA = hz*(0.28 + 0.72*g);
+      var r0 = br + (hazeR-br)*hzA;
+      var g0 = bg + (hazeG-bg)*hzA;
+      var b0 = bb + (hazeB-bb)*hzA;
+
+      var r = r0*sh + sunCR*sp + foam*foamR*0.32 + 255*gl*0.22;
+      var gg= g0*sh + sunCG*sp + foam*foamG*0.32 + 208*gl*0.22;
+      var b = b0*sh + sunCB*sp + foam*foamB*0.32 + 150*gl*0.22;
+
+      var o = rowOff + x*4;
+      d[o]   = r  > 255 ? 255 : r;
+      d[o+1] = gg > 255 ? 255 : gg;
+      d[o+2] = b  > 255 ? 255 : b;
+    }
+  }
+  wctx.putImageData(wimg, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'low';
+  ctx.drawImage(wat, 0, hy, W, H-hy);
+}
+
+/* ---------- post ---------- */
+function post(){
+  // glitter-path bloom
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  var bg = ctx.createRadialGradient(sunX, hy, 0, sunX, hy, Math.max(W*0.42, H*0.5));
+  bg.addColorStop(0,   'rgba(255,196,132,0.20)');
+  bg.addColorStop(0.4, 'rgba(255,150,110,0.09)');
+  bg.addColorStop(1,   'rgba(210,110,130,0)');
+  ctx.save();
+  ctx.translate(sunX, hy); ctx.scale(0.42, 1); ctx.translate(-sunX, -hy);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, hy, W, H-hy);
+  ctx.restore();
+
+  // horizon line
+  var lh = ctx.createLinearGradient(0, hy-3, 0, hy+3);
+  lh.addColorStop(0, 'rgba(255,236,196,0)');
+  lh.addColorStop(0.5,'rgba(255,238,204,0.35)');
+  lh.addColorStop(1, 'rgba(255,214,170,0)');
+  ctx.fillStyle = lh;
+  ctx.fillRect(0, hy-3, W, 6);
+  ctx.restore();
+}
+
+/* ---------- loop ---------- */
+var t0 = performance.now();
+function frame(now){
+  var t = (now - t0)/1000;
+  drawSky(t);
+  drawWater(t);
+  post();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

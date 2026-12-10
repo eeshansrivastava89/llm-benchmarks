@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/solar-system/xiaomi-mimo-v2-6-pro-dabee5e3d8/2026-10-15T03-32-35-262Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

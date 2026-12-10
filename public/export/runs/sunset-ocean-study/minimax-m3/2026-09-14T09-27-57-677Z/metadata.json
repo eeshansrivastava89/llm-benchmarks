@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/sunset-ocean-study/minimax-m3/2026-09-14T09-27-57-677Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

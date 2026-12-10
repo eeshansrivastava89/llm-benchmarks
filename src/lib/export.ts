@@ -1,11 +1,19 @@
-import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, posix, resolve } from "node:path";
+import { promisify } from "node:util";
 import { assertSafePathSegment, assertSafeRunAssetPath, isPathInside, resolveRunAssetPath } from "./asset-paths.ts";
 import { isMissingPathError } from "./error-utils.ts";
 import { loadBenchmarks } from "./benchmarks.ts";
 import { listRunMetadata } from "./runs.ts";
 import { getSystemStats, type SystemStats } from "./system-stats.ts";
 import type { BenchmarkRecord, RunCaptureAsset, RunCaptureMetadata, RunMetadata, RunRunnerMetadata } from "./types.ts";
+
+const execFileAsync = promisify(execFile);
+
+export const EXPORT_HTML_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';";
+export const EXPORT_HTML_CSP_TAG = `<meta http-equiv="Content-Security-Policy" content="${EXPORT_HTML_CSP}">`;
 
 export interface StaticExportManifest {
   version: 1;
@@ -26,15 +34,35 @@ const DEFAULT_BENCHMARK_DIRECTORY = join(process.cwd(), "benchmarks");
 const DEFAULT_RUNS_ROOT = join(process.cwd(), "runs");
 const DEFAULT_PUBLIC_EXPORT_DIRECTORY = join(process.cwd(), "public", "export");
 const EXPORTED_RUNS_DIRECTORY = "runs";
+const WEBP_EXPORT_WIDTH = 960;
+const WEBP_EXPORT_QUALITY = 82;
+
+export function hardenExportedHtml(html: string): string {
+  if (html.includes(EXPORT_HTML_CSP_TAG)) return html;
+  const headMatch = /<head\b[^>]*>/iu.exec(html);
+  if (headMatch) {
+    const insertAt = headMatch.index + headMatch[0].length;
+    return `${html.slice(0, insertAt)}\n${EXPORT_HTML_CSP_TAG}${html.slice(insertAt)}`;
+  }
+  const htmlMatch = /<html\b[^>]*>/iu.exec(html);
+  if (htmlMatch) {
+    const insertAt = htmlMatch.index + htmlMatch[0].length;
+    return `${html.slice(0, insertAt)}\n<head>${EXPORT_HTML_CSP_TAG}</head>${html.slice(insertAt)}`;
+  }
+  const doctypeMatch = /<!doctype\b[^>]*>/iu.exec(html);
+  if (doctypeMatch) {
+    const insertAt = doctypeMatch.index + doctypeMatch[0].length;
+    return `${html.slice(0, insertAt)}\n${EXPORT_HTML_CSP_TAG}${html.slice(insertAt)}`;
+  }
+  return `${EXPORT_HTML_CSP_TAG}\n${html}`;
+}
 
 export async function generateStaticExport(
   options: GenerateStaticExportOptions = {}
 ): Promise<StaticExportManifest> {
-  const benchmarkDirectory =
-    options.benchmarkDirectory ?? DEFAULT_BENCHMARK_DIRECTORY;
+  const benchmarkDirectory = options.benchmarkDirectory ?? DEFAULT_BENCHMARK_DIRECTORY;
   const runsRoot = options.runsRoot ?? DEFAULT_RUNS_ROOT;
-  const publicExportDirectory =
-    options.publicExportDirectory ?? DEFAULT_PUBLIC_EXPORT_DIRECTORY;
+  const publicExportDirectory = options.publicExportDirectory ?? DEFAULT_PUBLIC_EXPORT_DIRECTORY;
 
   await rm(publicExportDirectory, { recursive: true, force: true });
   await mkdir(publicExportDirectory, { recursive: true });
@@ -43,13 +71,16 @@ export async function generateStaticExport(
     loadBenchmarks(benchmarkDirectory),
     listRunMetadata(runsRoot)
   ]);
-  const staticBenchmarks = benchmarks.map(toStaticBenchmark);
+  const staticBenchmarks = benchmarks
+    .filter((benchmark) => (benchmark.kind ?? "visual") === "visual")
+    .map(toStaticBenchmark);
   const benchmarksById = new Map(staticBenchmarks.map((benchmark) => [benchmark.id, benchmark]));
-  const exportedRuns = await Promise.all(
-    runs
-      .filter((run) => isExportableKind(run.kind ?? "visual"))
-      .map((run) => exportRunAssets(run, publicExportDirectory, benchmarksById.get(run.benchmark.id)))
+
+  const visualRuns = runs.filter((run) => (run.kind ?? "visual") === "visual");
+  const exportedRuns = await mapWithConcurrency(visualRuns, 8, (run) =>
+    exportRunAssets(run, publicExportDirectory, benchmarksById.get(run.benchmark.id))
   );
+
   const manifest: StaticExportManifest = {
     version: 1,
     generatedAt: (options.generatedAt ?? new Date()).toISOString(),
@@ -85,15 +116,26 @@ async function exportRunAssets(
     runId
   );
   assertPathInsideExportRoot(outputDirectory, publicExportDirectory);
+  await mkdir(outputDirectory, { recursive: true });
+
+  const metadataAsset = safeAsset(run.assets.metadata ?? "metadata.json");
+  const previewSourceAsset = run.assets.preview ? safeAsset(run.assets.preview) : undefined;
+  const htmlSourceAsset = run.assets.html ? safeAsset(run.assets.html) : undefined;
+
+  const [exportedPreviewAsset, exportedHtmlAsset] = await Promise.all([
+    exportPreviewAsset(run, outputDirectory, previewSourceAsset),
+    exportHtmlAsset(run, outputDirectory, htmlSourceAsset)
+  ]);
+
   const assets: RunMetadata["assets"] = {
-    metadata: safeAsset(run.assets.metadata ?? "metadata.json"),
-    ...(run.assets.preview ? { preview: safeAsset(run.assets.preview) } : {}),
-    ...(run.assets.videoMp4 ? { videoMp4: safeAsset(run.assets.videoMp4) } : {}),
-    ...(run.assets.ds ? { ds: exportDsAssets(run.assets.ds) } : {})
+    metadata: metadataAsset,
+    ...(exportedPreviewAsset ? { preview: exportedPreviewAsset } : {}),
+    ...(exportedHtmlAsset ? { html: exportedHtmlAsset } : {})
   };
+
   const exportedRun: RunMetadata = {
     ...(run.schemaVersion ? { schemaVersion: run.schemaVersion } : {}),
-    kind: run.kind ?? "visual",
+    kind: "visual",
     runId: run.runId,
     benchmark: canonicalBenchmark ?? toStaticBenchmark(run.benchmark),
     model: run.model,
@@ -109,44 +151,86 @@ async function exportRunAssets(
     ...(run.settings ? { settings: run.settings } : {}),
     assets,
     ...(run.runner ? { runner: toPublicRunner(run.runner) } : {}),
-    ...(run.capture ? { capture: toPublicCapture(run.capture) } : {}),
-    ...(run.dsSummary ? { dsSummary: run.dsSummary } : {}),
-    ...(run.dsScorecard ? { dsScorecard: run.dsScorecard } : {})
+    ...(run.capture ? { capture: toPublicCapture(run.capture) } : {})
   };
 
-  const dsAssetKeys = run.assets.ds
-    ? [run.assets.ds.chartDistribution, run.assets.ds.chartTreatmentEffect, run.assets.ds.chartCompletionRates, run.assets.ds.summary, run.assets.ds.scorecard].filter(Boolean) as string[]
-    : [];
-
-  await mkdir(outputDirectory, { recursive: true });
-  await Promise.all([
-    writePrettyJson(join(outputDirectory, assets.metadata), exportedRun),
-    copyAssetIfPresent(run, outputDirectory, assets.preview),
-    copyAssetIfPresent(run, outputDirectory, assets.videoMp4),
-    ...dsAssetKeys.map((a) => copyAssetIfPresent(run, outputDirectory, a))
-  ]);
-
+  await writePrettyJson(join(outputDirectory, metadataAsset), exportedRun);
   return exportedRun;
 }
 
-async function copyAssetIfPresent(
+async function exportPreviewAsset(
   run: RunMetadata,
   outputDirectory: string,
   asset?: string
-): Promise<void> {
-  if (!asset) {
-    return;
+): Promise<string | undefined> {
+  if (!asset) return undefined;
+  const sourcePath = resolveRunAssetPath(run.runDirectory, asset);
+
+  // Convert raster snapshots to compact 960px WebP thumbnails when cwebp is installed;
+  // fall back cleanly to copying the original snapshot if unavailable or non-image.
+  if (/\.(?:png|jpe?g)$/iu.test(asset)) {
+    const webpAsset = asset.replace(/\.(?:png|jpe?g)$/iu, ".webp");
+    const webpPath = resolveRunAssetPath(outputDirectory, webpAsset);
+    try {
+      await execFileAsync("cwebp", [
+        "-quiet",
+        "-q",
+        String(WEBP_EXPORT_QUALITY),
+        "-resize",
+        String(WEBP_EXPORT_WIDTH),
+        "0",
+        sourcePath,
+        "-o",
+        webpPath
+      ]);
+      return webpAsset;
+    } catch {
+      await rm(webpPath, { force: true }).catch(() => {});
+    }
   }
 
   try {
-    await copyFile(resolveRunAssetPath(run.runDirectory, asset), resolveRunAssetPath(outputDirectory, asset));
+    await copyFile(sourcePath, resolveRunAssetPath(outputDirectory, asset));
+    return asset;
   } catch (error) {
-    if (isMissingPathError(error)) {
-      return;
-    }
-
+    if (isMissingPathError(error)) return undefined;
     throw error;
   }
+}
+
+async function exportHtmlAsset(
+  run: RunMetadata,
+  outputDirectory: string,
+  asset?: string
+): Promise<string | undefined> {
+  if (!asset) return undefined;
+  const sourcePath = resolveRunAssetPath(run.runDirectory, asset);
+  try {
+    const rawHtml = await readFile(sourcePath, "utf8");
+    const hardened = hardenExportedHtml(rawHtml);
+    await writeFile(resolveRunAssetPath(outputDirectory, asset), hardened, "utf8");
+    return asset;
+  } catch (error) {
+    if (isMissingPathError(error)) return undefined;
+    throw error;
+  }
+}
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (nextIndex < items.length) {
+      const idx = nextIndex++;
+      results[idx] = await worker(items[idx]!);
+    }
+  });
+  await Promise.all(runners);
+  return results;
 }
 
 function safeAsset(asset: string): string {
@@ -162,7 +246,7 @@ function assertPathInsideExportRoot(path: string, root: string): void {
 function toStaticBenchmark(benchmark: BenchmarkRecord): BenchmarkRecord {
   return {
     id: benchmark.id,
-    ...(benchmark.kind ? { kind: benchmark.kind } : {}),
+    kind: "visual",
     title: benchmark.title,
     description: benchmark.description,
     prompt: benchmark.prompt
@@ -221,7 +305,6 @@ function toPublicErrorMessage(message: string): string {
   if (containsLocalPathOrUrl(message)) {
     return "Capture failed. See local run evidence for details.";
   }
-
   return message;
 }
 
@@ -237,20 +320,4 @@ function containsLocalPathOrUrl(value: string): boolean {
 
 async function writePrettyJson(path: string, value: unknown): Promise<void> {
   await writeFile(path, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-}
-
-
-const EXPORTABLE_RUN_KINDS = new Set(["visual", "data-science"]);
-
-function isExportableKind(kind: string): boolean {
-  return EXPORTABLE_RUN_KINDS.has(kind);
-}
-
-function exportDsAssets(ds: NonNullable<RunMetadata["assets"]["ds"]>): NonNullable<RunMetadata["assets"]["ds"]> {
-  const result: NonNullable<RunMetadata["assets"]["ds"]> = {};
-  if (ds.summary) result.summary = safeAsset(ds.summary);
-  if (ds.chartDistribution) result.chartDistribution = safeAsset(ds.chartDistribution);
-  if (ds.chartTreatmentEffect) result.chartTreatmentEffect = safeAsset(ds.chartTreatmentEffect);
-  if (ds.chartCompletionRates) result.chartCompletionRates = safeAsset(ds.chartCompletionRates);
-  return result;
 }

@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Snow Globe Village</title>
+<style>
+  html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#04060d}
+  #c{display:block;width:100vw;height:100vh;cursor:default}
+</style>
+</head>
+<body>
+<canvas id="c" role="img" aria-label="Animated snow globe containing a cozy alpine village at night"></canvas>
+<noscript><p style="color:#9db">This scene needs JavaScript.</p></noscript>
+<script>
+(function(){
+'use strict';
+
+var cv = document.getElementById('c');
+var ctx = cv.getContext('2d');
+var reduceMotion = (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+var TSCALE = reduceMotion ? 0.35 : 1;
+
+/* ---------- state ---------- */
+var W=0,H=0,DPR=1,R=0,CX=0,CY=0,rimY=0;
+var bgGrad=null, sceneCv=null, glassCv=null, baseCv=null, baseBox=null;
+var flakeSpr=null, warmGlow=null, coolHalo=null, specSpr=null, whiteGlow=null, shadowSpr=null;
+var bokeh=[]; var bokehSprs=[]; var stars=[];
+
+/* snowflakes: thousands of particles in unit space (1 = globe radius) */
+var N=0,X=null,Y=null,SIZ=null,SWA=null,GG=null,WPh=null,WFq=null,WAa=null,STK=null,TRESP=null,DARR=null;
+var BIDX=[null,null,null,null],BLEN=[0,0,0,0];
+var OMEGA_G=0.03;           /* gentle rigid rotation of the whole cloud */
+var RM_WALL=0.968;          /* inner glass wall in unit radius */
+var simT=0,lastNow=null,recAcc=0;
+
+function rand(a,b){return a+Math.random()*(b-a);}
+function clamp(v,a,b){return v<a?a:(v>b?b:v);}
+function rr(g,x,y,w,h,r){ /* rounded rect path */
+  r=Math.min(r,w/2,h/2);
+  g.beginPath();
+  g.moveTo(x+r,y);
+  g.arcTo(x+w,y,x+w,y+h,r);
+  g.arcTo(x+w,y+h,x,y+h,r);
+  g.arcTo(x,y+h,x,y,r);
+  g.arcTo(x,y,x+w,y,r);
+  g.closePath();
+}
+
+/* ---------- sprites (radial glow canvases) ---------- */
+function radialSpr(radiusDev, stops){
+  var s=Math.max(4,(radiusDev*2)|0), c=document.createElement('canvas');
+  c.width=s; c.height=s;
+  var g=c.getContext('2d');
+  var gr=g.createRadialGradient(s/2,s/2,0,s/2,s/2,s/2);
+  for(var i=0;i<stops.length;i++)gr.addColorStop(stops[i][0],stops[i][1]);
+  g.fillStyle=gr; g.fillRect(0,0,s,s);
+  return c;
+}
+
+/* ---------- snowflake physics (unit space) ---------- */
+function computeN(){return clamp(Math.round(R*R*0.021),1800,4600);}
+
+function spawnAt(i){
+  var th=rand(Math.PI,Math.PI*2), rho=Math.sqrt(Math.random())*0.85;
+  X[i]=Math.cos(th)*rho; Y[i]=Math.sin(th)*rho; STK[i]=0;
+}
+function initFlakes(){
+  N=computeN();
+  var i,d,c,base=[1.5,2.0,2.9,4.2];
+  X=new Float32Array(N); Y=new Float32Array(N); DARR=new Float32Array(N);
+  SIZ=new Float32Array(N); SWA=new Float32Array(N); GG=new Float32Array(N);
+  WPh=new Float32Array(N); WFq=new Float32Array(N); WAa=new Float32Array(N);
+  STK=new Float32Array(N); TRESP=new Float32Array(N);
+  BLEN=[0,0,0,0];
+  var scaleF=clamp(R/380,0.7,1.6);
+  for(i=0;i<N;i++){
+    d=Math.random(); DARR[i]=d;
+    c = d<0.3?0 : d<0.62?1 : d<0.88?2 : 3;
+    SIZ[i]=Math.max(0.9, base[c]*rand(0.75,1.3)*scaleF);
+    SWA[i]=(0.026+0.085*d)*rand(0.75,1.25);      /* per-flake swirl speed */
+    GG[i]=(0.045+0.12*d)*rand(0.7,1.3);          /* gravity in units/s   */
+    WPh[i]=rand(0,6.283); WFq[i]=rand(0.5,1.6); WAa[i]=0.011*(0.4+0.9*d);
+    TRESP[i]=rand(5,14);
+    spawnAt(i);
+    BLEN[c]++;
+  }
+  var cnt=[0,0,0,0];
+  for(c=0;c<4;c++){BIDX[c]=new Int32Array(BLEN[c]);cnt[c]=0;}
+  for(i=0;i<N;i++){d=DARR[i];c=d<0.3?0:d<0.62?1:d<0.88?2:3;BIDX[c][cnt[c]++]=i;}
+
+  /* pre-warm so the first painted frame already looks settled */
+  for(var s=0;s<110;s++)updateFlakes(0.016);
+}
+function updateFlakes(dt){
+  var swMul=0.78+0.34*Math.sin(simT*0.21);   /* slow breathing wind        */
+  var i,b,li,x,y,r,inv,vx,vy,s;
+  for(b=0;b<4;b++){
+    var idx=BIDX[b];
+    for(li=0;li<BLEN[b];li++){
+      i=idx[li];
+      x=X[i]; y=Y[i];
+      r=Math.sqrt(x*x+y*y); if(r<1e-4){r=1e-4;}
+      inv=1/r;
+      var ux=x*inv, uy=y*inv;
+      /* tangential (clockwise swirl) + rigid global rotation */
+      var T=(SWA[i]*swMul+OMEGA_G*r);
+      vx=-y*T + Math.sin(simT*WFq[i]+WPh[i])*WAa[i];
+      vy= x*T + GG[i] + Math.cos(simT*WFq[i]*0.83+WPh[i]*1.7)*WAa[i]*0.5;
+      x+=vx*dt; y+=vy*dt;
+      var r2=x*x+y*y;
+      if(r2>RM_WALL*RM_WALL){
+        s=RM_WALL/Math.sqrt(r2); x*=s; y*=s;
+        STK[i]=Math.min(16,STK[i]+dt);          /* sliding along the glass  */
+      }else{
+        STK[i]=Math.max(0,STK[i]-dt*4);
+      }
+      if(STK[i]>TRESP[i]) spawnAt(i);           /* recycle settled snow     */
+      X[i]=x; Y[i]=y;
+    }
+  }
+}
+
+/* ---------- alpine village scene (pre-rendered once) ---------- */
+function smoothPath(g,pts){
+  g.beginPath();
+  g.moveTo(pts[0][0],pts[0][1]);
+  for(var i=1;i<pts.length-1;i++){
+    var mx=(pts[i][0]+pts[i+1][0])/2, my=(pts[i][1]+pts[i+1][1])/2;
+    g.quadraticCurveTo(pts[i][0],pts[i][1],mx,my);
+  }
+  g.lineTo(pts[pts.length-1][0],pts[pts.length-1][1]);
+}
+function ridgeFill(g,pts,bottom){
+  smoothPath(g,pts);
+  g.lineTo(340,bottom); g.lineTo(-340,bottom); g.closePath();
+}
+
+function drawHouse(g,x,yb,s,col,opts){
+  opts=opts||{};
+  var w=30*s,h=22*s,eaveL=x-w/2-4*s,eaveR=x+w/2+4*s,eaveY=yb-h,apx=x,apy=eaveY-15*s;
+
+  if(opts.glow){ /* warm light spilling from windows onto the snow */
+    g.globalAlpha=0.85;
+    g.drawImage(warmGlow,x-w*1.35,yb-4*s,w*2.7,w*1.9);   /* ground pool   */
+    var wy=eaveY+6.5*s, ws=6*s;
+    if(s>=0.95){
+      g.drawImage(warmGlow,x-7*s-8*s,wy-8*s,16*s,16*s);  /* left window   */
+      g.drawImage(warmGlow,x+7*s-8*s,wy-8*s,16*s,16*s);  /* right window  */
+    }else{
+      g.drawImage(warmGlow,x-8*s,wy-8*s,16*s,16*s);
+    }
+    g.globalAlpha=1;
+  }
+
+  /* body */
+  g.fillStyle=col.wall; g.fillRect(x-w/2,eaveY,w,h);
+  g.fillStyle='rgba(0,0,0,0.22)'; g.fillRect(x+w/2-3*s,eaveY,3*s,h);
+  g.fillStyle='rgba(255,225,185,0.07)'; g.fillRect(x-w/2,eaveY,2.4*s,h);
+
+  /* roof + snow ridge */
+  g.beginPath(); g.moveTo(eaveL-1.5*s,eaveY+1*s); g.lineTo(apx,apy); g.lineTo(eaveR+1.5*s,eaveY+1*s);
+  g.closePath(); g.fillStyle=col.roof; g.fill();
+  g.strokeStyle='rgba(243,249,255,0.97)'; g.lineWidth=3.6*s; g.lineCap='round';
+  g.beginPath();
+  g.moveTo(apx-2.6*s,apy+1.8*s); g.lineTo(eaveL+2.2*s,eaveY-1.2*s);
+  g.moveTo(apx+2.6*s,apy+1.8*s); g.lineTo(eaveR-2.2*s,eaveY-1.2*s);
+  g.stroke();
+  g.fillStyle='rgba(243,249,255,0.97)';
+  g.beginPath(); g.arc(eaveL+1*s,eaveY+1.6*s,1.8*s,0,7); g.fill();
+  g.beginPath(); g.arc(eaveR-1*s,eaveY+1.6*s,1.8*s,0,7); g.fill();
+
+  /* chimney + smoke */
+  if(opts.chimney){
+    var cxp=x+w*0.34, ctop=apy-9*s;
+    g.fillStyle='rgba(25,12,8,0.9)'; g.fillRect(cxp-2.6*s,ctop,5.2*s,(eaveY-ctop)+6*s);
+    g.strokeStyle='rgba(243,249,255,0.9)'; g.lineWidth=1.8*s;
+    g.beginPath(); g.moveTo(cxp-3.4*s,ctop+0.4*s); g.lineTo(cxp+3.4*s,ctop+0.4*s); g.stroke();
+    g.fillStyle='rgba(220,232,250,1)';
+    var px=cxp,py=ctop-6*s,pw=1;
+    for(var p=0;p<4;p++){
+      g.globalAlpha=0.16-p*0.03;
+      g.beginPath(); g.arc(px+Math.sin(p*2.1)*4*s,py, (2.2+p*1.7)*s,0,7); g.fill();
+      py-=5.5*s;
+    }
+    g.globalAlpha=1;
+  }
+
+  /* windows */
+  var wy=eaveY+6.5*s, ws=6*s;
+  function win(wx2){
+    g.fillStyle='#241812'; g.fillRect(wx2-ws/2-0.9*s,wy-ws/2-0.9*s,ws+1.8*s,ws+1.8*s);
+    var gr=g.createLinearGradient(0,wy-ws/2,0,wy+ws/2);
+    gr.addColorStop(0,'#fff4d2'); gr.addColorStop(1,'#ffc76e');
+    g.fillStyle=gr; g.fillRect(wx2-ws/2,wy-ws/2,ws,ws);
+    g.strokeStyle='rgba(58,35,20,0.85)'; g.lineWidth=Math.max(0.6*s,1)*0.9;
+    g.beginPath();
+    g.moveTo(wx2,wy-ws/2); g.lineTo(wx2,wy+ws/2);
+    g.moveTo(wx2-ws/2,wy); g.lineTo(wx2+ws/2,wy);
+    g.stroke();
+  }
+  if(s>=0.95){ win(x-7*s); win(x+7*s); } else { win(x); }
+
+  /* door */
+  if(opts.door!==false){
+    var dw=6.5*s,dh=10*s, dx=x-dw/2;
+    g.fillStyle='#3a2417';
+    g.beginPath();
+    g.moveTo(dx,yb); g.lineTo(dx,yb-dh+dw/2);
+    g.arc(x,yb-dh+dw/2,dw/2,Math.PI,0,false);
+    g.lineTo(dx+dw,yb); g.closePath(); g.fill();
+    g.fillStyle='#ffd98f'; g.beginPath(); g.arc(x+dw*0.28,yb-dh*0.45,Math.max(1,0.7*s),0,7); g.fill();
+  }
+
+  /* festive garland along the roof edge */
+  if(opts.garland){
+    var cols=['#ffd75e','#ff7a5c','#ffe9b0'];
+    for(var side=-1;side<=1;side+=2){
+      for(let k=1;k<=6;k++){
+        var t=k/6.4, gx2=eaveL + (apx-eaveL)*t*(side<0?1:1); /* left slope */
+        var pxg,pyg;
+        if(side<0){ pxg=(eaveL+ (apx-eaveL)*t); pyg=(eaveY+ (apy-eaveY)*t)+2.4*s; }
+        else      { pxg=(eaveR- (eaveR-apx)*t); pyg=(eaveY+ (apy-eaveY)*t)+2.4*s; }
+        g.globalAlpha=0.75;
+        g.drawImage(warmGlow,pxg-3.5*s,pyg-3.5*s,7*s,7*s);
+        g.globalAlpha=1;
+        g.fillStyle=cols[k%3];
+        g.beginPath(); g.arc(pxg,pyg,1.25*s,0,7); g.fill();
+      }
+    }
+  }
+
+  /* snow mound at the base */
+  g.fillStyle='rgba(238,246,253,0.95)';
+  g.beginPath(); g.ellipse(x,yb+1*s,17*s,4.2*s,0,Math.PI,0,true); g.fill();
+  g.fillStyle='rgba(150,180,215,0.25)';
+  g.beginPath(); g.ellipse(x,yb+3.4*s,19*s,2.6*s,0,Math.PI,0,false); g.fill();
+}
+
+function drawTree(g,x,yb,s,front,garland){
+  /* trunk */
+  g.fillStyle='#4d3a28'; g.fillRect(x-1.6*s,yb-5*s,3.2*s,6*s);
+  var cols = front?['#1f4a37','#265844','#2e6650'] : ['#173429','#1a3a2d','#1d3f31'];
+  for(var i=0;i<3;i++){
+    var bw=(14-3.4*i)*s, baseY=yb-(3+i*7.4)*s, apexY=yb-(5+i*7.4+10.5)*s;
+    g.beginPath();
+    g.moveTo(x-bw,baseY); g.lineTo(x+bw,baseY); g.lineTo(x,apexY); g.closePath();
+    g.fillStyle=cols[i]; g.fill();
+    if(front){
+      g.strokeStyle='rgba(235,246,255,0.8)'; g.lineWidth=2*s; g.lineCap='round';
+      g.beginPath();
+      g.moveTo(x-(bw*0.92),baseY-1.2*s); g.lineTo(x,apexY+1.6*s);
+      g.moveTo(x+(bw*0.92),baseY-1.2*s); g.lineTo(x,apexY+1.6*s);
+      g.stroke();
+    }
+  }
+  if(garland){
+    var cols2=['#ffd75e','#ff8f5c','#a5eec6'];
+    for(var t=0;t<9;t++){
+      var f=(t+1)/10, yg=yb-(4+f*24)*s, halfw=(13-f*9.5)*s;
+      g.globalAlpha=0.7; g.drawImage(warmGlow,x-halfw-3*s,yg-3*s,6*s,6*s); g.globalAlpha=1;
+      g.fillStyle=cols2[t%3];
+      g.beginPath(); g.arc(x-halfw*0.95,yg+1*s,1.1*s,0,7); g.fill();
+      if(t%2===0){ g.fillStyle=cols2[(t+1)%3]; g.beginPath(); g.arc(x+halfw*0.85,yg-1*s,1.1*s,0,7); g.fill(); }
+    }
+  }
+  /* snow mound */
+  if(front){
+    g.fillStyle='rgba(240,247,253,0.9)';
+    g.beginPath(); g.ellipse(x,yb+0.8*s,11*s,3.4*s,0,Math.PI,0,true); g.fill();
+  }
+}
+
+function buildScene(){
+  var DS=260;                       /* design dome radius                  */
+  var k=DPR*R/DS;
+  var S=Math.max(8,Math.ceil(DS*2.14*k));
+  sceneCv=document.createElement('canvas');
+  sceneCv.width=S; sceneCv.height=S;
+  var g=sceneCv.getContext('2d');
+  g.setTransform(k,0,0,k,S/2,S/2);
+
+  /* night sky */
+  var sky=g.createLinearGradient(0,-DS*1.15,0,DS);
+  sky.addColorStop(0,'#070f26');
+  sky.addColorStop(0.4,'#0d1c3c');
+  sky.addColorStop(0.72,'#1e3a63');
+  sky.addColorStop(1,'#35597f');
+  g.fillStyle=sky; g.fillRect(-DS*1.15,-DS*1.15,DS*2.3,DS*2.4);
+
+  /* moon halo + disc */
+  g.drawImage(coolHalo,96-58,-146-58,116,116);
+  g.fillStyle='#eef5ff'; g.beginPath(); g.arc(96,-146,23,0,7); g.fill();
+  g.fillStyle='rgba(150,180,220,0.3)';
+  g.beginPath(); g.arc(103,-140,5,0,7); g.fill();
+  g.beginPath(); g.arc(91,-153,3.6,0,7); g.fill();
+  g.beginPath(); g.arc(88,-137,2.6,0,7); g.fill();
+
+  /* far ridge silhouette */
+  ridgeFill(g,[[-270,6],[-186,-34],[-92,-52],[-4,-36],[92,-56],[178,-32],[270,-48]],DS*1.2);
+  g.fillStyle='#182f52'; g.fill();
+  /* distant village lights across the valley */
+  var dlight=[[-132,-22],[-98,-36],[-24,-28],[62,-47],[108,-40]];
+  for(var dl=0;dl<dlight.length;dl++){
+    g.globalAlpha=0.5; g.drawImage(warmGlow,dlight[dl][0]-6,dlight[dl][1]-6,12,12); g.globalAlpha=1;
+    g.fillStyle='#ffd98f'; g.fillRect(dlight[dl][0]-1.4,dlight[dl][1]-1.4,2.8,2.8);
+  }
+
+  /* mid hill */
+  var mg=g.createLinearGradient(0,-60,0,DS*1.2);
+  mg.addColorStop(0,'#c7dcf1'); mg.addColorStop(0.55,'#9dbce0'); mg.addColorStop(1,'#7ea4ca');
+  ridgeFill(g,[[-270,122],[-152,80],[-20,96],[110,58],[200,80],[270,104]],DS*1.2);
+  g.fillStyle=mg; g.fill();
+  /* moonlit rim on the mid hill */
+  smoothPath(g,[[-270,122],[-152,80],[-20,96],[110,58],[200,80],[270,104]]);
+  g.strokeStyle='rgba(220,238,255,0.4)'; g.lineWidth=2; g.stroke();
+
+  /* back-row trees (silhouettes) */
+  drawTree(g,-238,120,0.9,false,false);
+  drawTree(g,-78,98,0.8,false,false);
+  drawTree(g,60,86,0.75,false,false);
+  drawTree(g,206,94,0.85,false,false);
+
+  /* back small cottage */
+  drawHouse(g,-36,66,0.6,{wall:'#5c628a',roof:'#3d4266'},{glow:true,door:false});
+
+  /* village houses (back to front) */
+  drawHouse(g,-118,86,0.95,{wall:'#4e6d8f',roof:'#37476b'},{glow:true});
+  drawHouse(g,28,78,0.85,{wall:'#54748c',roof:'#3a5168'},{glow:true,door:false});
+  drawHouse(g,168,84,0.95,{wall:'#5e81a1',roof:'#42607f'},{glow:true});
+  drawHouse(g,-198,102,1.25,{wall:'#7a4638',roof:'#572f26'},{glow:true,chimney:false,garland:false});
+  drawHouse(g,-52,108,1.45,{wall:'#6b3e33',roof:'#4c2921'},{glow:true,chimney:true,garland:true});
+  drawHouse(g,98,102,1.3,{wall:'#7d5a3b',roof:'#59402a'},{glow:true,chimney:true});
+
+  /* front snow field */
+  var fg=g.createLinearGradient(0,DS*0.6,0,DS*1.2);
+  fg.addColorStop(0,'#eef5fd'); fg.addColorStop(1,'#b9d2ea');
+  ridgeFill(g,[[-270,204],[-150,172],[-30,190],[110,160],[220,178],[270,190]],DS*1.2);
+  g.fillStyle=fg; g.fill();
+  smoothPath(g,[[-270,204],[-150,172],[-30,190],[110,160],[220,178],[270,190]]);
+  g.strokeStyle='rgba(255,255,255,0.5)'; g.lineWidth=1.6; g.stroke();
+
+  /* snow sparkles on the front field */
+  for(var sp=0;sp<46;sp++){
+    var sxp=rand(-255,255), syp=rand(196,285);
+    g.globalAlpha=rand(0.25,0.6);
+    g.fillStyle='#ffffff';
+    g.fillRect(sxp,syp,rand(0.7,1.5),rand(0.7,1.5));
+  }
+  g.globalAlpha=1;
+
+  /* front-row pines (one strung with lights) */
+  drawTree(g,-232,182,1.45,true,false);
+  drawTree(g,14,206,1.7,true,true);
+  drawTree(g,232,176,1.3,true,false);
+
+  /* soft blue shading where the snowfield meets the glass */
+  var rimShade=g.createRadialGradient(0,DS*0.95,DS*0.3,0,DS*0.95,DS*1.05);
+  rimShade.addColorStop(0,'rgba(40,70,120,0)');
+  rimShade.addColorStop(1,'rgba(30,55,100,0.28)');
+  g.fillStyle=rimShade;
+  g.fillRect(-DS*1.15,-DS*1.15,DS*2.3,DS*2.4);
+}
+
+/* ---------- glass dome overlay (static, pre-rendered) ---------- */
+function buildGlass(){
+  var G=Math.max(8,Math.round(R*2*DPR));
+  glassCv=document.createElement('canvas');
+  glassCv.width=G; glassCv.height=G;
+  var g=glassCv.getContext('2d');
+  var c=G/2, Rd=R*DPR;               /* 1 css px = DPR dev px */
+
+  g.save();
+  g.beginPath(); g.arc(c,c,Rd,0,7); g.clip();
+
+  /* lower glass thickness */
+  var lo=g.createRadialGradient(c,c+Rd*0.95,Rd*0.2,c,c+Rd*0.95,Rd*1.0);
+  lo.addColorStop(0,'rgba(4,10,26,0.5)'); lo.addColorStop(1,'rgba(4,10,26,0)');
+  g.fillStyle=lo; g.fillRect(0,0,G,G);
+
+  /* sky-glow reflection near the top */
+  g.globalAlpha=0.85;
+  g.drawImage(whiteGlow,c-Rd*0.95,c-Rd*1.5,Rd*1.9,Rd*1.5);
+  g.globalAlpha=1;
+
+  /* big curved crescent highlight, upper-left */
+  var lg=g.createLinearGradient(c-Rd,c-Rd,c+Rd*0.3,c-Rd*0.2);
+  lg.addColorStop(0,'rgba(255,255,255,0.46)'); lg.addColorStop(1,'rgba(255,255,255,0)');
+  g.strokeStyle=lg; g.lineWidth=Rd*0.135; g.lineCap='round';
+  g.beginPath(); g.arc(c,c,Rd*0.865,-2.5,-1.42); g.stroke();
+
+  /* thinner inner crescent */
+  var lg2=g.createLinearGradient(c-Rd,c-Rd,c,c);
+  lg2.addColorStop(0,'rgba(255,255,255,0.5)'); lg2.addColorStop(1,'rgba(255,255,255,0)');
+  g.strokeStyle=lg2; g.lineWidth=Rd*0.032;
+  g.beginPath(); g.arc(c,c,Rd*0.94,-2.6,-1.7); g.stroke();
+
+  /* faint lower-right reflection */
+  g.strokeStyle='rgba(200,225,255,0.16)'; g.lineWidth=Rd*0.07;
+  g.beginPath(); g.arc(c,c,Rd*0.84,0.5,1.02); g.stroke();
+  g.strokeStyle='rgba(200,225,255,0.10)'; g.lineWidth=Rd*0.03;
+  g.beginPath(); g.arc(c,c,Rd*0.93,0.42,1.1); g.stroke();
+
+  /* edge rim light */
+  g.strokeStyle='rgba(185,212,255,0.25)'; g.lineWidth=Math.max(1,DPR*0.8);
+  g.beginPath(); g.arc(c,c,Rd-0.6*DPR,0,7); g.stroke();
+  var rg=g.createLinearGradient(c-Rd,c-Rd,c,c);
+  rg.addColorStop(0,'rgba(235,245,255,0.5)'); rg.addColorStop(1,'rgba(235,245,255,0)');
+  g.strokeStyle=rg; g.lineWidth=Math.max(1.4,DPR*1.2);
+  g.beginPath(); g.arc(c,c,Rd-0.6*DPR,-2.7,-1.2); g.stroke();
+
+  /* bright specular shine */
+  var sa=-2.1, sxp=c+Math.cos(sa)*Rd*0.8, syp=c+Math.sin(sa)*Rd*0.8;
+  g.globalAlpha=0.95;
+  g.drawImage(specSpr,sxp-Rd*0.24,syp-Rd*0.24,Rd*0.48,Rd*0.48);
+  var sa2=-1.62, sxp2=c+Math.cos(sa2)*Rd*0.86, syp2=c+Math.sin(sa2)*Rd*0.86;
+  g.globalAlpha=0.5;
+  g.drawImage(specSpr,sxp2-Rd*0.1,syp2-Rd*0.1,Rd*0.2,Rd*0.2);
+  g.globalAlpha=1;
+
+  /* rim darkening at the very edge */
+  var rim=g.createRadialGradient(c,c,Rd*0.55,c,c,Rd);
+  rim.addColorStop(0,'rgba(8,16,34,0)');
+  rim.addColorStop(0.86,'rgba(8,16,34,0)');
+  rim.addColorStop(1,'rgba(6,12,28,0.55)');
+  g.fillStyle=rim; g.fillRect(0,0,G,G);
+
+  g.restore();
+}
+
+/* ---------- wooden base (static, pre-rendered) ---------- */
+function buildBase(){
+  var x0=CX-0.94*R, y0=rimY-0.18*R, bw=1.88*R, bh=(CY+1.53*R)-y0;
+  baseBox={x:x0,y:y0,w:bw,h:bh};
+  var c=document.createElement('canvas');
+  c.width=Math.ceil(bw*DPR); c.height=Math.ceil(bh*DPR);
+  var g=c.getContext('2d');
+  g.setTransform(DPR,0,0,DPR,0,0);
+  g.translate(-x0,-y0);
+
+  var bodyTop=rimY-0.10*R, bodyBot=CY+1.40*R;
+
+  /* pedestal body (gently tapered) */
+  function bodyPath(){
+    g.beginPath();
+    g.moveTo(CX-0.86*R,bodyTop);
+    g.quadraticCurveTo(CX-0.82*R,(bodyTop+bodyBot)/2, CX-0.74*R,bodyBot-0.045*R);
+    g.quadraticCurveTo(CX-0.73*R,bodyBot, CX-0.66*R,bodyBot);
+    g.lineTo(CX+0.66*R,bodyBot);
+    g.quadraticCurveTo(CX+0.73*R,bodyBot, CX+0.74*R,bodyBot-0.045*R);
+    g.quadraticCurveTo(CX+0.82*R,(bodyTop+bodyBot)/2, CX+0.86*R,bodyTop);
+    g.closePath();
+  }
+  var wg=g.createLinearGradient(0,bodyTop,0,bodyBot);
+  wg.addColorStop(0,'#7d4f29'); wg.addColorStop(0.5,'#6b4121'); wg.addColorStop(1,'#4c2c14');
+  bodyPath(); g.fillStyle=wg; g.fill();
+  /* cylindrical shading */
+  var cg=g.createLinearGradient(CX-0.86*R,0,CX+0.86*R,0);
+  cg.addColorStop(0,'rgba(0,0,0,0.4)');
+  cg.addColorStop(0.32,'rgba(255,215,165,0.14)');
+  cg.addColorStop(0.5,'rgba(255,235,200,0.05)');
+  cg.addColorStop(0.75,'rgba(0,0,0,0.18)');
+  cg.addColorStop(1,'rgba(0,0,0,0.45)');
+  bodyPath(); g.fillStyle=cg; g.fill();
+
+  /* warm spill from the village onto the rim */
+  g.globalAlpha=0.55;
+  g.drawImage(warmGlow,CX-0.95*R,rimY-0.26*R,1.9*R,0.52*R);
+  g.globalAlpha=1;
+
+  /* lip band hugging the globe */
+  rr(g,CX-0.87*R,rimY-0.145*R,1.74*R,0.24*R,0.12*R);
+  var lg=g.createLinearGradient(0,rimY-0.145*R,0,rimY+0.095*R);
+  lg.addColorStop(0,'#b07c46'); lg.addColorStop(0.5,'#8d5c30'); lg.addColorStop(1,'#6f431f');
+  g.fillStyle=lg; g.fill();
+  rr(g,CX-0.84*R,rimY-0.137*R,1.68*R,0.042*R,0.021*R);
+  g.fillStyle='rgba(255,232,195,0.4)'; g.fill();
+
+  /* brass accent ring */
+  var ry=bodyTop+(bodyBot-bodyTop)*0.58;
+  var frac=(ry-bodyTop)/(bodyBot-bodyTop), hwr=0.86*R-(0.86*R-0.74*R)*frac;
+  rr(g,CX-hwr,ry-0.03*R,hwr*2,0.056*R,0.028*R);
+  g.fillStyle='#d7a44c'; g.fill();
+  g.strokeStyle='rgba(90,50,10,0.55)'; g.lineWidth=1;
+  rr(g,CX-hwr,ry-0.03*R,hwr*2,0.056*R,0.028*R); g.stroke();
+
+
+  /* foot */
+  rr(g,CX-0.68*R,bodyBot,1.36*R,0.10*R,0.05*R);
+  var fgr=g.createLinearGradient(0,bodyBot,0,bodyBot+0.10*R);
+  fgr.addColorStop(0,'#4a2d13'); fgr.addColorStop(1,'#331e0c');
+  g.fillStyle=fgr; g.fill();
+  rr(g,CX-0.66*R,bodyBot+0.008*R,1.32*R,0.024*R,0.012*R);
+  g.fillStyle='rgba(255,220,170,0.25)'; g.fill();
+
+  baseCv=c;
+}
+
+/* ---------- background bokeh holiday lights ---------- */
+var BOKEH_COLORS=[
+  [[0,'rgba(255,206,120,0.85)'],[0.4,'rgba(255,178,84,0.30)'],[1,'rgba(255,160,70,0)']],   /* gold  */
+  [[0,'rgba(255,178,96,0.85)'],[0.4,'rgba(255,150,64,0.30)'],[1,'rgba(255,140,50,0)']],     /* amber */
+  [[0,'rgba(255,140,104,0.8)'],[0.4,'rgba(255,110,70,0.26)'],[1,'rgba(255,95,60,0)']],      /* coral */
+  [[0,'rgba(255,240,214,0.8)'],[0.4,'rgba(255,226,178,0.26)'],[1,'rgba(255,214,150,0)']],   /* cream */
+  [[0,'rgba(168,235,206,0.7)'],[0.4,'rgba(140,215,185,0.22)'],[1,'rgba(120,200,170,0)']]    /* mint  */
+];
+function newBokeh(){
+  bokehSprs=[];
+  for(var i=0;i<BOKEH_COLORS.length;i++)bokehSprs.push(radialSpr(Math.max(8,(40*DPR)|0),BOKEH_COLORS[i]));
+  var target=clamp(Math.round(W*H/38000),18,40);
+  bokeh=[];
+  for(i=0;i<target;i++){
+    var x,y,ok=0,tries=0;
+    do{
+      x=rand(-0.06,1.06)*W; y=Math.random()*H; ok=true; tries++;
+      var dx=(x-CX)/(1.3*R), dy=(y-(CY+0.25*R))/(1.8*R);
+      if(dx*dx+dy*dy<1)ok=false;
+    }while(!ok&&tries<50);
+    var s=Math.pow(Math.random(),1.7)*82+12;
+    bokeh.push({
+      x:x,y:y,r:s,
+      ci:Math.random()<0.3?0: Math.random()<0.42?1 : Math.random()<0.62?2 : Math.random()<0.85?3:4,
+      p:rand(0,6.283), fx:6.283/rand(26,70), fy:6.283/rand(30,80),
+      ax:rand(6,26), ay:rand(4,18), tw:rand(0.3,1.4),
+      a0:(0.10+Math.random()*0.22)*(1-s/95*0.5)
+    });
+  }
+}
+
+/* ---------- twinkling stars inside the globe ---------- */
+function newStars(){
+  stars=[];
+  var n=clamp((100+R*0.1)|0,80,140);
+  for(var i=0;i<n;i++){
+    var th=rand(0,6.283), rho=Math.sqrt(Math.random())*0.97;
+    var x=Math.cos(th)*rho, y=Math.sin(th)*rho;
+    if(y>0.22)continue;
+    var dm=(x-0.36)*(x-0.36)+(y+0.57)*(y+0.57);
+    if(dm<0.045)continue;
+    stars.push({x:x,y:y,a:rand(0.18,0.72),w:rand(0.3,1.5),p:rand(0,6.283),s:(Math.random()<0.8?1:2),t:i%9===0});
+  }
+}
+
+/* ---------- layout / resize ---------- */
+function makeSprites(){
+  flakeSpr=radialSpr(Math.max(8,(24*DPR)|0),[[0,'rgba(255,255,255,0.98)'],[0.45,'rgba(255,255,255,0.85)'],[1,'rgba(255,255,255,0)']]);
+  warmGlow=radialSpr(Math.max(8,(48*DPR)|0),[[0,'rgba(255,199,120,0.72)'],[0.32,'rgba(255,180,95,0.26)'],[1,'rgba(255,160,70,0)']]);
+  coolHalo=radialSpr(Math.max(8,(48*DPR)|0),[[0,'rgba(208,228,255,0.6)'],[0.35,'rgba(168,203,255,0.20)'],[1,'rgba(150,190,255,0)']]);
+  specSpr=radialSpr(Math.max(8,(24*DPR)|0),[[0,'rgba(255,255,255,0.95)'],[0.35,'rgba(240,248,255,0.36)'],[1,'rgba(240,248,255,0)']]);
+  whiteGlow=radialSpr(Math.max(8,(64*DPR)|0),[[0,'rgba(165,195,255,0.38)'],[0.55,'rgba(145,175,235,0.13)'],[1,'rgba(135,165,230,0)']]);
+  shadowSpr=radialSpr(Math.max(8,(48*DPR)|0),[[0,'rgba(2,3,10,0.6)'],[0.7,'rgba(2,3,10,0.28)'],[1,'rgba(2,3,10,0)']]);
+}
+
+function layout(){
+  DPR=Math.min(2,window.devicePixelRatio||1);
+  W=window.innerWidth; H=window.innerHeight;
+  cv.width=Math.round(W*DPR); cv.height=Math.round(H*DPR);
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+
+  /* globe size: full subject (dome + base) fits and stays centered */
+  R=clamp(Math.min((H-26)/2.49,(W-48)/2),90,760);
+  CX=W/2;
+  CY=H*0.5-0.245*R;
+  rimY=CY+0.62*R;
+
+  bgGrad=ctx.createRadialGradient(CX,H*0.42,R*0.2,CX,CY,Math.max(W,H)*0.78);
+  bgGrad.addColorStop(0,'#131e3a');
+  bgGrad.addColorStop(0.55,'#0a1126');
+  bgGrad.addColorStop(1,'#04060d');
+
+  makeSprites();
+  buildScene();
+  buildGlass();
+  buildBase();
+  newStars();
+  newBokeh();
+
+  var nNew=computeN();
+  if(nNew!==N)initFlakes();
+}
+
+/* ---------- frame ---------- */
+var BUCKET_A=[0.30,0.52,0.8,0.95];
+function draw(now){
+  requestAnimationFrame(draw);
+  if(lastNow===null)lastNow=now;
+  var dt=Math.min(0.045,(now-lastNow)/1000)*TSCALE;
+  lastNow=now; simT+=dt;
+
+  updateFlakes(dt);
+  recAcc+=dt*N/90;                  /* steady ambient renewal keeps it uniform */
+  while(recAcc>1){recAcc-=1;spawnAt((Math.random()*N)|0);}
+
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  /* background */
+  ctx.fillStyle=bgGrad; ctx.fillRect(0,0,W,H);
+
+  /* bokeh holiday lights (additive) */
+  ctx.globalCompositeOperation='lighter';
+  for(var bI=0;bI<bokeh.length;bI++){
+    var bb=bokeh[bI];
+    var bx=bb.x+Math.sin(simT*bb.fx+bb.p)*bb.ax;
+    var by=bb.y+Math.cos(simT*bb.fy+bb.p*1.3)*bb.ay;
+    ctx.globalAlpha=bb.a0*(0.72+0.28*Math.sin(simT*bb.tw+bb.p));
+    ctx.drawImage(bokehSprs[bb.ci],bx-bb.r,by-bb.r,bb.r*2,bb.r*2);
+  }
+  /* cool halo behind the globe */
+  ctx.globalAlpha=0.9;
+  ctx.drawImage(whiteGlow,CX-1.75*R,CY-1.6*R,3.5*R,3.2*R);
+  ctx.globalCompositeOperation='source-over';
+
+  /* contact shadow under the base */
+  ctx.globalAlpha=0.6;
+  ctx.drawImage(shadowSpr,CX-1.15*R,CY+1.49*R-0.21*R,2.3*R,0.42*R);
+  ctx.globalAlpha=1;
+
+  /* --- inside the globe (clipped to the dome) --- */
+  ctx.save();
+  ctx.beginPath(); ctx.arc(CX,CY,R,0,7); ctx.clip();
+  ctx.drawImage(sceneCv,CX-R,CY-R,2*R,2*R);
+
+  /* stars */
+  ctx.fillStyle='#dfeaff';
+  for(var sI=0;sI<stars.length;sI++){
+    var st=stars[sI];
+    var sa2v=st.a*(0.5+0.5*Math.sin(simT*st.w*2+st.p));
+    if(sa2v<0.03)continue;
+    ctx.globalAlpha=Math.min(1,sa2v);
+    var sxp=CX+st.x*R, syp=CY+st.y*R;
+    ctx.fillRect(sxp-st.s/2,syp-st.s/2,st.s,st.s);
+    if(st.t){ /* four-point twinkle cross */
+      var l=2.6+1.8*Math.sin(simT*st.w*3+st.p);
+      ctx.globalAlpha=Math.min(0.7,sa2v*0.9);
+      ctx.fillRect(sxp-l/2,syp-0.5,l,1);
+      ctx.fillRect(sxp-0.5,syp-l/2,1,l);
+    }
+  }
+
+  /* snowflakes: far -> near buckets for layered depth */
+  var fI;
+  for(var bk=0;bk<4;bk++){
+    ctx.globalAlpha=BUCKET_A[bk];
+    var idx=BIDX[bk], len=BLEN[bk];
+    for(fI=0;fI<len;fI++){
+      var fi=idx[fI];
+      var fx=CX+X[fi]*R, fy=CY+Y[fi]*R, fs=SIZ[fi];
+      ctx.drawImage(flakeSpr,fx-fs/2,fy-fs/2,fs,fs);
+    }
+  }
+  ctx.globalAlpha=1;
+  ctx.restore();
+
+  /* glass dome overlay + slow travelling glint */
+  ctx.drawImage(glassCv,CX-R,CY-R,2*R,2*R);
+  var phi=-2.18+0.16*Math.sin(simT*0.55);
+  var gr2=0.84*R;
+  ctx.globalCompositeOperation='lighter';
+  ctx.globalAlpha=0.35+0.12*Math.sin(simT*0.9);
+  ctx.drawImage(specSpr,CX+Math.cos(phi)*gr2-R*0.16,CY+Math.sin(phi)*gr2-R*0.16,R*0.32,R*0.32);
+  ctx.globalCompositeOperation='source-over';
+  ctx.globalAlpha=1;
+
+  /* wooden base on top of the dome's lower edge */
+  if(baseCv&&baseBox)ctx.drawImage(baseCv,baseBox.x,baseBox.y,baseBox.w,baseBox.h);
+}
+
+window.addEventListener('resize',layout,{passive:true});
+layout();
+requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

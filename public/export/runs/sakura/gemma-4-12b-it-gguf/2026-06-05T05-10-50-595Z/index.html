@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cherry Blossom Dream</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #fce4ec;
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+            background: linear-gradient(to bottom, #f8e1ff, #ffd1dc, #ffe4e1);
+        }
+    </style>
+</head>
+<body style="margin:0; background:#fce4ec;">
+    <canvas id="canvas"></canvas>
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height;
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+
+        window.addEventListener('resize', resize);
+        resize();
+
+        // Pseudo-random for stable tree structure
+        let treeSeed = 42;
+        function treeRandom() {
+            const x = Math.sin(treeSeed++) * 10000;
+            return x - Math.floor(x);
+        }
+
+        class Particle {
+            constructor() {
+                this.reset();
+            }
+            reset() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.size = Math.random() * 3 + 1;
+                this.speedY = Math.random() * 0.5 + 0.2;
+                this.speedX = Math.random() * 1 - 0.5;
+                this.rotation = Math.random() * Math.PI * 2;
+                this.rotationSpeed = (Math.random() - 0.5) * 0.05;
+                // Varying colors for petals: whites and pinks
+                this.color = Math.random() > 0.3 ? "#ffc0cb" : "#ffffff";
+            }
+            update() {
+                this.y += this.speedY;
+                const wind = Math.sin(Date.now() * 0.001) * 0.5 + (Math.random() * 0.2);
+                this.x += this.speedX + wind;
+                this.rotation += this.rotationSpeed;
+                if (this.y > height || this.x < -20 || this.x > width + 20) {
+                    this.reset();
+                }
+            }
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.rotation);
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.ellipse(0, 0, this.size, this.size * 0.6, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        const particles = [];
+        for (let i = 0; i < 1500; i++) {
+            particles.push(new Particle());
+        }
+
+        function drawBackground() {
+            // The CSS handles the base gradient, but we redraw it in canvas for consistency across devices
+            const grad = ctx.createLinearGradient(0, 0, 0, height);
+            grad.addColorStop(0, "#f8e1ff");
+            grad.addColorStop(0.5, "#ffd1dc");
+            grad.addColorStop(1, "#ffe4e1");
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, width, height);
+
+            // Distant mountains
+            ctx.beginPath();
+            ctx.moveTo(0, height * 0.8);
+            for (let i = 0; i <= 12; i++) {
+                const x = (width / 12) * i;
+                const y = height * 0.75 + Math.sin(i * 0.6) * 40;
+                ctx.lineTo(x, y);
+            }
+            ctx.lineTo(width, height);
+            ctx.lineTo(0, height);
+            ctx.fillStyle = "rgba(230, 190, 200, 0.5)";
+            ctx.fill();
+
+            // Subtle light from top right
+            const light = ctx.createRadialGradient(width * 0.8, 0, 0, width * 0.8, 0, width);
+            light.addColorStop(0, "rgba(255, 255, 255, 0.1)");
+            light.addColorStop(1, "transparent");
+            ctx.fillStyle = light;
+            ctx.fillRect(0, 0, width, height);
+        }
+
+        function drawTree() {
+            const treeX = width * 0.5;
+            const treeY = height * 0.85;
+            
+            // Use a stable seed for the tree structure so it doesn't jitter every frame
+            let localSeed = 42;
+            function getStableRandom() {
+                const x = Math.sin(localSeed++) * 10000;
+                return x - Math.floor(x);
+            }
+
+            ctx.strokeStyle = "#3d2b1f"; // Dark, elegant trunk
+            ctx.lineWidth = 14;
+            ctx.lineCap = 'round';
+
+            function drawBranch(x, y, angle, length, depth) {
+                if (depth === 0) return;
+
+                const x2 = x + Math.cos(angle) * length;
+                const y2 = y + Math.sin(angle) * length;
+
+                ctx.beginPath();
+                ctx.moveTo(x, y);
+                ctx.lineTo(x2, y2);
+                ctx.stroke();
+
+                // Draw blossoms along the branch and at the tips
+                if (depth < 10) {
+                    const blossomCount = depth * 3;
+                    for (let i = 0; i < blossomCount; i++) {
+                        const bx = x + (x2 - x) * Math.random();
+                        const by = y + (y2 - y) * Math.random();
+                        // Varying flower colors
+                        const isWhite = Math.random() > 0.4;
+                        ctx.fillStyle = isWhite ? "#ffffff" : "#ffb7c5";
+                        
+                        // Main blossom
+                        ctx.beginPath();
+                        ctx.arc(bx, by, Math.random() * 5 + 3, 0, Math.PI * 2);
+                        ctx.fill();
+
+                        // Glow/Bloom effect for the flowers
+                        if (Math.random() > 0.5) {
+                            ctx.globalAlpha = 0.4;
+                            ctx.beginPath();
+                            ctx.arc(bx, by, Math.random() * 8 + 6, 0, Math.PI * 2);
+                            ctx.fill();
+                            ctx.globalAlpha = 1.0;
+                        }
+                    }
+                }
+
+                const numBranches = 2 + Math.floor(Math.random() * 2);
+                for (let i = 0; i < numBranches; i++) {
+                    const newAngle = angle + (Math.random() - 0.5) * 1.2;
+                    const newLength = length * (0.7 + Math.random() * 0.3);
+                    drawBranch(x2, y2, newAngle, newLength, depth - 1);
+                }
+            }
+
+            // Start the recursive drawing from a base point
+            // The trunk is scaled to fit well in the view
+            drawBranch(treeX, treeY, -Math.PI / 2, height * 0.15, 10);
+        }
+
+        function animate() {
+            ctx.clearRect(0, 0, width, height);
+            drawBackground();
+            
+            // Draw the trunk and branches first (stable)
+            drawTree();
+
+            // Draw falling petals (dynamic)
+            particles.forEach(p => {
+                p.update();
+                p.draw();
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+    </script>
+</body>
+</html>

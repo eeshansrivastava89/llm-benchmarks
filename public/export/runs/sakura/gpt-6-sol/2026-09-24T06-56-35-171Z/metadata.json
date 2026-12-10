@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/sakura/gpt-6-sol/2026-09-24T06-56-35-171Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cozy Alpine Snow Globe</title>
+    <style>
+        /* === Global Reset and Setup === */
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background: radial-gradient(circle at 50% 20%, #1a0d30 0%, #0a0414 80%); /* Dark, moody night sky gradient */
+            overflow: hidden; /* Keep everything contained */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            perspective: 1000px; /* For 3D effects */
+        }
+
+        /* === The Wooden Table and Surface === */
+        #scene-container {
+            position: relative;
+            width: 95vw;
+            max-width: 800px;
+            height: 60vh;
+            display: flex;
+            justify-content: center;
+            align-items: flex-end; /* Place the globe base down */
+        }
+
+        #wooden-table {
+            position: absolute;
+            bottom: 0;
+            width: 100%;
+            height: 20vh;
+            background: #654321; /* Rich wood color */
+            box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.5);
+            z-index: 1;
+        }
+
+        /* === The Snow Globe Structure === */
+        #snow-globe {
+            position: relative;
+            width: 280px;
+            height: 350px;
+            transform-style: preserve-3d;
+            z-index: 10; /* Above base, below dome/glass effects */
+        }
+
+        /* The inner content (Village) */
+        #globe-content {
+            position: absolute;
+            bottom: 15px;
+            left: -20px;
+            width: 320px;
+            height: 320px;
+            background-color: rgba(240, 235, 220, 0.8); /* Inner atmosphere/glow */
+            border-radius: 150px / 130px;
+            box-shadow: 0 10px 50px rgba(0, 0, 0, 0.4), inset 0 0 20px rgba(255, 255, 255, 0.5);
+            z-index: 5;
+        }
+
+        /* === Village Elements (Simplified Styling) === */
+        .house {
+            position: absolute;
+            background-color: #8B4513; /* Rustic wood */
+            border: 2px solid #A0522D;
+            box-shadow: inset -5px 0 5px rgba(0, 0, 0, 0.3);
+        }
+
+        #house1 { bottom: 60px; left: 40px; width: 40px; height: 60px; background-color: #CD853F;} /* Main house */
+        #house2 { bottom: 70px; left: 90px; width: 30px; height: 50px; background-color: #D2B48C;} /* Smaller secondary building */
+
+        .window {
+            width: 10px; height: 10px; background-color: rgba(255, 200, 0, 0.9); border-radius: 50%;
+            box-shadow: 0 0 8px rgba(255, 165, 0, 0.7); /* Glowing effect */
+        }
+
+        /* Simplified Chapel/Tower */
+        #chapel {
+            position: absolute; bottom: 40px; left: 150px; width: 30px; height: 80px; background-color: #A9A9A9;}
+            border-top: 5px solid rgba(0, 0, 0, 0.2);
+        }
+
+        /* Pines */
+        .pine {
+            position: absolute; bottom: 40px; width: 10px; height: 30px; background-color: #228B22; border-radius: 5px 5px 0 0; opacity: 0.9;
+        }
+        #pine1 { left: 70px; }
+        #pine2 { left: 220px; transform: scale(1.1); }
+
+        /* Snowy Hills/Foreground */
+        .snow-hill {
+            position: absolute; bottom: 40px; width: 250px; height: 30px; background-color: #FFFFFF; border-radius: 0 0 20px 20px; z-index: 1;
+        }
+
+        /* The Glass Dome */
+        #globe-dome {
+            position: absolute;
+            top: -50px; /* Position above the content to create a full dome effect */
+            width: 340px; /* Slightly bigger than globe content */
+            height: 320px;
+            border-radius: 50% / 20px 20px 60px 60px;
+            background: rgba(255, 255, 255, 0.1); /* Base transparency */
+            box-shadow: 
+                inset 0 10px 40px rgba(0, 0, 0, 0.3), /* Inner shadow for depth */
+                0 20px 60px rgba(0, 0, 0, 0.7); /* Outer cast shadow */
+            z-index: 15;
+            /* Critical Glass Effects (handled primarily by JS/pseudo-elements) */
+        }
+
+        /* Specular Highlight (CSS animation placeholder) */
+        #globe-dome::before {
+            content: '';
+            position: absolute;
+            top: -20px;
+            left: 5%;
+            width: 80%;
+            height: calc(100% + 40px);
+            background: rgba(255, 255, 255, 0.3);
+            border-radius: 50% / 20px 20px 60px 60px;
+            transform: rotateX(10deg) translateY(-20px);
+            pointer-events: none; /* Ensure it doesn't block mouse events */
+        }
+
+        /* Frosted Rim Effect (Inner glow using pseudo element trickery or mask/filter) */
+        #globe-dome::after {
+             content: '';
+             position: absolute;
+             top: -10px;
+             left: 2px;
+             width: 340px;
+             height: 5px;
+             background: radial-gradient(circle, rgba(255,255,255,0.5) 0%, rgba(192,192,192,0.8) 60%, transparent 100%);
+             border-radius: 5px;
+             z-index: 16;
+        }
+
+        /* Bokeh Lights (Outside the globe, in the background) */
+        #bokeh-lights {
+            position: absolute;
+            top: 5%; left: -10%; right: auto; bottom: 0;
+            width: 200%; /* Make it large enough to cover the scene */
+            height: 100%;
+            pointer-events: none;
+            z-index: 20;
+        }
+
+        .bokeh-light {
+            position: absolute;
+            width: 3px;
+            height: 3px;
+            background: radial-gradient(circle, rgba(255, 255, 255, 0.8) 10%, rgba(255, 165, 0, 0.6) 40%, transparent 70%);
+            border-radius: 50%;
+            opacity: 0; /* Initial state for animation */
+        }
+
+    </style>
+</head>
+<body>
+
+    <div id="scene-container">
+        <!-- Background Lights -->
+        <div id="bokeh-lights"></div>
+
+        <!-- The Snow Globe Visual Structure -->
+        <div class="snow-globe-wrapper" style="position: relative; z-index: 15;">
+            <div id="globe-dome"></div>
+            <!-- Inner content sits directly above the base, below the dome cover -->
+            <div id="global-canvas-overlay" style="position: absolute; top: -70px; left: -20px; width: 320px; height: 340px; z-index: 15; pointer-events: none;">
+                <canvas id="globeCanvas"></canvas>
+            </div>
+
+             <!-- The actual physical globe content (simulated) -->
+            <div id="snow-globe">
+                 <!-- Village Content Layer -->
+                <div id="global-content" style="z-index: 20; position: relative;">
+                    <!-- Houses -->
+                    <div class="house" id="house1">
+                         <div class="window" style="top: 15px; left: 10px;"></div>
+                         <div class="window" style="top: 15px; right: 10px;"></div>
+                    </div>
+                    <div class="house" id="house2">
+                        <div class="window" style="top: 20px; left: 5px;"></div>
+                        <div class="window" style="top: 20px; right: 5px;"></div>
+                    </div>
+                     <!-- Chapel -->
+                    <div id="chapel">
+                         <div class="window" style="bottom: 10px; left: 8px; width: 4px; height: 6px;"></div>
+                         <div class="window" style="bottom: 10px; right: 8px; width: 4px; height: 6px;"></div>
+                    </div>
+
+                    <!-- Pines -->
+                    <div class="pine" id="pine1"></div>
+                     <div class="pine" id="pine2"></div>
+
+                    <!-- Foreground Snow Hill -->
+                    <div class="snow-hill"></div>
+
+                    <!-- Sleigh Placeholder (Visual only, animation handled by canvas overlay) -->
+                    <div style="position: absolute; bottom: 30px; left: 180px; font-size: 2em; transform: rotate(90deg); z-index: 25;">&#x26DE;</div>
+
+                </div>
+            </div>
+        </div>
+
+        <!-- Base Reflection -->
+        <div id="base-reflection" style="position: absolute; bottom: -20px; width: 100%; background: rgba(255, 255, 255, 0.08); z-index: 5;"></div>
+
+    </div>
+
+    <script>
+        // Global Variables & Setup
+        const globeCanvas = document.getElementById('globeCanvas');
+        const ctx = globalCanvas.getContext('2d');
+        const bokehContainer = document.getElementById('bokeh-lights');
+        const GLOBE_INNER_WIDTH = 320;
+        const GLOBE_INNER_HEIGHT = 340;
+        const TABLE_Y_OFFSET = 15; // Where the base sits relative to the content
+
+        let snowParticles = [];
+        let bokehElements = {};
+        let animationFrameId;
+        let timeOffset = 0; // For overall scene movement/cycle detection
+
+        // --- Snow Particle Class Definition ---
+        class SnowParticle {
+            constructor(x, y, id) {
+                this.id = id;
+                this.reset(x, y);
+            }
+
+            reset(x, y) {
+                // Initialize position inside the canvas dimensions (globe content size)
+                this.startX = x;
+                this.startY = y;
+                this.size = Math.random() * 2 + 1; // 1 to 3 pixels
+                this.opacity = Math.random() * 0.5 + 0.4; // Semi-transparent
+                this.baseVelocity = {
+                    x: (Math.random() - 0.5) * 0.5, // Slow horizontal drift
+                    y: -(Math.random() * 1 - 0.2) // Gentle overall upward movement
+                };
+                this.currentPosition = { x: this.startX, y: this.startY };
+                this.life = Math.random(); // Determines initial phase/speed variability
+            }
+
+            update(globalTime) {
+                // Simulate complex snow movement with wind currents and arcing
+                const timeFactor = globalTime * 0.1 + this.id * 0.01;
+
+                // 1. Base Movement (Drift and Slow Fall)
+                let effectiveX = this.currentPosition.x + Math.sin(timeFactor * (this.size / 3)) * 1.5;
+                let effectiveY = this.currentPosition.y + this.baseVelocity.y * (0.5);
+
+                // 2. Circular Wind Current Simulation (Sine/Cosine movement based on global time)
+                effectiveX += Math.sin((globalTime / 30 + this.id) * 0.1) * 3;
+                effectiveY += Math.cos((globalTime / 45 + this.id) * 0.08) * 1;
+
+                // 3. Gentle Rotation/Drift (Horizontal variation)
+                effectiveX += Math.sin(globalTime * 0.002 + this.id * 0.5) * 0.5;
+
+
+                // Gravity simulation and bounds checking
+                this.currentPosition.x = effectiveX;
+                this.currentPosition.y = Math.min(GLOBE_INNER_HEIGHT - 30, effectiveY);
+
+                // If it reaches the bottom boundary (sits on the "snow layer" or starts raining)
+                if (effectiveY > GLOBE_INNER_HEIGHT * 0.8 && this.baseVelocity.y < 0) {
+                    this.baseVelocity.y = -2; // Increased velocity upon settling
+                }
+
+                // Reset if it falls too far below the visible area or goes outside bounds
+                if (this.currentPosition.y > GLOBE_INNER_HEIGHT + 10 || this.currentPosition.x < -30) {
+                    this.reset(Math.random() * GLOBE_INNER_WIDTH, Math.random() * (GLOBE_INNER_HEIGHT * 0.4)); // Reset to top area
+                }
+
+                // Basic friction/decay for velocity update (not fully implementing physics for simplicity, focusing on appearance)
+            }
+        }
+
+        // --- Initialization Function ---
+        function initParticles(count = 1500) {
+            snowParticles = [];
+            for (let i = 0; i < count; i++) {
+                // Start particles primarily in the upper half of the globe content area
+                const x = Math.random() * GLOBE_INNER_WIDTH;
+                const y = Math.random() * (GLOBE_INNER_HEIGHT * 0.6);
+
+                snowParticles.push(new SnowParticle(x, y, i));
+            }
+        }
+
+
+        // --- Drawing/Animation Loop ---
+        function drawSnow(time) {
+            requestAnimationFrame(drawSnow);
+            ctx.clearRect(0, 0, GLOBE_INNER_WIDTH, GLOBE_INNER_HEIGHT);
+
+            const deltaTime = time / 1000; // Time in seconds
+
+            for (let i = 0; i < snowParticles.length; i++) {
+                const p = snowParticles[i];
+                p.update(time * 0.05); // Pass time for dynamic calculation
+
+                ctx.fillStyle = `rgba(255, 255, 255, ${p.opacity * (0.7 + Math.sin(globalTime / 10 - i/10) * 0.3)})`;
+                ctx.beginPath();
+                // Draw the snowflake shape (simple circle for performance, simulating flakes)
+                ctx.arc(p.currentPosition.x, p.currentPosition.y, p.size / 2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+             // Add a subtle depth fade effect that gets stronger over time
+        }
+
+
+        // --- Bokeh Lights Animation ---
+        function animateBokeh(time) {
+            const currentTime = new Date().getTime() % 10000; // Cycle every 10 seconds
+            let glowSpeed = (Math.sin(currentTime / 3000) * Math.cos(time / 500)) + 1.5;
+
+             // Update positions and opacity for all bokeh elements
+             for (const id in bokehElements) {
+                const style = document.getElementById(`${id}_bokeh`);
+                if (!style) continue;
+
+                let rotationX = Math.sin(time / 3000 + parseFloat(style.dataset.delay)) * 1.5;
+                let rotationY = Math.cos(time / 2000 + parseFloat(style.dataset.delay)) * 1.5;
+                let opacityFactor = (Math.sin((time + id * 100) / 5000) + 2) / 3;
+
+                // Apply transformation for subtle 'floating' effect
+                 style.style.transform = `translateZ(${rotationX}px) rotateX(${-rotationX * 10}deg) rotateY(${rotationY}deg)`;
+                 style.style.opacity = Math.max(0, opacityFactor);
+
+                // Scaling based on glowSpeed to simulate atmospheric movement
+                const scale = 1 + Math.abs(Math.sin((time / 800 + id)) * 0.2) * (glowSpeed / 3);
+                 style.style.transform += ` scale(${scale})`;
+            }
+
+            requestAnimationFrame(animateBokeh);
+        }
+
+
+        // --- Sleigh Animation Placeholder (Simplified using CSS/JS) ---
+        function animateSleigh() {
+             const sleigh = document.querySelector('#globe-content > div:nth-child(5)'); // Simple selector for placeholder
+             if (!sleigh) return;
+
+            const time = Date.now();
+            // Simulate a smooth, looping path (a sine wave pattern on the Z axis or Y/X plane shift)
+            let loopAngle1 = Math.sin(time * 0.005) * 40; // Horizontal sway
+            let loopAngle2 = Math.cos(time * 0.003) * 20 + 40; // Vertical depth/height variation
+
+            // Apply transformations to the pseudo-sleigh element (currently a simple emoji placeholder)
+            // NOTE: In a real implementation, this would involve rendering a curved path on canvas or SVG
+             sleigh.style.transform = `rotate(-30deg) translateZ(${loopAngle2}px) rotateY(${loopAngle1}deg)`;
+
+
+            requestAnimationFrame(animateSleigh);
+        }
+
+
+
+
+        // --- Bokeh Initialization ---
+        function setupBokeh() {
+             const baseNodes = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+             let i = 0;
+            for (const id of baseNodes) {
+                const bokehEl = document.createElement('div');
+                bokehEl.className = 'bokeh-light';
+                // Random initial positioning spanning the container width
+                bokehEl.style.left = `${Math.random() * 100}%`;
+                bokehEl.style.top = `${Math.random() * 90}%`;
+
+                bokehContainer.appendChild(bokehEl);
+                bokehElements[i] = bokehEl;
+            }
+        }
+
+
+        // --- Main Execution ---
+        function initializeScene() {
+            console.log("Initializing Snow Globe Simulation...");
+
+            // 1. Set Canvas Size
+            globalCanvas.width = GLOBE_INNER_WIDTH;
+            globalCanvas.height = GLOBE_INNER_HEIGHT;
+
+            // 2. Initialize Particles
+            initParticles(1800);
+
+            // 3. Setup Bokeh Background Lights
+            setupBokeh();
+
+            // 4. Start Animations
+            animateBokeh(0);
+            drawSnow(0);
+            animateSleigh();
+
+             console.log("Scene initialized successfully.");
+        }
+
+        window.onload = initializeScene;
+
+    </script>
+</body>
+</html>

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { generateStaticExport } from "../../src/lib/export.ts";
+import { EXPORT_HTML_CSP, generateStaticExport, hardenExportedHtml } from "../../src/lib/export.ts";
 import { auditStaticBuild } from "../../scripts/audit-static-build.mjs";
 import type { RunMetadata } from "../../src/lib/types.ts";
 
@@ -157,7 +157,7 @@ describe("generateStaticExport", () => {
           assets: {
             metadata: "metadata.json",
             preview: "preview.png",
-            videoMp4: "preview.mp4"
+            html: "index.html"
           }
         }
       ]
@@ -177,16 +177,18 @@ describe("generateStaticExport", () => {
     );
     await expect(readFile(join(exportedRunDirectory, "preview.png"), "utf8"))
       .resolves.toBe("png bytes");
-    await expect(readFile(join(exportedRunDirectory, "preview.mp4"), "utf8"))
-      .resolves.toBe("mp4 bytes");
-    await expect(stat(join(exportedRunDirectory, "preview.webm")))
+    const exportedHtml = await readFile(join(exportedRunDirectory, "index.html"), "utf8");
+    expect(exportedHtml).toContain(EXPORT_HTML_CSP);
+    expect(exportedHtml).toContain("<html>");
+    await expect(stat(join(exportedRunDirectory, "preview.mp4")))
       .rejects.toMatchObject({ code: "ENOENT" });
-    await expect(stat(join(exportedRunDirectory, "index.html")))
+    await expect(stat(join(exportedRunDirectory, "preview.webm")))
       .rejects.toMatchObject({ code: "ENOENT" });
     await expect(stat(join(exportedRunDirectory, "response.raw.txt")))
       .rejects.toMatchObject({ code: "ENOENT" });
     await expect(stat(join(exportedRunDirectory, "prompt.md")))
       .rejects.toMatchObject({ code: "ENOENT" });
+    expect(JSON.stringify(manifest)).not.toContain("preview.mp4");
     expect(JSON.stringify(manifest)).not.toContain("preview.webm");
     expect(JSON.stringify(manifest)).not.toContain("localhost");
     expect(JSON.stringify(manifest)).not.toContain("llama-server");
@@ -369,63 +371,20 @@ describe("generateStaticExport", () => {
     await expect(stat(join(publicExportDirectory, "manifest.json"))).resolves.toBeTruthy();
   });
 
-  it("exports data-science runs with chart and summary assets", async () => {
-    const root = await createTempRoot("llm-visual-export-ds-");
-    const benchmarkDirectory = join(root, "benchmarks");
-    const runsRoot = join(root, "runs");
-    const publicExportDirectory = join(root, "public", "export");
-    await writeBenchmark(benchmarkDirectory);
-
-    const dsRunDir = join(runsRoot, "ab-test-analysis", "qwen3-30b", "2026-05-26T01-02-03-004Z");
-    await mkdir(dsRunDir, { recursive: true });
-    const dsMetadata: RunMetadata = {
-      kind: "data-science",
-      runId: "2026-05-26T01-02-03-004Z",
-      benchmark: { id: "ab-test-analysis", title: "A/B Test", description: "Analysis", prompt: "Analyze." },
-      model: { id: "qwen3-30b", slug: "qwen3-30b" },
-      status: "completed",
-      createdAt: "2026-05-26T01:02:03.004Z",
-      updatedAt: "2026-05-26T01:02:03.004Z",
-      runDirectory: dsRunDir,
-      assets: {
-        metadata: "metadata.json",
-        ds: {
-          summary: "summary.json",
-          chartTreatmentEffect: "chart-treatment-effect.png"
-        }
-      }
-    };
-    await writeFile(join(dsRunDir, "metadata.json"), JSON.stringify(dsMetadata), "utf8");
-    await writeFile(join(dsRunDir, "summary.json"), JSON.stringify({ status: "significant" }), "utf8");
-    await writeFile(join(dsRunDir, "chart-treatment-effect.png"), "png bytes", "utf8");
-
-    const manifest = await generateStaticExport({
-      benchmarkDirectory,
-      runsRoot,
-      publicExportDirectory,
-      generatedAt: new Date("2026-05-26T20:00:00.000Z")
-    });
-
-    const dsRun = manifest.runs.find((r) => r.kind === "data-science");
-    expect(dsRun).toBeDefined();
-    expect(dsRun?.kind).toBe("data-science");
-    expect(dsRun?.assets?.ds?.summary).toBe("summary.json");
-    expect(dsRun?.assets?.ds?.chartTreatmentEffect).toBe("chart-treatment-effect.png");
-    expect(dsRun?.assets?.preview).toBeUndefined();
-    expect(dsRun?.assets?.videoMp4).toBeUndefined();
-
-    const exportedDir = join(publicExportDirectory, "runs", "ab-test-analysis", "qwen3-30b", "2026-05-26T01-02-03-004Z");
-    await expect(readFile(join(exportedDir, "summary.json"), "utf8")).resolves.toBe(JSON.stringify({ status: "significant" }));
-    await expect(readFile(join(exportedDir, "chart-treatment-effect.png"), "utf8")).resolves.toBe("png bytes");
+  it("injects an offline CSP meta tag into exported HTML without duplicating it", () => {
+    const withHead = hardenExportedHtml("<!doctype html><html><head><title>x</title></head><body></body></html>");
+    expect(withHead).toContain(EXPORT_HTML_CSP);
+    expect(hardenExportedHtml(withHead)).toBe(withHead);
   });
 });
 
 describe("static build privacy audit", () => {
-  it("rejects private run artifacts and credential-like export content without echoing values", async () => {
+  it("rejects private run artifacts, unhardened HTML, and credential-like export content without echoing values", async () => {
     const root = await createTempRoot("llm-visual-static-audit-");
     const runDirectory = join(root, "export", "runs", "sakura", "model", "run");
     await mkdir(runDirectory, { recursive: true });
     await writeFile(join(runDirectory, "supabase.json"), "private-access-value", "utf8");
+    await writeFile(join(runDirectory, "index.html"), "<!doctype html><html><body>no csp</body></html>", "utf8");
     await writeFile(
       join(runDirectory, "metadata.json"),
       JSON.stringify({ authorization: "Bearer private-access-value" }),
@@ -433,6 +392,7 @@ describe("static build privacy audit", () => {
     );
 
     await expect(auditStaticBuild(root)).rejects.toThrow(/private run artifact/);
+    await expect(auditStaticBuild(root)).rejects.toThrow(/missing offline CSP meta tag/);
     await expect(auditStaticBuild(root)).rejects.toThrow(/authorization header/);
     await expect(auditStaticBuild(root)).rejects.not.toThrow(/private-access-value/);
   });

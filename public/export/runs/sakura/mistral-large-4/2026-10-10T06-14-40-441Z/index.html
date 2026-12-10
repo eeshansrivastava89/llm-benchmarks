@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sakura · Petal Storm</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #e6cdee; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<script>
+(() => {
+'use strict';
+const canvas = document.getElementById('scene');
+const ctx = canvas.getContext('2d');
+const TAU = Math.PI * 2;
+
+let W = 0, H = 0, DPR = 1;
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+let rand = mulberry32(1);
+
+let bgCanvas = null;
+let treeCanvas = null, treeW = 0, treeH = 0, treeOffX = 0, treeOffY = 0;
+let canopyCx = 0, canopyCy = 0, canopyR = 0, baseY = 0;
+
+const petalSprites = [];
+const flowerSprites = [];
+let budSprite = null;
+
+let backPetals = [], frontPetals = [], groundPetals = [];
+let windNow = 0, gustAmp = 0, gustT = 0, gustDur = 1, nextGust = 2.5;
+
+/* ---------- sprites ---------- */
+function makeSprites() {
+  const tints = ['#ffd2e5', '#ffc4da', '#ffe1ee'];
+  for (const tint of tints) {
+    const s = 36, c = document.createElement('canvas');
+    c.width = c.height = s;
+    const g = c.getContext('2d');
+    g.translate(s / 2, s / 2);
+    const gr = g.createLinearGradient(0, -13, 0, 13);
+    gr.addColorStop(0, '#ffffff');
+    gr.addColorStop(0.52, tint);
+    gr.addColorStop(1, '#ffa8ca');
+    g.fillStyle = gr;
+    g.beginPath();
+    g.moveTo(0, -5);
+    g.bezierCurveTo(6, -14, 12, -7, 7, 1);
+    g.bezierCurveTo(5, 8, 2, 12, 0, 12);
+    g.bezierCurveTo(-2, 12, -5, 8, -7, 1);
+    g.bezierCurveTo(-12, -7, -6, -14, 0, -5);
+    g.closePath();
+    g.fill();
+    g.strokeStyle = 'rgba(238,128,168,0.55)';
+    g.lineWidth = 0.9;
+    g.beginPath();
+    g.moveTo(0, -4);
+    g.quadraticCurveTo(1.8, 2, 0, 9);
+    g.stroke();
+    petalSprites.push(c);
+  }
+
+  const flowerTints = [['#ff9ec6', '#fff3f8'], ['#f78bb8', '#ffeef6']];
+  for (const [deep, light] of flowerTints) {
+    const s = 64, c = document.createElement('canvas');
+    c.width = c.height = s;
+    const g = c.getContext('2d');
+    g.translate(s / 2, s / 2);
+    for (let i = 0; i < 5; i++) {
+      g.save();
+      g.rotate(i * TAU / 5);
+      const gr = g.createLinearGradient(0, -25, 0, -3);
+      gr.addColorStop(0, deep);
+      gr.addColorStop(1, light);
+      g.fillStyle = gr;
+      g.beginPath();
+      g.ellipse(0, -14, 8.6, 12.5, 0, 0, TAU);
+      g.fill();
+      g.strokeStyle = 'rgba(226,110,150,0.35)';
+      g.lineWidth = 0.7;
+      g.stroke();
+      g.restore();
+    }
+    g.fillStyle = '#f27ba9';
+    g.beginPath(); g.arc(0, 0, 4.4, 0, TAU); g.fill();
+    g.fillStyle = '#ffd977';
+    for (let i = 0; i < 6; i++) {
+      const a = i * TAU / 6 + 0.35;
+      g.beginPath();
+      g.arc(Math.cos(a) * 3.5, Math.sin(a) * 3.5, 1.15, 0, TAU);
+      g.fill();
+    }
+    flowerSprites.push(c);
+  }
+
+  {
+    const s = 28, c = document.createElement('canvas');
+    c.width = c.height = s;
+    const g = c.getContext('2d');
+    g.translate(s / 2, s / 2);
+    g.strokeStyle = '#7fae86';
+    g.lineWidth = 1.8;
+    g.beginPath(); g.moveTo(0, 3); g.lineTo(0, 12); g.stroke();
+    g.fillStyle = '#f27ba9';
+    g.beginPath(); g.arc(0, 0, 6.8, 0, TAU); g.fill();
+    g.fillStyle = '#e0568f';
+    g.beginPath(); g.arc(0, -0.5, 3.4, 0, TAU); g.fill();
+    budSprite = c;
+  }
+}
+
+/* ---------- background: sky, sun, mountains, mist, ground ---------- */
+function ridge(g, base, nPeaks, hMin, hMax, wMin, wMax, color) {
+  g.fillStyle = color;
+  const peaks = [
+    { x: 0.03, h: hMax * 0.8, w: wMax },
+    { x: 0.97, h: hMax * 0.7, w: wMax }
+  ];
+  for (let i = 0; i < nPeaks; i++) {
+    peaks.push({ x: rand(), h: hMin + rand() * (hMax - hMin), w: wMin + rand() * (wMax - wMin) });
+  }
+  g.beginPath();
+  g.moveTo(-20, H + 20);
+  const N = 90;
+  for (let i = 0; i <= N; i++) {
+    const u = i / N;
+    const x = -20 + u * (W + 40);
+    let y = base;
+    for (const p of peaks) {
+      const d = u - p.x;
+      y -= p.h * Math.exp(-(d * d) / (2 * p.w * p.w));
+    }
+    g.lineTo(x, y);
+  }
+  g.lineTo(W + 20, H + 20);
+  g.closePath();
+  g.fill();
+}
+
+function buildBackground() {
+  rand = mulberry32(11);
+  bgCanvas = document.createElement('canvas');
+  bgCanvas.width = Math.ceil(W * DPR);
+  bgCanvas.height = Math.ceil(H * DPR);
+  const g = bgCanvas.getContext('2d');
+  g.scale(DPR, DPR);
+
+  // sky: light pink -> lavender
+  let gr = g.createLinearGradient(0, 0, 0, H);
+  gr.addColorStop(0, '#ffe9f4');
+  gr.addColorStop(0.42, '#f5d7f1');
+  gr.addColorStop(0.72, '#e0c6f1');
+  gr.addColorStop(1, '#cfb0e9');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, W, H);
+
+  // sunlight from top right
+  const sx = W * 0.87, sy = H * 0.06;
+  gr = g.createRadialGradient(sx, sy, 0, sx, sy, H * 1.05);
+  gr.addColorStop(0, 'rgba(255,253,242,0.95)');
+  gr.addColorStop(0.18, 'rgba(255,246,224,0.42)');
+  gr.addColorStop(0.55, 'rgba(255,240,220,0.12)');
+  gr.addColorStop(1, 'rgba(255,240,220,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, W, H);
+  gr = g.createRadialGradient(sx, sy, 0, sx, sy, H * 0.05);
+  gr.addColorStop(0, 'rgba(255,254,248,1)');
+  gr.addColorStop(0.7, 'rgba(255,250,235,0.9)');
+  gr.addColorStop(1, 'rgba(255,250,235,0)');
+  g.fillStyle = gr;
+  g.beginPath(); g.arc(sx, sy, H * 0.05, 0, TAU); g.fill();
+  gr = g.createLinearGradient(W, 0, W * 0.35, H * 0.7);
+  gr.addColorStop(0, 'rgba(255,244,222,0.26)');
+  gr.addColorStop(1, 'rgba(255,244,222,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, W, H);
+
+  // distant misty mountains
+  ridge(g, H * 0.80, 5, H * 0.08, H * 0.15, 0.10, 0.20, 'rgba(198,180,229,0.55)');
+  ridge(g, H * 0.83, 4, H * 0.13, H * 0.22, 0.08, 0.16, 'rgba(177,155,215,0.60)');
+  ridge(g, H * 0.86, 3, H * 0.19, H * 0.30, 0.07, 0.13, 'rgba(156,132,196,0.62)');
+
+  // ground
+  gr = g.createLinearGradient(0, H * 0.76, 0, H);
+  gr.addColorStop(0, '#e9c8f2');
+  gr.addColorStop(1, '#c9a3e8');
+  g.fillStyle = gr;
+  g.fillRect(0, H * 0.76, W, H * 0.24 + 2);
+
+  // mist bands
+  gr = g.createLinearGradient(0, H * 0.60, 0, H * 0.84);
+  gr.addColorStop(0, 'rgba(255,255,255,0)');
+  gr.addColorStop(0.55, 'rgba(255,255,255,0.34)');
+  gr.addColorStop(1, 'rgba(255,255,255,0.05)');
+  g.fillStyle = gr;
+  g.fillRect(0, H * 0.60, W, H * 0.24);
+  gr = g.createLinearGradient(0, H * 0.72, 0, H * 0.82);
+  gr.addColorStop(0, 'rgba(255,255,255,0)');
+  gr.addColorStop(0.5, 'rgba(255,255,255,0.4)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, H * 0.72, W, H * 0.10);
+
+  // soft shadow under the tree
+  g.save();
+  g.translate(canopyCx, baseY + 5);
+  g.scale(1, 0.14);
+  const sh = g.createRadialGradient(0, 0, 0, 0, 0, canopyR * 1.05);
+  sh.addColorStop(0, 'rgba(110,80,145,0.22)');
+  sh.addColorStop(1, 'rgba(110,80,145,0)');
+  g.fillStyle = sh;
+  g.beginPath(); g.arc(0, 0, canopyR * 1.05, 0, TAU); g.fill();
+  g.restore();
+}
+
+/* ---------- tree (procedural, fully inside the viewport) ---------- */
+function buildTree() {
+  rand = mulberry32(424242);
+  const pad = 14;
+  treeW = Math.ceil(canopyR * 2 + pad * 2);
+  treeH = Math.ceil(baseY - canopyCy + canopyR + pad * 2);
+  treeCanvas = document.createElement('canvas');
+  treeCanvas.width = Math.ceil(treeW * DPR);
+  treeCanvas.height = Math.ceil(treeH * DPR);
+  treeOffX = Math.round(canopyCx - canopyR - pad);
+  treeOffY = Math.round(canopyCy - canopyR - pad);
+  const g = treeCanvas.getContext('2d');
+  g.scale(DPR, DPR);
+  g.translate(-treeOffX, -treeOffY);
+
+  const cx = canopyCx, cy = canopyCy, R = canopyR;
+  const tips = [];
+
+  function taper(x1, y1, x2, y2, w1, w2, color) {
+    const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1;
+    const nx = -dy / L, ny = dx / L;
+    g.fillStyle = color;
+    g.beginPath();
+    g.moveTo(x1 + nx * w1 / 2, y1 + ny * w1 / 2);
+    g.lineTo(x2 + nx * w2 / 2, y2 + ny * w2 / 2);
+    g.lineTo(x2 - nx * w2 / 2, y2 - ny * w2 / 2);
+    g.lineTo(x1 - nx * w1 / 2, y1 - ny * w1 / 2);
+    g.closePath();
+    g.fill();
+  }
+
+  // soft glow behind the canopy
+  let gr = g.createRadialGradient(cx, cy - R * 0.12, R * 0.1, cx, cy - R * 0.12, R * 1.3);
+  gr.addColorStop(0, 'rgba(255,213,233,0.55)');
+  gr.addColorStop(1, 'rgba(255,213,233,0)');
+  g.fillStyle = gr;
+  g.fillRect(cx - R * 1.35, cy - R * 1.35, R * 2.7, R * 2.7);
+
+  // trunk: dark, elegant, gently curving, tapering
+  const topY = cy - R * 0.10;
+  let px = cx + (rand() - 0.5) * 8, py = baseY;
+  const segs = 16;
+  for (let i = 0; i < segs; i++) {
+    const t0 = i / segs, t1 = (i + 1) / segs;
+    const wob = Math.sin(t0 * 2.8 + 0.7) * R * 0.05 * (1 - t0 * 0.7);
+    const qx = cx + wob + (rand() - 0.5) * 2.5;
+    const qy = baseY + (topY - baseY) * t1;
+    const w1 = 15 * (1 - t0 * 0.72) + 2.5, w2 = 15 * (1 - t1 * 0.72) + 2.5;
+    taper(px, py, qx, qy, w1, w2, '#2e2138');
+    px = qx; py = qy;
+  }
+  // root flare
+  for (let k = -2; k <= 2; k++) {
+    taper(cx, baseY - 4, cx + k * R * 0.11, baseY + (k === 0 ? 7 : 3), 5.5, 1.6, '#2e2138');
+  }
+
+  // recursive branches, strictly kept inside a circle of radius R around the canopy
+  function branch(x, y, ang, len, wid, depth) {
+    if (depth <= 0 || len < 5) { tips.push({ x, y }); return; }
+    const x2 = x + Math.cos(ang) * len;
+    const y2 = y + Math.sin(ang) * len;
+    const d = Math.hypot(x2 - cx, y2 - cy);
+    if (d > R * 0.97) {
+      tips.push({ x: x + Math.cos(ang) * len * 0.6, y: y + Math.sin(ang) * len * 0.6 });
+      return;
+    }
+    taper(x, y, x2, y2, wid, Math.max(1.1, wid * 0.62), depth > 4 ? '#2e2138' : '#41304e');
+    const kids = depth >= 6 ? 2 : (rand() < 0.82 ? 2 : 1);
+    for (let i = 0; i < kids; i++) {
+      const dir = kids === 2 ? (i === 0 ? 1 : -1) : (rand() < 0.5 ? 1 : -1);
+      let na = ang + dir * (0.30 + rand() * 0.48) + (rand() - 0.5) * 0.28;
+      na += (-Math.PI / 2 - na) * 0.22; // gentle upward bias
+      branch(x2, y2, na, len * (0.60 + rand() * 0.22), wid * 0.66, depth - 1);
+    }
+    if (rand() < 0.22) tips.push({ x: x2, y: y2 });
+  }
+
+  branch(cx, topY + R * 0.02, -Math.PI / 2 + (rand() - 0.5) * 0.15, R * 0.55, 7.5, 7);
+  branch(cx + R * 0.04, topY + R * 0.22, -Math.PI / 2 - 0.55, R * 0.42, 6, 7);
+  branch(cx - R * 0.04, topY + R * 0.20, -Math.PI / 2 + 0.55, R * 0.44, 6, 7);
+  branch(cx, topY + R * 0.45, -Math.PI / 2 + (rand() - 0.5) * 0.3, R * 0.38, 5, 6);
+
+  // blossoms: clustered at branch tips + scattered through the crown
+  function blossom(x, y, s) {
+    const dd = Math.hypot(x - cx, y - cy);
+    if (dd > R * 0.94) return;
+    const size = 34 * s;
+    g.globalAlpha = 0.9 + rand() * 0.1;
+    g.drawImage(flowerSprites[(rand() * flowerSprites.length) | 0], x - size / 2, y - size / 2, size, size);
+    if (rand() < 0.42) {
+      const bs = size * 0.42;
+      g.drawImage(budSprite, x + size * 0.30 - bs / 2, y + size * 0.24 - bs / 2, bs, bs);
+    }
+    if (rand() < 0.28) {
+      const s2 = size * (0.65 + rand() * 0.35);
+      const a = rand() * TAU, r = size * 0.55;
+      g.drawImage(flowerSprites[(rand() * flowerSprites.length) | 0], x + Math.cos(a) * r - s2 / 2, y + Math.sin(a) * r - s2 / 2, s2, s2);
+    }
+    g.globalAlpha = 1;
+  }
+  for (const t of tips) {
+    blossom(t.x + (rand() - 0.5) * R * 0.12, t.y + (rand() - 0.5) * R * 0.12, 0.7 + rand() * 0.6);
+  }
+  const nScatter = Math.round(R * 2.4);
+  for (let i = 0; i < nScatter; i++) {
+    const a = rand() * TAU, r = R * 0.95 * Math.sqrt(rand());
+    blossom(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 0.55 + rand() * 0.7);
+  }
+
+  // light haze softening the branches
+  gr = g.createRadialGradient(cx, cy - R * 0.1, R * 0.15, cx, cy - R * 0.1, R * 1.25);
+  gr.addColorStop(0, 'rgba(255,224,238,0.26)');
+  gr.addColorStop(1, 'rgba(255,224,238,0)');
+  g.fillStyle = gr;
+  g.fillRect(cx - R * 1.3, cy - R * 1.3, R * 2.6, R * 2.6);
+}
+
+/* ---------- petals ---------- */
+function resetPetal(p, t, initial) {
+  p.s = p.back ? 6 + rand() * 4.5 : 9 + rand() * 8;
+  p.vy = (p.back ? 0.6 : 1) * (46 + p.s * 4.5 + rand() * 32);
+  p.windF = 0.5 + rand() * 0.8;
+  p.swV = 9 + rand() * 24;
+  p.swF = 0.9 + rand() * 1.9;
+  p.swPh = rand() * TAU;
+  p.rotS = (rand() - 0.5) * 4.4;
+  p.tf = 1.3 + rand() * 2.4;
+  p.tph = rand() * TAU;
+  p.ph2 = rand() * TAU;
+  p.ph3 = rand() * TAU;
+  p.alpha = p.back ? 0.4 + rand() * 0.25 : 0.68 + rand() * 0.32;
+  p.spr = petalSprites[(rand() * petalSprites.length) | 0];
+  const a = rand() * TAU;
+  const r = canopyR * (0.42 + 0.55 * Math.sqrt(rand()));
+  p.ax = canopyCx + Math.cos(a) * r;
+  p.ay = canopyCy + Math.sin(a) * r * 0.94;
+  if (initial && rand() < 0.45) {
+    p.mode = 1;
+    p.x = rand() * W;
+    p.y = -80 - rand() * H * 0.45;
+  } else {
+    p.mode = 0;
+    p.releaseAt = t + rand() * (initial ? 5 : 3.5);
+    p.x = p.ax; p.y = p.ay;
+  }
+}
+
+function updatePetal(p, t, dt) {
+  if (p.mode === 0) {
+    if (t >= p.releaseAt) {
+      p.mode = 1; p.x = p.ax; p.y = p.ay;
+    } else {
+      p.x = p.ax + Math.sin(t * 1.6 + p.ph2) * 2.4;
+      p.y = p.ay + Math.cos(t * 1.25 + p.ph3) * 1.9;
+      p.rot = Math.sin(t * 0.8 + p.ph2) * 0.4;
+      return;
+    }
+  }
+  const wob = 0.82 + 0.32 * Math.sin(t * p.swF * 0.6 + p.ph2);
+  p.y += p.vy * wob * dt;
+  p.x += (windNow * p.windF + Math.sin(t * p.swF + p.swPh) * p.swV) * dt;
+  p.rot += p.rotS * dt;
+  if (p.y > H + 50) {
+    if (rand() < 0.55) { p.y = -40 - rand() * 60; p.x = rand() * W; }
+    else resetPetal(p, t, false);
+  } else if (p.x < -90 || p.x > W + 90) {
+    resetPetal(p, t, false);
+  }
+}
+
+function drawPetal(p, t) {
+  const flip = Math.cos(t * p.tf + p.tph); // 3D tumble: petal flips edge-on
+  const sy = 0.35 + 0.65 * Math.abs(flip);
+  ctx.globalAlpha = p.alpha * (0.7 + 0.3 * Math.abs(flip));
+  ctx.translate(p.x, p.y);
+  ctx.rotate(p.rot);
+  const k = p.s / 36;
+  ctx.scale(k, k * sy);
+  ctx.drawImage(p.spr, -18, -18);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+
+function buildPetals() {
+  rand = mulberry32(777);
+  const total = Math.round(Math.min(2600, Math.max(1100, W * H / 520)));
+  const nBack = Math.round(total * 0.35);
+  backPetals = []; frontPetals = [];
+  for (let i = 0; i < nBack; i++) { const p = { back: true }; resetPetal(p, 0, true); backPetals.push(p); }
+  for (let i = 0; i < total - nBack; i++) { const p = { back: false }; resetPetal(p, 0, true); frontPetals.push(p); }
+  window.__sakuraPetals = total;
+
+  groundPetals = [];
+  for (let i = 0; i < 90; i++) {
+    const nearTree = rand() < 0.7;
+    const x = nearTree
+      ? canopyCx + ((rand() + rand() + rand() - 1.5) / 1.5) * canopyR * 1.7
+      : rand() * W;
+    groundPetals.push({
+      x, y: H - 4 - rand() * H * 0.055,
+      s: 6 + rand() * 7, rot: rand() * TAU,
+      spr: petalSprites[(rand() * petalSprites.length) | 0],
+      ph: rand() * TAU, a: 0.5 + rand() * 0.35
+    });
+  }
+}
+
+function drawGroundPetals(t) {
+  ctx.globalAlpha = 1;
+  for (const p of groundPetals) {
+    ctx.globalAlpha = p.a * (0.7 + 0.3 * Math.sin(t * 0.5 + p.ph));
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.rot);
+    const k = p.s / 36;
+    ctx.scale(k, k);
+    ctx.drawImage(p.spr, -18, -18);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* ---------- wind & gusts ---------- */
+function updateWind(t, dt) {
+  if (t >= nextGust) {
+    gustAmp = (rand() < 0.5 ? -1 : 1) * (48 + rand() * 80);
+    gustDur = 1.0 + rand() * 1.6;
+    gustT = 0;
+    nextGust = t + 2.0 + rand() * 3.8;
+  }
+  let gust = 0;
+  if (gustT < gustDur) {
+    gust = gustAmp * Math.sin(Math.PI * Math.min(1, gustT / gustDur));
+    gustT += dt;
+  }
+  windNow = Math.sin(t * 0.32) * 13 + Math.sin(t * 0.13 + 2.1) * 9 + gust;
+}
+
+/* ---------- drifting fog ---------- */
+function drawFog(t) {
+  ctx.globalAlpha = 1;
+  for (let i = 0; i < 2; i++) {
+    const dir = i === 0 ? 1 : -1;
+    const fx = (((t * 10 * dir + i * W * 0.7) % (W + 500)) + (W + 500)) % (W + 500) - 250;
+    const fy = H * 0.74 + Math.sin(t * 0.25 + i * 2) * H * 0.03;
+    const gr = ctx.createRadialGradient(fx, fy, 0, fx, fy, W * 0.38);
+    gr.addColorStop(0, 'rgba(255,255,255,0.06)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = gr;
+    ctx.beginPath();
+    ctx.ellipse(fx, fy, W * 0.38, H * 0.13, 0, 0, TAU);
+    ctx.fill();
+  }
+}
+
+/* ---------- resize / build ---------- */
+function resize() {
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = Math.ceil(W * DPR);
+  canvas.height = Math.ceil(H * DPR);
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+
+  // compact, centered tree that always fits fully inside the viewport
+  canopyR = Math.min(H * 0.25, W * 0.30);
+  canopyCx = W * 0.5;
+  canopyCy = H * 0.55;
+  baseY = H * 0.95;
+
+  buildBackground();
+  buildTree();
+  buildPetals();
+
+  window.__sakuraBounds = {
+    W, H, cx: canopyCx, cy: canopyCy, R: canopyR, top: canopyCy - canopyR,
+    bottom: baseY, left: canopyCx - canopyR, right: canopyCx + canopyR
+  };
+}
+
+/* ---------- main loop ---------- */
+let simT = 0;
+let last = performance.now();
+let fpsFrames = 0, fpsLast = performance.now();
+
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (dt > 0.05) dt = 0.05;
+  if (dt < 0) dt = 0;
+  simT += dt;
+
+  fpsFrames++;
+  if (now - fpsLast >= 1000) {
+    window.__sakuraFps = Math.round(fpsFrames * 1000 / (now - fpsLast));
+    fpsFrames = 0; fpsLast = now;
+  }
+
+  updateWind(simT, dt);
+
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.drawImage(bgCanvas, 0, 0, W, H);
+
+  for (const p of backPetals) { updatePetal(p, simT, dt); drawPetal(p, simT); }
+
+  // tree with a barely-there sway
+  ctx.save();
+  ctx.translate(canopyCx, baseY);
+  ctx.rotate(Math.sin(simT * 0.42) * 0.0065 + Math.sin(simT * 0.19 + 1.3) * 0.0045);
+  ctx.drawImage(treeCanvas, treeOffX - canopyCx, treeOffY - baseY, treeW, treeH);
+  ctx.restore();
+  ctx.globalAlpha = 1;
+
+  for (const p of frontPetals) { updatePetal(p, simT, dt); drawPetal(p, simT); }
+  ctx.globalAlpha = 1;
+
+  drawGroundPetals(simT);
+  drawFog(simT);
+
+  requestAnimationFrame(frame);
+}
+
+makeSprites();
+resize();
+window.addEventListener('resize', resize);
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

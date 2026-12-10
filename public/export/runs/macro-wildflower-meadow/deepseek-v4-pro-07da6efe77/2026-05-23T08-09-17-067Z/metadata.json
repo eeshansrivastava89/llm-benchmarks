@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/macro-wildflower-meadow/deepseek-v4-pro-07da6efe77/2026-05-23T08-09-17-067Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

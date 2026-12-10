@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Ocean Sunset</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    overflow: hidden;
+    background: #1a1030;
+  }
+  #scene {
+    position: fixed;
+    inset: 0;
+    display: block;
+  }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<script>
+(function () {
+  "use strict";
+
+  const canvas = document.getElementById("scene");
+  const ctx = canvas.getContext("2d", { alpha: false });
+
+  // Cap DPR for performance; a sharp but not over-dense buffer.
+  let DPR = 1, W = 0, H = 0, horizonY = 0, sunX = 0, sunR = 0;
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.floor(window.innerWidth * DPR);
+    H = Math.floor(window.innerHeight * DPR);
+    canvas.width = W;
+    canvas.height = H;
+    canvas.style.width = window.innerWidth + "px";
+    canvas.style.height = window.innerHeight + "px";
+
+    // Low camera above the water: the horizon sits a little above the middle so
+    // the sea fills the lower two-thirds while the sky carries the sunset glow.
+    horizonY = H * 0.46;
+    sunX = W * 0.5;
+    sunR = Math.min(W, H) * 0.14;
+  }
+
+  window.addEventListener("resize", resize);
+
+  function draw(t) {
+    // ---- Sky ------------------------------------------------------------
+    const sky = ctx.createLinearGradient(0, 0, 0, horizonY);
+    sky.addColorStop(0.00, "#241a45"); // deep lavender (zenith)
+    sky.addColorStop(0.35, "#5b3f7a"); // lavender
+    sky.addColorStop(0.62, "#a85a7d"); // mauve -> coral
+    sky.addColorStop(0.82, "#e57a5c"); // coral
+    sky.addColorStop(0.94, "#f7a35a"); // amber
+    sky.addColorStop(1.00, "#ffd38a"); // warm horizon band
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, horizonY + 1);
+
+    // ---- Sun (partially below horizon) ----------------------------------
+    // Center sits below the horizon line so most of the disk is submerged,
+    // late golden hour. Glow spills up into the sky and down onto the water.
+    const sunCY = horizonY + sunR * 0.32;
+
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const halo = ctx.createRadialGradient(sunX, sunCY, 0, sunX, sunCY, sunR * 6);
+    halo.addColorStop(0, "rgba(255,180,90,0.55)");
+    halo.addColorStop(1, "rgba(255,150,80,0.0)");
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, W, horizonY + sunR * 3);
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const disk = ctx.createRadialGradient(sunX, sunCY, sunR * 0.05, sunX, sunCY, sunR);
+    disk.addColorStop(0.0, "rgba(255,247,225,1.0)");
+    disk.addColorStop(0.55, "rgba(255,214,150,0.95)");
+    disk.addColorStop(0.85, "rgba(255,170,95,0.85)");
+    disk.addColorStop(1.0, "rgba(255,140,80,0.0)");
+    ctx.fillStyle = disk;
+    ctx.beginPath();
+    ctx.arc(sunX, sunCY, sunR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // ---- Stretched glowing clouds near the horizon ----------------------
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const cloudBands = [
+      { y: horizonY - H * 0.055, len: 0.42, th: 0.012, off: 0.15, warm: "rgba(255,190,140,0.50)" },
+      { y: horizonY - H * 0.028, len: 0.55, th: 0.010, off: -0.10, warm: "rgba(255,170,160,0.48)" },
+      { y: horizonY - H * 0.085, len: 0.30, th: 0.015, off: 0.35, warm: "rgba(230,150,180,0.38)" },
+      { y: horizonY - H * 0.012, len: 0.72, th: 0.007, off: 0.0, warm: "rgba(255,205,155,0.55)" },
+      { y: horizonY - H * 0.042, len: 0.38, th: 0.009, off: -0.30, warm: "rgba(255,180,150,0.40)" },
+    ];
+    const drift = Math.sin(t * 0.06) * W * 0.02;
+    for (const c of cloudBands) {
+      const cx = W * 0.5 + c.off * W * 0.5 * 0.5 + drift;
+      const cw = W * c.len;
+      const ch = H * c.th;
+      const g = ctx.createLinearGradient(cx - cw / 2, 0, cx + cw / 2, 0);
+      g.addColorStop(0.0, "rgba(255,185,150,0)");
+      g.addColorStop(0.5, c.warm);
+      g.addColorStop(1.0, "rgba(255,185,150,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(cx, c.y, cw / 2, ch, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Thin bright horizon glow line bleeding slightly into the water.
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const hg = ctx.createLinearGradient(0, horizonY - H * 0.05, 0, horizonY + H * 0.03);
+    hg.addColorStop(0.0, "rgba(255,220,160,0)");
+    hg.addColorStop(0.65, "rgba(255,235,190,0.55)");
+    hg.addColorStop(1.0, "rgba(255,210,150,0.0)");
+    ctx.fillStyle = hg;
+    ctx.fillRect(0, horizonY - H * 0.05, W, H * 0.08);
+    ctx.restore();
+
+    // ---- Water base -----------------------------------------------------
+    const water = ctx.createLinearGradient(0, horizonY, 0, H);
+    water.addColorStop(0.0, "#ffcf9a");  // lit at horizon
+    water.addColorStop(0.10, "#e78c78"); // coral reflection zone
+    water.addColorStop(0.30, "#9a5f8a");
+    water.addColorStop(0.60, "#4c3a72");
+    water.addColorStop(1.0, "#221842");  // deep near foreground
+    ctx.fillStyle = water;
+    ctx.fillRect(0, horizonY, W, H - horizonY);
+
+    drawWaves(t);
+    drawReflection(t);
+
+    // Gentle vignette to focus the composition.
+    const vg = ctx.createRadialGradient(
+      W * 0.5, H * 0.55, H * 0.25,
+      W * 0.5, H * 0.55, H * 0.95
+    );
+    vg.addColorStop(0.0, "rgba(0,0,0,0)");
+    vg.addColorStop(1.0, "rgba(10,6,30,0.45)");
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // Broad rolling swells: each row is a soft highlighted ribbon that curls
+  // from crest to trough. Ribbon height and spacing grow toward the foreground
+  // so the sea reads as heaving waves moving toward the viewer, not thin
+  // scratch-lines. Continuous sine phase keeps it looping seamlessly.
+  function drawWaves(t) {
+    const count = 17;
+    const span = H - horizonY;
+    const speed = 0.075;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+
+    for (let i = 0; i < count; i++) {
+      let u = (((i + t * speed) % count) + count) % count / count;
+      const u2 = u * u;                 // perspective compression
+      const baseY = horizonY + span * u2;
+
+      const amp = 3 * DPR + 34 * DPR * u2;        // swell height grows up front
+      const freq = (0.7 + 2.2 * u2) * (Math.PI * 2) / W;
+      const phase = t * (1.1 + 1.8 * u2) + i * 1.3;
+      const band = span * 0.12 * (0.14 + u2 * 1.2);
+      const alpha = 0.05 + 0.17 * u2;
+
+      const step = 5 * DPR;
+      const pts = [];
+      for (let x = 0; x <= W + step; x += step) {
+        const y = baseY +
+          amp * Math.sin(x * freq + phase) +
+          amp * 0.32 * Math.sin(x * freq * 2.3 + phase * 1.6);
+        pts.push(x, y);
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(pts[0], pts[1]);
+      for (let k = 2; k < pts.length; k += 2) ctx.lineTo(pts[k], pts[k + 1]);
+      for (let k = pts.length - 2; k >= 0; k -= 2)
+        ctx.lineTo(pts[k], pts[k + 1] + band);
+      ctx.closePath();
+
+      const gy = baseY - amp;
+      const g = ctx.createLinearGradient(0, gy, 0, gy + band);
+      g.addColorStop(0.0, "rgba(255,235,200," + alpha.toFixed(3) + ")");
+      g.addColorStop(0.55, "rgba(255,205,175," + (alpha * 0.5).toFixed(3) + ")");
+      g.addColorStop(1.0, "rgba(255,190,160,0)");
+      ctx.fillStyle = g;
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Shimmering reflection path: a soft warm body of light seeded at the sun,
+  // then broken into jittering streaks whose ends feather laterally so the
+  // path widens and scatters into the foreground instead of a hard beam.
+  function drawReflection(t) {
+    const span = H - horizonY;
+    const topW = sunR * 1.4;
+    const botW = W * 0.62;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+
+    // Soft body glow of the path, feathered on both sides.
+    const coreG = ctx.createRadialGradient(sunX, horizonY, sunR * 0.2, sunX, horizonY + span * 0.55, span * 0.98);
+    coreG.addColorStop(0.0, "rgba(255,240,200,0.5)");
+    coreG.addColorStop(0.5, "rgba(255,205,150,0.16)");
+    coreG.addColorStop(1.0, "rgba(255,200,140,0.0)");
+    ctx.fillStyle = coreG;
+    ctx.fillRect(sunX - botW / 2, horizonY, botW, span);
+
+    // Feathered shimmer streaks.
+    const rows = 52;
+    const scroll = (t * 26 * DPR) % H;
+    for (let i = 0; i < rows; i++) {
+      let y = horizonY + span * Math.pow(i / rows, 2) + scroll;
+      if (y > H) continue;
+
+      const uc = Math.min(1, (y - horizonY) / span);
+      const uc2 = uc * uc * uc;
+      const halfW = (topW / 2) + (botW / 2 - topW / 2) * uc2;
+      const halfVis = halfW * 0.44;
+
+      const jitter = Math.sin(t * 5 + i * 1.7) * halfVis * 0.6;
+      const flick = 0.4 + 0.6 * Math.abs(Math.sin(t * 2.4 + i * 1.9));
+      const alpha = (0.04 + 0.15 * (1 - uc)) * flick + 0.02;
+      const cx = sunX + jitter;
+
+      const g = ctx.createLinearGradient(cx - halfVis, 0, cx + halfVis, 0);
+      g.addColorStop(0.0, "rgba(255,246,214,0)");
+      g.addColorStop(0.5, "rgba(255,248,218," + alpha.toFixed(3) + ")");
+      g.addColorStop(1.0, "rgba(255,246,214,0)");
+      ctx.fillStyle = g;
+      const h = (1.4 + 6 * uc2) * DPR;
+      ctx.fillRect(cx - halfVis, y, halfVis * 2, h);
+    }
+    ctx.restore();
+  }
+
+  function frame(now) {
+    const t = now * 0.001;
+    draw(t);
+    requestAnimationFrame(frame);
+  }
+
+  resize();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

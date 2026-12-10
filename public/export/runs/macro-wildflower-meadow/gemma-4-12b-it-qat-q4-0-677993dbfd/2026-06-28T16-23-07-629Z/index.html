@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Meadow Scene</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #87CEEB; /* Sky blue */
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="meadowCanvas"></canvas>
+    <script>
+        const canvas = document.getElementById('meadowCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height;
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        const flowers = [];
+        const insects = [];
+
+        class Flower {
+            constructor(x, y, size, color) {
+                this.x = x;
+                this.y = y;
+                this.size = size;
+                this.color = color;
+                this.angle = 0;
+                this.swaySpeed = 0.02 + Math.random() * 0.03;
+                this.swayAmount = 5 + Math.random() * 10;
+            }
+
+            draw(time) {
+                const sway = Math.sin(time * this.swaySpeed) * this.swayAmount;
+                
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate((sway * Math.PI) / 180);
+
+                // Stem
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.quadraticCurveTo(-5, -this.size/2, 0, -this.size);
+                ctx.strokeStyle = '#2d5a27';
+                ctx.lineWidth = 3;
+                ctx.stroke();
+
+                // Leaves
+                ctx.fillStyle = '#4a8c4a';
+                ctx.beginPath();
+                ctx.ellipse(-5, -this.size * 0.6, 10, 4, Math.PI/4, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.ellipse(5, -this.size * 0.7, 10, 4, -Math.PI/4, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Flower head
+                ctx.translate(0, -this.size);
+                const petalSway = Math.sin(time * this.swaySpeed * 3) * 0.2;
+                ctx.rotate(petalSway);
+                
+                for (let i = 0; i < 6; i++) {
+                    ctx.save();
+                    ctx.rotate((i * Math.PI * 2) / 6);
+                    ctx.fillStyle = this.color;
+                    ctx.beginPath();
+                    // Make petals more "vivid" and slightly varied
+                    ctx.ellipse(this.size/3, 0, this.size/2, this.size/4, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.restore();
+                }
+
+                // Center
+                ctx.fillStyle = '#ffdf00';
+                ctx.beginPath();
+                ctx.arc(0, 0, this.size/4, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.restore();
+            }
+        }
+
+        class Insect {
+            constructor() {
+                this.reset();
+            }
+
+            reset() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.vx = (Math.random() - 0.5) * 2;
+                this.vy = (Math.random() - 0.5) * 2;
+                this.size = 3 + Math.random() * 4;
+                this.color = Math.random() > 0.5 ? '#ffcc00' : '#ff66aa'; // Bee or Butterfly
+                this.curve = Math.random() * 0.1;
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.vx += Math.sin(Date.now() * 0.005) * 0.01; // Curve path
+                this.vy += Math.cos(Date.now() * 0.005) * 0.01;
+
+                if (this.x < 0 || this.x > width || this.y < 0 || this.y > height) {
+                    this.reset();
+                }
+            }
+
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                // Wings (simple)
+                ctx.strokeStyle = 'white';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(this.x - this.size, this.y);
+                ctx.lineTo(this.x + this.size, this.y);
+                ctx.stroke();
+            }
+        }
+
+        // Initialize flowers
+        for (let i = 0; i < 60; i++) {
+            const x = Math.random() * width;
+            // More spread out vertically to fill the meadow better
+            const y = height - (Math.random() * height * 0.8);
+            const size = 15 + Math.random() * 25;
+            const colors = ['#ff69b4', '#ffd700', '#ffffff', '#ff4500', '#bd3c7f'];
+            flowers.push(new Flower(x, y, size, colors[Math.floor(Math.random() * colors.length)]));
+        }
+
+        // Sort flowers by Y so they draw correctly (back to front)
+        flowers.sort((a, b) => a.y - b.y);
+
+        for (let i = 0; i < 15; i++) {
+            insects.push(new Insect());
+        }
+
+        function animate() {
+            // Background gradient
+            const grad = ctx.createLinearGradient(0, 0, 0, height);
+            grad.addColorStop(0, '#87CEEB'); // Sky
+            grad.addColorStop(0.6, '#e0f7fa'); // Horizon
+            grad.addColorStop(1, '#4caf50'); // Grass base
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, width, height);
+
+            const time = Date.now() * 0.001;
+
+            // Draw flowers
+            flowers.forEach(f => f.draw(time));
+
+            // Update and draw insects
+            insects.forEach(insect => {
+                insect.update();
+                insect.draw();
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+    </script>
+</body>
+</html>

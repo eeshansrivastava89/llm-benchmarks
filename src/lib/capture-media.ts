@@ -5,12 +5,9 @@ import { listRunMetadata } from "./runs.ts";
 import type { RunCaptureAsset, RunMetadata, ViewportSettings } from "./types.ts";
 import {
   assertFileExists,
-  assertVideoHasVisibleFrames,
   captureChromiumLaunchArgs,
   captureFrameRateErrorMessage,
-  convertWebmToMp4IfAvailable,
   ensurePlaywrightBrowsers,
-  fileExists,
   isAnimationFrameRateAcceptable,
   launchWithBrowserInstall,
   parseFrameRateFromError
@@ -18,20 +15,16 @@ import {
 import { toRunError } from "./error-utils.ts";
 import type { AnimationFrameRateMeasurement, CapturePage } from "./capture-validation.ts";
 
-
 const DEFAULT_VIEWPORT: ViewportSettings = {
   width: 1600,
   height: 900
 };
 const DEFAULT_CAPTURE_AT_MS = 5000;
-export const DEFAULT_VIDEO_DURATION_MS = 20_000;
 const DEFAULT_MIN_CAPTURE_RENDER_FPS = 12;
 const DEFAULT_FRAME_RATE_SAMPLE_MS = 1600;
 const DEFAULT_FRAME_RATE_WARMUP_MS = 400;
 const DEFAULT_HTML_ASSET = "index.html";
 const DEFAULT_PREVIEW_ASSET = "preview.png";
-const DEFAULT_VIDEO_ASSET = "preview.webm";
-const DEFAULT_MP4_ASSET = "preview.mp4";
 const MAX_PAGE_ERROR_LENGTH = 500;
 
 class GeneratedPageRuntimeError extends Error {
@@ -50,7 +43,6 @@ export interface CaptureLogger {
 export interface CaptureMissingRunMediaOptions {
   runsRoot?: string;
   now?: Date;
-  videoDurationMs?: number;
   captureRunMedia?: (run: RunMetadata, options: CaptureRunMediaOptions) => Promise<CaptureRunMediaResult>;
   logger?: CaptureLogger;
 }
@@ -69,7 +61,6 @@ export interface CaptureMissingRunMediaResult {
 
 export interface CaptureRunMediaOptions {
   now: Date;
-  videoDurationMs: number;
   force?: boolean;
 }
 
@@ -83,21 +74,19 @@ export async function captureMissingRunMedia(
 ): Promise<CaptureMissingRunMediaResult> {
   const runsRoot = options.runsRoot;
   const captureRunMedia = options.captureRunMedia ?? captureRunMediaWithPlaywright;
-  const videoDurationMs = options.videoDurationMs ?? DEFAULT_VIDEO_DURATION_MS;
   const logger = options.logger ?? console;
   const runs = await listRunMetadata(runsRoot);
   let captured = 0;
   let skipped = 0;
   let failed = 0;
 
-  logger.log(`[capture] scanning ${runs.length} saved run(s) for missing media`);
+  logger.log(`[capture] scanning ${runs.length} saved run(s) for missing snapshots`);
 
   for (const run of runs) {
     const result = await captureOne(run, {
       captureRunMedia,
       logger,
-      now: options.now ?? new Date(),
-      videoDurationMs
+      now: options.now ?? new Date()
     });
     captured += result.captured;
     skipped += result.skipped;
@@ -118,22 +107,21 @@ export async function captureSingleRunMedia(
   options: CaptureSingleRunMediaOptions
 ): Promise<CaptureMissingRunMediaResult> {
   const runsRoot = options.runsRoot;
-  const logger = options.logger ?? console;
   const captureRunMedia = options.captureRunMedia ?? captureRunMediaWithPlaywright;
-  const requestedDirectory = resolve(options.runDirectory);
+  const logger = options.logger ?? console;
+  const targetDirectory = resolve(options.runDirectory);
   const runs = await listRunMetadata(runsRoot);
-  const run = runs.find((item) => resolve(item.runDirectory) === requestedDirectory);
+  const run = runs.find((candidate) => resolve(candidate.runDirectory) === targetDirectory);
 
   if (!run) {
-    throw new Error("Run directory was not found inside the configured runs folder.");
+    throw new Error(`Run not found for capture: ${options.runDirectory}`);
   }
 
   const result = await captureOne(run, {
     captureRunMedia,
     force: options.force,
     logger,
-    now: options.now ?? new Date(),
-    videoDurationMs: options.videoDurationMs ?? DEFAULT_VIDEO_DURATION_MS
+    now: options.now ?? new Date()
   });
 
   return {
@@ -149,22 +137,19 @@ async function captureOne(
     force?: boolean;
     logger: CaptureLogger;
     now: Date;
-    videoDurationMs: number;
   }
 ): Promise<Omit<CaptureMissingRunMediaResult, "runs">> {
   if (!shouldCaptureRun(run, options.force)) {
-    options.logger.log(`[capture] skipped ${runLabel(run)}: preview media already exists or source HTML is missing`);
     return { captured: 0, skipped: 1, failed: 0 };
   }
 
-  options.logger.log(`[capture] starting ${runLabel(run)}`);
-
   try {
+    options.logger.log(`[capture] starting ${runLabel(run)}`);
     const result = await options.captureRunMedia(run, {
-      force: options.force,
       now: options.now,
-      videoDurationMs: options.videoDurationMs
+      force: options.force
     });
+
     if (result.captured) {
       await markCaptureCompleted(result.run, options.now);
       options.logger.log(`[capture] finished ${runLabel(run)}`);
@@ -182,11 +167,7 @@ async function captureOne(
 
 function shouldCaptureRun(run: RunMetadata, force = false): boolean {
   if (run.kind && run.kind !== "visual") return false;
-  return Boolean(run.assets?.html && (force || !run.assets?.preview || !hasCapturedVideo(run)));
-}
-
-function hasCapturedVideo(run: RunMetadata): boolean {
-  return Boolean(run.assets?.video || run.assets?.videoMp4);
+  return Boolean(run.assets?.html && (force || !run.assets?.preview));
 }
 
 function runLabel(run: RunMetadata): string {
@@ -199,44 +180,24 @@ async function captureRunMediaWithPlaywright(
 ): Promise<CaptureRunMediaResult> {
   const { chromium } = await import("@playwright/test");
   const viewport = run.settings?.preview?.viewport ?? DEFAULT_VIEWPORT;
-  const captureAtMs = Math.min(
-    run.settings?.preview?.captureAtMs ?? DEFAULT_CAPTURE_AT_MS,
-    options.videoDurationMs
-  );
+  const captureAtMs = run.settings?.preview?.captureAtMs ?? DEFAULT_CAPTURE_AT_MS;
   const needsPreview = Boolean(options.force || !run.assets?.preview);
-  const needsVideo = Boolean(options.force || !hasCapturedVideo(run));
   const htmlAsset = run.assets?.html ?? DEFAULT_HTML_ASSET;
   const previewAsset = run.assets?.preview ?? DEFAULT_PREVIEW_ASSET;
-  const videoAsset = run.assets?.video ?? DEFAULT_VIDEO_ASSET;
-  const mp4Asset = run.assets?.videoMp4 ?? DEFAULT_MP4_ASSET;
   const htmlPath = join(run.runDirectory, htmlAsset);
   const previewPath = join(run.runDirectory, previewAsset);
-  const videoPath = join(run.runDirectory, videoAsset);
-  const mp4Path = join(run.runDirectory, mp4Asset);
   const previewCapturePath = options.force ? join(run.runDirectory, ".capture-preview.png") : previewPath;
-  const videoCapturePath = options.force ? join(run.runDirectory, ".capture-preview.webm") : videoPath;
-  const mp4CapturePath = options.force ? join(run.runDirectory, ".capture-preview.mp4") : mp4Path;
-  const videoDirectory = join(run.runDirectory, ".capture-video");
-  let convertedMp4 = false;
   let previewWritten = false;
   let pageRuntimeFailed = false;
 
-  if (!needsPreview && !needsVideo) {
+  if (!needsPreview) {
     return { captured: false, run };
   }
 
   await assertFileExists(htmlPath);
   await mkdir(run.runDirectory, { recursive: true });
   if (options.force) {
-    await Promise.all([
-      rm(previewCapturePath, { force: true }),
-      rm(videoCapturePath, { force: true }),
-      rm(mp4CapturePath, { force: true })
-    ]);
-  }
-  if (needsVideo) {
-    await rm(videoDirectory, { recursive: true, force: true });
-    await mkdir(videoDirectory, { recursive: true });
+    await rm(previewCapturePath, { force: true });
   }
 
   const launchArgs = captureChromiumLaunchArgs();
@@ -250,28 +211,16 @@ async function captureRunMediaWithPlaywright(
     () => ensurePlaywrightBrowsers(console),
     console
   );
-  let video;
   let frameRate: AnimationFrameRateMeasurement | undefined;
   let context;
 
   try {
-    context = await browser.newContext({
-      viewport,
-      ...(needsVideo
-        ? {
-            recordVideo: {
-              dir: videoDirectory,
-              size: viewport
-            }
-          }
-        : {})
-    });
+    context = await browser.newContext({ viewport });
     const page = await context.newPage();
     const pageErrors: string[] = [];
     page.on("pageerror", (error) => {
       pageErrors.push(formatPageError(error));
     });
-    video = page.video() ?? undefined;
 
     await page.goto(pathToFileURL(htmlPath).href, {
       waitUntil: "load",
@@ -283,36 +232,26 @@ async function captureRunMediaWithPlaywright(
     }
     assertNoPageErrors(pageErrors);
 
-    if (needsPreview) {
-      await page.screenshot({
-        path: previewCapturePath,
-        fullPage: false
-      });
-      previewWritten = true;
-      assertNoPageErrors(pageErrors);
-      console.log(`[capture] preview saved: ${previewCapturePath}`);
-    }
+    await page.screenshot({
+      path: previewCapturePath,
+      fullPage: false
+    });
+    previewWritten = true;
+    assertNoPageErrors(pageErrors);
+    console.log(`[capture] preview saved: ${previewCapturePath}`);
 
-    if (needsVideo) {
-      frameRate = await measureAnimationFrameRate(page, {
-        minFps: DEFAULT_MIN_CAPTURE_RENDER_FPS,
-        sampleMs: DEFAULT_FRAME_RATE_SAMPLE_MS,
-        warmupMs: DEFAULT_FRAME_RATE_WARMUP_MS
-      });
-      console.log(
-        `[capture] measured render FPS: ${frameRate.fps.toFixed(1)} ` +
-          `(${frameRate.frames} frame(s) over ${Math.round(frameRate.durationMs)}ms, ` +
-          `minimum ${frameRate.minFps})`
-      );
-      if (!isAnimationFrameRateAcceptable(frameRate)) {
-        console.warn(`[capture] ${captureFrameRateErrorMessage(frameRate, viewport)}`);
-      }
-      assertNoPageErrors(pageErrors);
-    }
-
-    const remainingMs = Math.max(0, options.videoDurationMs - captureAtMs);
-    if (needsVideo && remainingMs > 0) {
-      await page.waitForTimeout(remainingMs);
+    frameRate = await measureAnimationFrameRate(page, {
+      minFps: DEFAULT_MIN_CAPTURE_RENDER_FPS,
+      sampleMs: DEFAULT_FRAME_RATE_SAMPLE_MS,
+      warmupMs: DEFAULT_FRAME_RATE_WARMUP_MS
+    });
+    console.log(
+      `[capture] measured render FPS: ${frameRate.fps.toFixed(1)} ` +
+        `(${frameRate.frames} frame(s) over ${Math.round(frameRate.durationMs)}ms, ` +
+        `minimum ${frameRate.minFps})`
+    );
+    if (!isAnimationFrameRateAcceptable(frameRate)) {
+      console.warn(`[capture] ${captureFrameRateErrorMessage(frameRate, viewport)}`);
     }
     assertNoPageErrors(pageErrors);
 
@@ -325,94 +264,42 @@ async function captureRunMediaWithPlaywright(
     if (context) {
       await context.close().catch(() => {});
     }
-    if (pageRuntimeFailed) {
-      await Promise.all([
-        ...(previewWritten ? [rm(previewCapturePath, { force: true })] : []),
-        ...(needsVideo ? [rm(videoDirectory, { recursive: true, force: true })] : []),
-        ...(options.force
-          ? [
-              rm(videoCapturePath, { force: true }),
-              rm(mp4CapturePath, { force: true })
-            ]
-          : [])
-      ]).catch(() => {});
+    if (pageRuntimeFailed && previewWritten) {
+      await rm(previewCapturePath, { force: true }).catch(() => {});
     }
     await browser.close();
   }
 
-  if (needsVideo && video) {
-    const recordedVideoPath = await video.path();
-    await rename(recordedVideoPath, videoCapturePath);
-    console.log(`[capture] webm saved: ${videoCapturePath}`);
-    await assertVideoHasVisibleFrames(videoCapturePath);
-    await rm(videoDirectory, { recursive: true, force: true });
-    convertedMp4 = await convertWebmToMp4IfAvailable(videoCapturePath, mp4CapturePath, options.videoDurationMs);
-    if (convertedMp4) {
-      console.log(`[capture] mp4 saved: ${mp4CapturePath}`);
-    } else {
-      console.warn("[capture] mp4 conversion skipped or failed; install ffmpeg for Safari-friendly MP4 output");
-    }
-  }
-
   if (options.force) {
-    if (needsPreview) {
-      await rename(previewCapturePath, previewPath);
-    }
-    if (needsVideo) {
-      await rename(videoCapturePath, videoPath);
-    }
-    if (convertedMp4) {
-      await rename(mp4CapturePath, mp4Path);
-    } else if (needsVideo) {
-      await rm(mp4Path, { force: true });
-    }
+    await rename(previewCapturePath, previewPath);
   }
 
   const timestamp = options.now.toISOString();
-  const nextAssets = {
-    ...run.assets,
-    html: htmlAsset,
-    ...(needsPreview ? { preview: previewAsset } : {}),
-    ...(needsVideo ? { video: videoAsset } : {}),
-    ...(convertedMp4 ? { videoMp4: mp4Asset } : {})
-  };
-  if (options.force && needsVideo && !convertedMp4) {
-    delete nextAssets.videoMp4;
-  }
   const nextRun = await writeUpdatedRunMetadata(run, {
-    assets: nextAssets,
+    assets: {
+      ...run.assets,
+      html: htmlAsset,
+      preview: previewAsset
+    },
     capture: {
       ...run.capture,
-      ...(needsPreview
-        ? {
-            preview: {
-              status: "ready",
-              path: previewAsset,
-              capturedAt: timestamp
-            } satisfies RunCaptureAsset
-          }
-        : {}),
-      ...(needsVideo
-        ? {
-            video: {
-              status: "ready",
-              path: videoAsset,
-              capturedAt: timestamp,
-              ...(frameRate
-                ? {
-                    quality: {
-                      measuredFps: Number(frameRate.fps.toFixed(1)),
-                      minFps: frameRate.minFps,
-                      sampleMs: Math.round(frameRate.durationMs),
-                      frames: frameRate.frames,
-                      viewport,
-                      launchArgs
-                    }
-                  }
-                : {})
-            } satisfies RunCaptureAsset
-          }
-        : {})
+      preview: {
+        status: "ready",
+        path: previewAsset,
+        capturedAt: timestamp,
+        ...(frameRate
+          ? {
+              quality: {
+                measuredFps: Number(frameRate.fps.toFixed(1)),
+                minFps: frameRate.minFps,
+                sampleMs: Math.round(frameRate.durationMs),
+                frames: frameRate.frames,
+                viewport,
+                launchArgs
+              }
+            }
+          : {})
+      } satisfies RunCaptureAsset
     },
     updatedAt: timestamp
   });
@@ -450,25 +337,9 @@ async function markCaptureFailed(
   const runError = toRunError(error);
   const frameRate = parseFrameRateFromError(runError.message);
   const previewAsset = run.assets?.preview ?? DEFAULT_PREVIEW_ASSET;
-  const videoAsset = run.assets?.video ?? DEFAULT_VIDEO_ASSET;
-  const previewReady = await fileExists(join(run.runDirectory, previewAsset));
-  const preview = previewReady
-    ? {
-        status: "ready" as const,
-        path: previewAsset,
-        capturedAt: timestamp
-      }
-    : !run.assets?.preview
-    ? {
-        status: "failed" as const,
-        path: previewAsset,
-        capturedAt: timestamp,
-        error: runError
-      }
-    : run.capture?.preview;
-  const video = {
+  const preview = {
     status: "failed" as const,
-    path: videoAsset,
+    path: previewAsset,
     capturedAt: timestamp,
     error: runError,
     ...(frameRate
@@ -481,23 +352,19 @@ async function markCaptureFailed(
         }
       : {})
   };
-  const nextAssets = {
-    ...run.assets,
-    ...(previewReady ? { preview: previewAsset } : {}),
-    video: undefined,
-    videoMp4: undefined
-  };
 
   await writeUpdatedRunMetadata(run, {
     status: "failed",
     failedAt: timestamp,
     completedAt: undefined,
     error: runError,
-    assets: nextAssets,
+    assets: {
+      ...run.assets,
+      preview: undefined
+    },
     capture: {
       ...run.capture,
-      ...(preview ? { preview } : {}),
-      video
+      preview
     },
     updatedAt: timestamp
   });

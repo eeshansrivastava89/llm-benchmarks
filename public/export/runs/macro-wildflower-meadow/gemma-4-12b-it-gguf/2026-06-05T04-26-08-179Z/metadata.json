@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/macro-wildflower-meadow/gemma-4-12b-it-gguf/2026-06-05T04-26-08-179Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

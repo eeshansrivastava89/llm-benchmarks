@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Magical Snow Globe</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #05050a;
+        }
+        canvas {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="snowGlobeCanvas"></canvas>
+    <script>
+        const canvas = document.getElementById('snowGlobeCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let grainLines = [];
+        let time = 0;
+        const globe = {
+            x: 0, y: 0, radius: 0, baseHeight: 0, centerX: 0, centerY: 0
+        };
+
+        class Snowflake {
+            constructor(centerX, centerY, radius, isFar) {
+                this.centerX = centerX;
+                this.centerY = centerY;
+                this.radius = radius;
+                this.isFar = isFar;
+                this.reset();
+            }
+            reset() {
+                const angle = Math.random() * Math.PI * 2;
+                const dist = this.isFar ? Math.random() * this.radius * 0.8 : Math.random() * this.radius;
+                this.x = this.centerX + Math.cos(angle) * dist;
+                this.y = this.centerY + Math.sin(angle) * dist;
+                this.size = this.isFar ? Math.random() * 1 + 0.5 : Math.random() * 2 + 1;
+                this.speedX = (Math.random() - 0.5) * 0.5;
+                this.speedY = Math.random() * 0.5 + 0.2;
+                this.opacity = this.isFar ? Math.random() * 0.4 + 0.1 : Math.random() * 0.6 + 0.4;
+                this.angle = Math.random() * Math.PI * 2;
+                this.spin = (Math.random() - 0.5) * 0.02;
+            }
+            update() {
+                this.x += this.speedX;
+                this.y += this.speedY;
+                this.angle += this.spin;
+                const dx = this.x - this.centerX;
+                const dy = this.y - this.centerY;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                const swirlStrength = 0.05;
+                this.x += dy * swirlStrength * (1 / (dist + 1));
+                this.y -= dx * swirlStrength * (1 / (dist + 1));
+                if (dist > this.radius) this.reset();
+            }
+            draw(ctx) {
+                ctx.fillStyle = `rgba(255, 255, 255, ${this.opacity})`;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        class Sleigh {
+            constructor(centerX, centerY, radius) {
+                this.centerX = centerX;
+                this.centerY = centerY;
+                this.radius = radius;
+                this.angle = 0;
+                this.speed = 0.005;
+            }
+            update() {
+                this.angle += this.speed;
+            }
+            draw(ctx) {
+                const orbitRadius = this.radius * 0.6;
+                const x = this.centerX + Math.cos(this.angle) * orbitRadius;
+                const y = this.centerY + Math.sin(this.angle) * orbitRadius * 0.5 - this.radius * 0.2;
+                
+                ctx.save();
+                ctx.translate(x, y);
+                ctx.rotate(this.angle + Math.PI/2);
+                ctx.fillStyle = 'rgba(20, 10, 5, 0.8)';
+                ctx.beginPath();
+                ctx.moveTo(-10, 0);
+                ctx.lineTo(10, 0);
+                ctx.quadraticCurveTo(15, 5, 10, 10);
+                ctx.lineTo(-10, 10);
+                ctx.quadraticCurveTo(-15, 5, -10, 0);
+                ctx.fill();
+                ctx.fillStyle = 'rgba(20, 10, 5, 0.8)';
+                for(let i=0; i<3; i++) {
+                    ctx.beginPath();
+                    ctx.arc(-15 - i*10, -2, 2, 0, Math.PI*2);
+                    ctx.fill();
+                }
+                ctx.restore();
+            }
+        }
+
+        let snowflakes = [];
+        let sleigh = null;
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            updateGlobeSize();
+        }
+
+        function updateGlobeSize() {
+            globe.centerX = canvas.width / 2;
+            globe.centerY = canvas.height * 0.6;
+            const minDim = Math.min(canvas.width, canvas.height);
+            globe.radius = minDim * 0.35;
+            globe.baseHeight = globe.radius * 0.2;
+            globe.x = globe.centerX;
+            globe.y = globe.centerY;
+
+            snowflakes = [];
+            for (let i = 0; i < 800; i++) {
+                snowflakes.push(new Snowflake(globe.x, globe.y, globe.radius, i < 500));
+            }
+            sleigh = new Sleigh(globe.x, globe.y, globe.radius);
+            grainLines = [];
+        }
+
+        window.addEventListener('resize', resize);
+        resize();
+
+        function drawBackground() {
+            const grad = ctx.createRadialGradient(canvas.width/2, canvas.height/2, 0, canvas.width/2, canvas.height/2, canvas.width);
+            grad.addColorStop(0, '#0a0a1a');
+            grad.addColorStop(1, '#000000');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const bokehLights = [
+                {x: 0.2, y: 0.2, r: 30, a: 0.1}, {x: 0.8, y: 0.1, r: 50, a: 0.05},
+                {x: 0.5, y: 0.4, r: 20, a: 0.15}, {x: 0.1, y: 0.7, r: 40, a: 0.08},
+                {x: 0.9, y: 0.8, r: 35, a: 0.12}, {x: 0.3, y: 0.9, r: 25, a: 0.07},
+            ];
+            bokehLights.forEach(light => {
+                const lx = light.x * canvas.width;
+                const ly = light.y * canvas.height;
+                const gradB = ctx.createRadialGradient(lx, ly, 0, lx, ly, light.r);
+                gradB.addColorStop(0, `rgba(255, 200, 100, ${light.a})`);
+                gradB.addColorStop(1, `rgba(255, 200, 100, 0)`);
+                ctx.fillStyle = gradB;
+                ctx.beginPath();
+                ctx.arc(lx, ly, light.r, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        function drawTable() {
+            const tableHeight = canvas.height * 0.75;
+            const gradT = ctx.createLinearGradient(0, tableHeight, 0, canvas.height);
+            gradT.addColorStop(0, '#3d2b1f');
+            gradT.addColorStop(1, '#1a110a');
+            ctx.fillStyle = gradT;
+            ctx.fillRect(0, tableHeight, canvas.width, canvas.height - tableHeight);
+
+            ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+            ctx.lineWidth = 1;
+            if (grainLines.length === 0) {
+                for (let i = 0; i < 20; i++) {
+                    const y = tableHeight + (Math.random() * (canvas.height - tableHeight));
+                    grainLines.push({y: y, offset: (Math.random() - 0.5) * 10});
+                }
+            }
+            grainLines.forEach(line => {
+                ctx.beginPath();
+                ctx.moveTo(0, line.y);
+                ctx.lineTo(canvas.width, line.y + line.offset);
+                ctx.stroke();
+            });
+        }
+
+        function drawVillage() {
+            const { x, y, radius } = globe;
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(x, y, radius, 0, Math.PI * 2);
+            ctx.clip();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.ellipse(x, y + radius * 0.7, radius, radius * 0.3, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            for (let i = 0; i < 5; i++) {
+                const hX = x - radius * 0.6 + (i * radius * 0.3);
+                const hY = y + radius * 0.6;
+                const hW = radius * 0.15;
+                const hH = radius * 0.2;
+                ctx.fillStyle = '#2a1a0a';
+                ctx.fillRect(hX - hW/2, hY - hH, hW, hH);
+                ctx.beginPath();
+                ctx.moveTo(hX - hW/2 - 5, hY - hH);
+                ctx.lineTo(hX + hW/2 + 5, hY - hH);
+                ctx.lineTo(hX, hY - hH - radius * 0.1);
+                ctx.closePath();
+                ctx.fill();
+                ctx.fillStyle = '#ffd700';
+                ctx.fillRect(hX - 2, hY - hH + 5, 4, 4);
+            }
+
+            for (let i = 0; i < 8; i++) {
+                const tX = x - radius * 0.7 + (i * radius * 0.2);
+                const tY = y + radius * 0.6;
+                const tH = radius * 0.25;
+                ctx.fillStyle = '#0a2a0a';
+                ctx.beginPath();
+                ctx.moveTo(tX, tY - tH);
+                ctx.lineTo(tX - radius * 0.05, tY);
+                ctx.lineTo(tX + radius * 0.05, tY);
+                ctx.closePath();
+                ctx.fill();
+            }
+            ctx.restore();
+        }
+
+        function drawBase() {
+            const { x, y, radius, baseHeight } = globe;
+            const baseWidth = radius * 1.1;
+            ctx.save();
+            const grad = ctx.createLinearGradient(x - baseWidth/2, y, x + baseWidth/2, y);
+            grad.addColorStop(0, '#2a1a0a');
+            grad.addColorStop(0.5, '#5d3a1a');
+            grad.addColorStop(1, '#2a1a0a');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.ellipse(x, y + radius - baseHeight/2, baseWidth/2, baseHeight, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // Reflection on table
+            ctx.globalAlpha = 0.1;
+            ctx.beginPath();
+            ctx.ellipse(x, y + radius + baseHeight, baseWidth/2, baseHeight/2, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function drawDome() {
+            const { x, y, radius } = globe;
+            ctx.save();
+            
+            // Main dome body
+            ctx.beginPath();
+            ctx.arc(x, y, radius, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+            ctx.fill();
+
+            // Specular shine (animated)
+            const shineX = x - radius * 0.5 + Math.sin(time * 0.5) * 10;
+            const shineY = y - radius * 0.5 + Math.cos(time * 0.5) * 10;
+            const shineGrad = ctx.createRadialGradient(shineX, shineY, 0, shineX, shineY, radius * 0.6);
+            shineGrad.addColorStop(0, 'rgba(255, 255, 255, 0.25)');
+            shineGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+            ctx.fillStyle = shineGrad;
+            ctx.fill();
+
+            // Frosted rim
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(x, y, radius, 0, Math.PI * 2);
+            ctx.stroke();
+
+            ctx.restore();
+        }
+
+        function drawGlobe() {
+            drawBase();
+            drawVillage();
+            if (sleigh) {
+                sleigh.update();
+                sleigh.draw(ctx);
+            }
+            for (let flake of snowflakes) {
+                flake.update();
+                flake.draw(ctx);
+            }
+            drawDome();
+        }
+
+        function animate() {
+            time += 0.01;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            drawBackground();
+            drawTable();
+            drawGlobe();
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+    </script>
+</body>
+</html>

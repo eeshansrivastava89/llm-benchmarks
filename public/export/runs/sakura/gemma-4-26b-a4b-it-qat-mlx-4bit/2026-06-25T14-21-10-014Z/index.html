@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cherry Blossom Petal Storm</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #fce4ec; /* Fallback */
+        }
+        canvas {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+
+<script>
+(function() {
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    let width, height;
+    let particles = [];
+    let branches = [];
+    let mountains = [];
+
+    const COLORS = {
+        skyTop: '#fce4ec', // light pink
+        skyBottom: '#e1bee7', // lavender
+        trunk: '#2d1b14', // dark brown
+        blossom: ['#ffffff', '#fce4ec', '#f8bbd0', '#f48fb1'],
+        petal: ['#ffffff', '#fce4ec', '#f8bbd0'],
+        mountain: ['#f3e5f5', '#e1bee7', '#ce93d8']
+    };
+
+    function resize() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        canvas.width = width;
+        canvas.height = height;
+        initScene();
+    }
+
+    class Mountain {
+        constructor(y, height, color) {
+            this.y = y;
+            this.height = height;
+            this.color = color;
+        }
+        draw() {
+            ctx.fillStyle = this.color;
+            ctx.beginPath();
+            ctx.moveTo(0, height);
+            ctx.lineTo(0, this.y);
+            // Simple jagged mountain shape
+            for (let x = 0; x <= width; x += 50) {
+                ctx.lineTo(x, this.y + Math.sin(x * 0.01) * 40);
+            }
+            ctx.lineTo(width, height);
+            ctx.fill();
+        }
+    }
+
+    class Branch {
+        constructor(x, y, angle, length, thickness) {
+            this.x = x;
+            this.y = y;
+            this.angle = angle;
+            this.length = length;
+            this.thickness = thickness;
+            this.endX = 0;
+            this.endY = 0;
+            this.branches = [];
+            this.blossoms = [];
+
+            this.calculateEnd();
+            if (length > 15) {
+                // Add sub-branches
+                this.addSubBranches();
+            } else {
+                // Add blossoms at the tips
+                for (let i = 0; i < 3; i++) {
+                    this.blossoms.push({
+                        rx: (Math.random() - 0.5) * 20,
+                        ry: (Math.random() - 0.5) * 20,
+                        size: Math.random() * 4 + 2,
+                        color: COLORS.blossom[Math.floor(Math.random() * COLORS.blossom.length)]
+                    });
+                }
+            }
+        }
+
+        calculateEnd() {
+            this.endX = this.x + Math.cos(this.angle) * this.length;
+            this.endY = this.y + Math.sin(this.angle) * this.length;
+        }
+
+        addSubBranches() {
+            const num = Math.random() > 0.7 ? 3 : 2;
+            for (let i = 0; i < num; i++) {
+                const newAngle = this.angle + (Math.random() - 0.5) * 1.2;
+                const newLength = this.length * (0.6 + Math.random() * 0.3);
+                const newThickness = this.thickness * 0.7;
+                const child = new Branch(this.endX, this.endY, newAngle, newLength, newThickness);
+                this.branches.push(child);
+            }
+        }
+
+        draw() {
+            ctx.strokeStyle = COLORS.trunk;
+            ctx.lineWidth = this.thickness;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(this.x, this.y);
+            ctx.lineTo(this.endX, this.endY);
+            ctx.stroke();
+
+            // Draw blossoms attached to branches
+            this.blossoms.forEach(b => {
+                ctx.fillStyle = b.color;
+                ctx.beginPath();
+                ctx.arc(this.endX + b.rx, this.endY + b.ry, b.size, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            this.branches.forEach(b => b.draw());
+        }
+    }
+
+    class Petal {
+        constructor() {
+            this.reset(true);
+        }
+
+        reset(initial = false) {
+            this.x = Math.random() * width;
+            this.y = initial ? Math.random() * height : -20;
+            this.size = Math.random() * 4 + 2;
+            this.speedX = (Math.random() - 0.5) * 1;
+            this.speedY = Math.random() * 1 + 0.5;
+            this.rotation = Math.random() * Math.PI * 2;
+            this.rotationSpeed = (Math.random() - 0.5) * 0.05;
+            this.windOffset = Math.random() * 1000;
+        }
+
+        update(wind) {
+            this.y += this.speedY;
+            this.x += this.speedX + Math.sin(this.y / 50 + this.windOffset) * wind;
+            this.rotation += this.rotationSpeed;
+
+            if (this.y > height) {
+                this.reset();
+            }
+        }
+
+        draw() {
+            ctx.save();
+            ctx.translate(this.x, this.y);
+            ctx.rotate(this.rotation);
+            ctx.fillStyle = COLORS.petal[Math.floor(Math.random() * COLORS.petal.length)];
+            // Drawing a slightly elongated ellipse for petal shape
+            ctx.beginPath();
+            ctx.ellipse(0, 0, this.size, this.size * 0.6, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+    }
+
+    function initScene() {
+        branches = [];
+        mountains = [];
+        particles = [];
+
+        // Mountains
+        for (let i = 0; i < 3; i++) {
+            mountains.push(new Mountain(
+                height * (0.4 + i * 0.1),
+                height * 0.4,
+                COLORS.mountain[i % COLORS.mountain.length]
+            ));
+        }
+
+        // Tree
+        branches.push(new Branch(width * 0.5, height, -Math.PI / 2, height * 0.35, 12));
+
+        // Petals
+        for (let i = 0; i < 800; i++) {
+            particles.push(new Petal());
+        }
+    }
+
+    let wind = 1;
+    let windTimer = 0;
+
+    function animate() {
+        // Draw Background Gradient
+        const grad = ctx.createLinearGradient(0, 0, 0, height);
+        grad.addColorStop(0, COLORS.skyTop);
+        grad.addColorStop(1, COLORS.skyBottom);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, width, height);
+
+        // Draw Sun/Light (Top Right)
+        const sunGrad = ctx.createRadialGradient(width * 0.8, height * 0.1, 0, width * 0.8, height * 0.1, width * 0.6);
+        sunGrad.addColorStop(0, 'rgba(255, 255, 255, 0.3)');
+        sunGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = sunGrad;
+        ctx.fillRect(0, 0, width, height);
+
+        // Draw Mountains
+        mountains.forEach(m => m.draw());
+
+        // Draw Tree
+        branches.forEach(b => b.draw());
+
+        // Update and Draw Petals
+        windTimer++;
+        if (windTimer > 300) {
+            wind = 1 + Math.random() * 2; // Gust
+            windTimer = 0;
+        } else {
+            wind = Math.sin(windTimer * 0.01) * 1.5; // Gentle sway
+        }
+
+        particles.forEach(p => {
+            p.update(wind);
+            p.draw();
+        });
+
+        requestAnimationFrame(animate);
+    }
+
+    window.addEventListener('resize', resize);
+    resize();
+    animate();
+})();
+</script>
+</body>
+</html>

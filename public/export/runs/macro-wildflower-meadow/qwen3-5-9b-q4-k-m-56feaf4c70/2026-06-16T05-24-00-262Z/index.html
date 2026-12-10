@@ -1,0 +1,1010 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Meadow Scene - Macro Wildflower Meadow</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            background: #87CEEB;
+            overflow: hidden;
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+        
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="meadowCanvas"></canvas>
+    
+    <script>
+        const canvas = document.getElementById('meadowCanvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+        
+        let width, height;
+        let time = 0;
+        let windStrength = 0.015;
+        
+        // Resize handler
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width * devicePixelRatio;
+            canvas.height = height * devicePixelRatio;
+            ctx.scale(devicePixelRatio, devicePixelRatio);
+        }
+        
+        window.addEventListener('resize', resize);
+        resize();
+        
+        // Utility functions for performance
+        const randomRange = (min, max) => Math.random() * (max - min) + min;
+        const lerp = (a, b, t) => a + (b - a) * t;
+        const easeInOutSine = (t) => -(Math.cos(Math.PI * t) - 1) / 2;
+        
+        // Flower petal shape
+        function drawPetal(ctx, x, y, radius, rotation) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(rotation);
+            
+            const petals = [
+                { angle: 0, size: 1.0 },
+                { angle: Math.PI / 3, size: 0.85 },
+                { angle: -Math.PI / 3, size: 0.85 }
+            ];
+            
+            for (const petal of petals) {
+                ctx.save();
+                ctx.translate(0, 0);
+                ctx.rotate(petal.angle);
+                ctx.scale(petal.size, petal.size * 0.9);
+                
+                // Petal shape using bezier curves
+                ctx.beginPath();
+                ctx.moveTo(-15, -8);
+                ctx.quadraticCurveTo(0, -25, 15, -8);
+                ctx.quadraticCurveTo(25, 0, 15, 15);
+                ctx.quadraticCurveTo(0, 28, -15, 15);
+                ctx.closePath();
+                
+                // Gradient for petal
+                const gradient = ctx.createLinearGradient(-15, -25, 15, 25);
+                const hues = [randomRange(340, 10), randomRange(360, 8), randomRange(355, 15)];
+                const saturations = [100, randomRange(90, 100), randomRange(85, 95)];
+                const lightnesses = [randomRange(75, 85), randomRange(65, 75), randomRange(60, 70)];
+                
+                gradient.addColorStop(0, `hsla(${hues[0]}, ${saturations[0]}%, ${lightnesses[0]}%, 1)`);
+                gradient.addColorStop(0.33, `hsla(${hues[1]}, ${saturations[1]}%, ${lightnesses[1]}%, 1)`);
+                gradient.addColorStop(1, `hsla(${hues[2]}, ${saturations[2]}%, ${lightnesses[2]}%, 1)`);
+                
+                ctx.fillStyle = gradient;
+                ctx.fill();
+                ctx.restore();
+            }
+            
+            ctx.restore();
+        }
+        
+        // Stem with wind sway
+        function drawStem(ctx, x, y, length, swayOffset) {
+            const points = 8;
+            for (let i = 0; i <= points; i++) {
+                const t = i / points;
+                const localX = Math.sin(t * Math.PI + swayOffset) * 5 * t;
+                ctx.beginPath();
+                ctx.moveTo(x, y);
+                ctx.lineTo(x + localX, y - length * (1 - t));
+                ctx.stroke();
+            }
+        }
+        
+        // Leaf
+        function drawLeaf(ctx, x, y, rotation) {
+            const leafWidth = 35;
+            const leafHeight = 20;
+            
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(rotation);
+            
+            // Main leaf blade
+            ctx.beginPath();
+            ctx.moveTo(-leafWidth / 4, -leafHeight / 2);
+            ctx.quadraticCurveTo(0, -leafHeight / 3, leafWidth / 4, -leafHeight / 2);
+            ctx.quadraticCurveTo(leafWidth / 3, 0, leafWidth / 4, leafHeight / 2);
+            ctx.quadraticCurveTo(0, leafHeight / 3, -leafWidth / 4, leafHeight / 2);
+            ctx.quadraticCurveTo(-leafWidth / 3, 0, -leafWidth / 4, -leafHeight / 2);
+            ctx.closePath();
+            
+            // Leaf gradient
+            const gradient = ctx.createLinearGradient(0, -15, 0, 15);
+            gradient.addColorStop(0, '#4a7c3e');
+            gradient.addColorStop(0.5, '#6ba84f');
+            gradient.addColorStop(1, '#3d6b2e');
+            
+            ctx.fillStyle = gradient;
+            ctx.fill();
+            
+            // Leaf vein
+            ctx.beginPath();
+            ctx.moveTo(-leafWidth / 4, 0);
+            ctx.quadraticCurveTo(0, -5, leafWidth / 4, 0);
+            ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            
+            ctx.restore();
+        }
+        
+        // Background flower hints (blurred)
+        function drawBackgroundFlowers() {
+            const bgSize = width / 4;
+            for (let i = 0; i < 15; i++) {
+                const x = randomRange(-bgSize, width + bgSize);
+                const y = randomRange(-bgSize * 2, height + bgSize * 2);
+                const scale = randomRange(0.3, 0.6);
+                
+                ctx.save();
+                ctx.translate(x, y);
+                ctx.scale(scale, scale);
+                
+                // Draw simplified background flower
+                const hue = randomRange(15, 40);
+                ctx.beginPath();
+                for (let j = 0; j < 6; j++) {
+                    const angle = (j / 6) * Math.PI * 2 + time * 0.0003;
+                    const r = 18 + Math.sin(angle * 4 + time * 0.005) * 4;
+                    ctx.lineTo(Math.cos(angle) * r, Math.sin(angle) * r);
+                }
+                ctx.closePath();
+                
+                ctx.fillStyle = `hsla(${hue}, 75%, 60%, ${randomRange(0.1, 0.2)})`;
+                ctx.fill();
+                
+                // Center dot
+                ctx.beginPath();
+                ctx.arc(0, 0, 4, 0, Math.PI * 2);
+                ctx.fillStyle = '#8B4513';
+                ctx.fill();
+                
+                ctx.restore();
+            }
+        }
+        
+        // Main flower
+        class Flower {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.swayOffset = randomRange(0, Math.PI * 2);
+                this.swaySpeed = randomRange(0.5, 1.5);
+                this.stemLength = randomRange(60, 90);
+                this.petals = [];
+                this.colorHue = randomRange(340, 180);
+                
+                // Create petals with varied colors
+                for (let i = 0; i < 5; i++) {
+                    const offsetAngle = ((i - 2) / 5) * Math.PI * 2 + time * 0.002;
+                    this.petals.push({
+                        angle: offsetAngle,
+                        size: randomRange(0.9, 1.1),
+                        rotation: randomRange(-0.1, 0.1)
+                    });
+                }
+                
+                // Add leaves to stem
+                this.leaves = [];
+                for (let i = 0; i < 3; i++) {
+                    const leafPos = randomRange(0.25, 0.7);
+                    this.leaves.push({
+                        x: 0,
+                        y: -this.stemLength * leafPos,
+                        rotation: randomRange(-Math.PI / 6, Math.PI / 6),
+                        swayOffset: randomRange(0, Math.PI)
+                    });
+                }
+            }
+            
+            update(dt) {
+                this.swayOffset += dt * this.swaySpeed;
+                
+                // Petal flutter animation
+                this.petals.forEach(petal => {
+                    petal.rotation = lerp(petal.rotation, randomRange(-0.15, 0.15), dt * 3);
+                });
+            }
+            
+            draw(ctx) {
+                ctx.save();
+                
+                // Draw stem with sway
+                const swayX = Math.sin(this.swayOffset) * 8;
+                ctx.beginPath();
+                ctx.moveTo(this.x + swayX, this.y);
+                ctx.quadraticCurveTo(
+                    this.x + swayX / 2, 
+                    this.y - this.stemLength / 2, 
+                    this.x, 
+                    this.y - this.stemLength
+                );
+                ctx.lineWidth = 3;
+                ctx.strokeStyle = '#5D4037';
+                ctx.stroke();
+                
+                // Draw leaves
+                this.leaves.forEach(leaf => {
+                    const leafSwayX = Math.sin(this.swayOffset + leaf.swayOffset) * 6;
+                    drawLeaf(ctx, 
+                        this.x + swayX / 2 - leafSwayX + (this.x - this.x), 
+                        this.y - this.stemLength * leaf.y, 
+                        leaf.rotation + time * 0.01
+                    );
+                });
+                
+                // Draw petals with flutter
+                const flutterOffset = Math.sin(this.swayOffset * 2) * 5;
+                this.petals.forEach(petal => {
+                    ctx.save();
+                    ctx.translate(
+                        this.x + swayX + petal.angle * 30, 
+                        this.y - this.stemLength + petal.angle * 10 + flutterOffset
+                    );
+                    ctx.rotate(petal.rotation);
+                    ctx.scale(petal.size, petal.size);
+                    
+                    // Draw petal shape
+                    const petalRadius = 25;
+                    ctx.beginPath();
+                    ctx.moveTo(-petalRadius / 3, -petalRadius * 0.7);
+                    ctx.quadraticCurveTo(0, -petalRadius, petalRadius / 3, -petalRadius * 0.7);
+                    ctx.quadraticCurveTo(petalRadius, 0, petalRadius / 3, petalRadius * 0.7);
+                    ctx.quadraticCurveTo(0, petalRadius, -petalRadius / 3, petalRadius * 0.7);
+                    ctx.closePath();
+                    
+                    // Petal gradient
+                    const gradient = ctx.createLinearGradient(-15, -20, 15, 20);
+                    gradient.addColorStop(0, `hsla(${this.colorHue}, 90%, ${randomRange(75, 85)}%, 1)`);
+                    gradient.addColorStop(0.33, `hsla(${this.colorHue + 10}, 85%, ${randomRange(65, 75)}%, 1)`);
+                    gradient.addColorStop(1, `hsla(${this.colorHue - 10}, 95%, ${randomRange(60, 70)}%, 1)`);
+                    
+                    ctx.fillStyle = gradient;
+                    ctx.fill();
+                    
+                    // Add pollen center detail
+                    ctx.beginPath();
+                    ctx.arc(0, 0, 8, 0, Math.PI * 2);
+                    const pollenGradient = ctx.createRadialGradient(0, 0, 0, 0, 0, 8);
+                    pollenGradient.addColorStop(0, '#FFD700');
+                    pollenGradient.addColorStop(0.5, '#FFA500', randomRange(0.3, 0.6));
+                    pollenGradient.addColorStop(1, 'rgba(255, 140, 0, 0)');
+                    ctx.fillStyle = pollenGradient;
+                    ctx.fill();
+                    
+                    // Add small pollen dots
+                    for (let j = 0; j < 8; j++) {
+                        const angle = (j / 8) * Math.PI * 2 + time * 0.005;
+                        const r = randomRange(3, 6);
+                        ctx.beginPath();
+                        ctx.arc(Math.cos(angle) * r, Math.sin(angle) * r, 1, 0, Math.PI * 2);
+                        ctx.fillStyle = '#FFC107';
+                        ctx.fill();
+                    }
+                    
+                    ctx.restore();
+                });
+                
+                ctx.restore();
+            }
+        }
+        
+        // Butterfly class
+        class Butterfly {
+            constructor() {
+                this.reset();
+            }
+            
+            reset() {
+                const side = Math.random() < 0.5 ? -1 : 1;
+                this.x = randomRange(side * width / 2, side * width / 2);
+                this.y = randomRange(height / 3, height * 2 / 3);
+                
+                // Curved flight path parameters
+                const curves = [0.5, -0.8, 0.4, -0.6, 0.7];
+                this.curveIndex = Math.floor(randomRange(0, curves.length));
+                this.curveTarget = curves[this.curveIndex];
+                this.curveProgress = randomRange(0, 1);
+                
+                // Wing flap animation
+                this.flapPhase = randomRange(0, Math.PI * 2);
+                this.flapSpeed = randomRange(8, 15);
+                
+                // Color palette - warm sunny colors
+                this.primaryHue = randomRange(340, 20); // Orange to yellow
+                this.secondaryHue = randomRange(10, 60); // Yellow to orange
+                
+                // Position for curved flight
+                this.baseX = this.x;
+                this.baseY = this.y;
+                
+                // Flight speed varies with wind simulation
+                this.speedMultiplier = randomRange(0.8, 1.3);
+            }
+            
+            update(dt) {
+                // Update flap animation
+                this.flapPhase += dt * this.flapSpeed;
+                
+                // Move along curved path
+                const currentCurve = lerp(this.curveProgress, this.curveTarget, dt * 0.5);
+                
+                // Calculate position on curve (simple circular arc segments)
+                const segmentAngle = (this.curveIndex + 1) * Math.PI / 2;
+                const subProgress = (this.curveProgress % 1);
+                
+                if (subProgress < 0.33) {
+                    this.x = this.baseX + Math.cos(segmentAngle) * (currentCurve * width * 0.4);
+                    this.y = this.baseY + Math.sin(segmentAngle) * (currentCurve * height * 0.4);
+                } else if (subProgress < 0.66) {
+                    const offset = (subProgress - 0.33) / 0.33;
+                    this.x = lerp(
+                        this.baseX + Math.cos(segmentAngle) * currentCurve * width * 0.4,
+                        this.baseX + Math.cos(segmentAngle + Math.PI / 2) * (currentCurve * width * 0.4),
+                        offset
+                    );
+                    this.y = lerp(
+                        this.baseY + Math.sin(segmentAngle) * currentCurve * height * 0.4,
+                        this.baseY + Math.sin(segmentAngle + Math.PI / 2) * (currentCurve * height * 0.4),
+                        offset
+                    );
+                } else {
+                    const offset = (subProgress - 0.66) / 0.33;
+                    this.x = lerp(
+                        this.baseX + Math.cos(segmentAngle + Math.PI / 2) * currentCurve * width * 0.4,
+                        this.baseX + Math.cos(segmentAngle + Math.PI) * (currentCurve * width * 0.4),
+                        offset
+                    );
+                    this.y = lerp(
+                        this.baseY + Math.sin(segmentAngle + Math.PI / 2) * currentCurve * height * 0.4,
+                        this.baseY + Math.sin(segmentAngle + Math.PI) * (currentCurve * height * 0.4),
+                        offset
+                    );
+                }
+                
+                // Wind affects flight slightly
+                const windX = Math.cos(time * 0.01) * 2;
+                const windY = Math.sin(time * 0.015) * 2;
+                this.x += windX * dt * 0.3;
+                this.y += windY * dt * 0.3;
+                
+                // Keep within bounds with wraparound
+                if (this.x < -width/4) this.x = width + width/4;
+                if (this.x > width + width/4) this.x = -width/4;
+                if (this.y < -height/2) this.y = height + height/2;
+                if (this.y > height + height/2) this.y = -height/2;
+                
+                // Update curve progress after wind displacement
+                const wrappedX = ((this.x % width) + width) % width;
+                const wrappedY = ((this.y % height) + height) % height;
+                if (wrappedX < 0 || wrappedY < 0) {
+                    this.curveProgress -= 1;
+                }
+            }
+            
+            draw(ctx) {
+                ctx.save();
+                
+                // Wing flap calculation - creates butterfly shape
+                const flap = Math.sin(this.flapPhase) * randomRange(0.8, 1.2);
+                const wingScaleX = lerp(0.6, 1.3, (Math.sin(this.flapPhase) + 1) / 2);
+                
+                // Right wing group
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(Math.cos(this.flapPhase * 0.7));
+                
+                // Upper right wing - detailed pattern
+                const primaryHue = this.primaryHue;
+                const secondaryHue = this.secondaryHue;
+                
+                ctx.save();
+                ctx.scale(wingScaleX, 1);
+                
+                // Wing shape with veins
+                ctx.beginPath();
+                ctx.moveTo(0, -25);
+                ctx.quadraticCurveTo(30, -45, 60, -25);
+                ctx.quadraticCurveTo(80, 5, 40, 30);
+                ctx.quadraticCurveTo(-10, 20, -20, 0);
+                ctx.closePath();
+                
+                // Wing gradient base color
+                const wingGradient = ctx.createLinearGradient(-20, -30, 80, 35);
+                wingGradient.addColorStop(0, `hsla(${primaryHue}, 90%, ${randomRange(60, 70)}%, 1)`);
+                wingGradient.addColorStop(0.4, `hsla(${primaryHue + 20}, 85%, ${randomRange(55, 65)}%, 1)`);
+                wingGradient.addColorStop(0.7, `hsla(${primaryHue - 30}, 95%, ${randomRange(45, 55)}%, 1)`);
+                wingGradient.addColorStop(1, `hsla(${secondaryHue}, 80%, ${randomRange(65, 75)}%, 1)`);
+                
+                ctx.fillStyle = wingGradient;
+                ctx.fill();
+                
+                // Wing pattern details - spots and stripes
+                this.drawWingPattern(ctx, 'right', primaryHue, secondaryHue);
+                
+                ctx.restore();
+                
+                // Left wing group (mirror)
+                ctx.save();
+                ctx.scale(-wingScaleX, 1);
+                
+                // Upper left wing
+                ctx.beginPath();
+                ctx.moveTo(0, -25);
+                ctx.quadraticCurveTo(-30, -45, -60, -25);
+                ctx.quadraticCurveTo(-80, 5, -40, 30);
+                ctx.quadraticCurveTo(-10, 20, 20, 0);
+                ctx.closePath();
+                
+                const leftWingGradient = ctx.createLinearGradient(20, -30, -80, 35);
+                leftWingGradient.addColorStop(0, `hsla(${primaryHue}, 90%, ${randomRange(60, 70)}%, 1)`);
+                leftWingGradient.addColorStop(0.4, `hsla(${primaryHue + 20}, 85%, ${randomRange(55, 65)}%, 1)`);
+                leftWingGradient.addColorStop(0.7, `hsla(${primaryHue - 30}, 95%, ${randomRange(45, 55)}%, 1)`);
+                leftWingGradient.addColorStop(1, `hsla(${secondaryHue}, 80%, ${randomRange(65, 75)}%, 1)`);
+                
+                ctx.fillStyle = leftWingGradient;
+                ctx.fill();
+                
+                this.drawWingPattern(ctx, 'left', primaryHue, secondaryHue);
+                
+                ctx.restore();
+                
+                // Body - detailed with stripes
+                ctx.save();
+                ctx.translate(this.x + 2 * Math.cos(Math.PI / 4), this.y + 3 * Math.sin(Math.PI / 4));
+                ctx.scale(0.5, 1);
+                
+                // Butterfly body segments
+                const bodyLength = 18;
+                const bodyWidth = 6;
+                
+                // Antennae - curved and detailed
+                ctx.save();
+                ctx.translate(0, -bodyWidth / 2);
+                ctx.strokeStyle = '#5D4037';
+                ctx.lineWidth = 1.5;
+                
+                // Left antenna with curve detail
+                ctx.beginPath();
+                ctx.moveTo(-bodyWidth / 2, 0);
+                ctx.bezierCurveTo(
+                    -8, -12, 
+                    -12, -25, 
+                    2, -35
+                );
+                ctx.stroke();
+                
+                // Antenna tip club detail
+                ctx.beginPath();
+                ctx.arc(2, -35, 2, 0, Math.PI * 2);
+                ctx.fillStyle = '#8B4513';
+                ctx.fill();
+                
+                // Right antenna mirrored
+                ctx.save();
+                ctx.scale(-1, 1);
+                ctx.beginPath();
+                ctx.moveTo(bodyWidth / 2, 0);
+                ctx.bezierCurveTo(
+                    8, -12, 
+                    12, -25, 
+                    -2, -35
+                );
+                ctx.stroke();
+                
+                // Right antenna tip club
+                ctx.beginPath();
+                ctx.arc(-2, -35, 2, 0, Math.PI * 2);
+                ctx.fillStyle = '#8B4513';
+                ctx.fill();
+                
+                ctx.restore();
+                
+                // Main body with stripes
+                const stripedGradient = ctx.createLinearGradient(0, -bodyLength / 2, 0, bodyLength / 2);
+                for (let i = 0; i < 5; i++) {
+                    const stripeWidth = 4;
+                    const isDark = i % 2 === 0;
+                    stripedGradient.addColorStop(0.1 + (i * 0.8) / 4, isDark ? 'rgba(93, 64, 55, 1)' : 'rgba(255, 215, 0, 0.9)');
+                }
+                
+                ctx.fillStyle = stripedGradient;
+                ctx.fillRect(-bodyWidth / 2 - 2, -bodyLength / 2, bodyWidth + 4, bodyLength);
+                
+                // Thorax detail (fuzzy texture)
+                ctx.save();
+                ctx.translate(0, -5);
+                ctx.fillStyle = 'rgba(139, 69, 19, 0.3)';
+                for (let i = 0; i < 8; i++) {
+                    const x = randomRange(-4, 4);
+                    const y = randomRange(-bodyLength / 2 + 5, bodyLength / 2 - 5);
+                    ctx.beginPath();
+                    ctx.arc(x, y, randomRange(0.3, 1), 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.restore();
+                
+                // Wings at different flap phases for depth
+                this.drawWingPattern(ctx, 'right', primaryHue, secondaryHue, flap - 0.5);
+                this.drawWingPattern(ctx, 'left', primaryHue, secondaryHue, flap + 0.3);
+                
+                ctx.restore();
+            }
+            
+            drawWingPattern(ctx, side, primaryHue, secondaryHue, scaleAdjustment = 1) {
+                const wingScaleX = lerp(0.6, 1.3, (Math.sin(this.flapPhase * 0.7 + scaleAdjustment) + 1) / 2);
+                
+                ctx.save();
+                ctx.scale(wingScaleX, 1);
+                
+                // Wing veins pattern
+                ctx.strokeStyle = 'rgba(139, 69, 19, 0.4)';
+                ctx.lineWidth = 1;
+                
+                if (side === 'right') {
+                    ctx.beginPath();
+                    ctx.moveTo(0, -25);
+                    ctx.lineTo(20, -30);
+                    ctx.lineTo(55, -28);
+                    ctx.lineTo(75, -10);
+                    ctx.stroke();
+                    
+                    // Vein detail lines
+                    ctx.beginPath();
+                    ctx.moveTo(-10, 15);
+                    ctx.quadraticCurveTo(10, 5, 40, 12);
+                    ctx.stroke();
+                } else {
+                    ctx.beginPath();
+                    ctx.moveTo(0, -25);
+                    ctx.lineTo(-20, -30);
+                    ctx.lineTo(-55, -28);
+                    ctx.lineTo(-75, -10);
+                    ctx.stroke();
+                    
+                    // Vein detail lines
+                    ctx.beginPath();
+                    ctx.moveTo(10, 15);
+                    ctx.quadraticCurveTo(-10, 5, -40, 12);
+                    ctx.stroke();
+                }
+                
+                // Wing spots pattern
+                const spotHue = (primaryHue + secondaryHue) / 2;
+                for (let j = 0; j < 3; j++) {
+                    const x = side === 'right' ? randomRange(15, 45) : randomRange(-45, -15);
+                    const y = randomRange(-20, 15);
+                    ctx.beginPath();
+                    ctx.arc(x, y, randomRange(1.5, 3), 0, Math.PI * 2);
+                    ctx.fillStyle = `hsla(${spotHue}, 80%, ${randomRange(40, 60)}%, 0.8)`;
+                    ctx.fill();
+                }
+                
+                // Wing border highlight
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+                ctx.lineWidth = 0.5;
+                if (side === 'right') {
+                    ctx.beginPath();
+                    ctx.moveTo(-20, -30);
+                    ctx.quadraticCurveTo(80, 5, 40, 30);
+                    ctx.stroke();
+                } else {
+                    ctx.beginPath();
+                    ctx.moveTo(20, -30);
+                    ctx.quadraticCurveTo(-80, 5, -40, 30);
+                    ctx.stroke();
+                }
+                
+                ctx.restore();
+            }
+        }
+        
+        // Bee class with detailed features
+        class Bee {
+            constructor() {
+                this.reset();
+            }
+            
+            reset() {
+                const side = Math.random() < 0.5 ? -1 : 1;
+                this.x = randomRange(side * width / 2, side * width / 2);
+                this.y = randomRange(height / 3, height * 2 / 3);
+                
+                // Zigzag flight path with slight curves
+                this.direction = Math.random() < 0.5 ? 1 : -1;
+                this.pathOffset = randomRange(0, width);
+                this.zigZagProgress = randomRange(0, 1);
+                
+                // Wing flap animation
+                this.flapPhase = randomRange(0, Math.PI * 2);
+                this.flapSpeed = randomRange(15, 25);
+                
+                // Color palette - natural bee colors
+                this.abdomenHue = randomRange(45, 60);
+                this.legHue = randomRange(30, 50);
+            }
+            
+            update(dt) {
+                // Update flap animation
+                this.flapPhase += dt * this.flapSpeed;
+                
+                // Zigzag movement - more horizontal
+                const zigZagFreq = 1.2;
+                const zigZagAmp = width * 0.35;
+                
+                this.zigZagProgress += dt * 0.8 + Math.sin(time * 0.01) * 0.1;
+                
+                // Calculate position on zigzag path
+                const horizontalPos = (this.pathOffset + time * 200 * this.direction);
+                const wrappedHorizontal = ((horizontalPos % width) + width) % width - (width / 2);
+                
+                const verticalOffset = Math.sin(this.zigZagProgress * Math.PI * zigZagFreq) * zigZagAmp;
+                
+                this.x = wrappedHorizontal + (height / 2) + verticalOffset;
+                this.y = ((this.pathOffset % height)) - (height / 2);
+                
+                // Wind affects flight path slightly
+                const windX = Math.cos(time * 0.01) * 3;
+                const windY = Math.sin(time * 0.015) * 3;
+                this.x += windX * dt * 0.2;
+                this.y += windY * dt * 0.2;
+                
+                // Keep within bounds
+                if (this.x < -width/4) this.x = width + width/4;
+                if (this.x > width + width/4) this.x = -width/4;
+                if (this.y < -height/2) this.y = height + height/2;
+                if (this.y > height + height/2) this.y = -height/2;
+            }
+            
+            draw(ctx) {
+                ctx.save();
+                
+                // Wing flap calculation
+                const wingScaleY = Math.sin(this.flapPhase) * 0.5 + 1.3;
+                
+                // Wings - transparent with veins and tiny detail
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(Math.PI / 2);
+                ctx.scale(1, wingScaleY);
+                
+                // Left wing (front view)
+                const wingGradient = ctx.createLinearGradient(-15, -30, 15, 30);
+                wingGradient.addColorStop(0, 'rgba(255, 255, 255, 0.9)');
+                wingGradient.addColorStop(0.3, 'rgba(240, 245, 250, 0.85)');
+                wingGradient.addColorStop(1, 'rgba(230, 235, 240, 0.7)');
+                
+                ctx.fillStyle = wingGradient;
+                ctx.beginPath();
+                ctx.moveTo(-5, -32);
+                ctx.quadraticCurveTo(20, -38, 15, -25);
+                ctx.quadraticCurveTo(10, -15, 18, 0);
+                ctx.quadraticCurveTo(5, 15, -10, 5);
+                ctx.fill();
+                
+                // Wing veins detail
+                ctx.strokeStyle = 'rgba(200, 210, 220, 0.6)';
+                ctx.lineWidth = 0.8;
+                ctx.beginPath();
+                ctx.moveTo(-3, -25);
+                ctx.quadraticCurveTo(10, -20, 14, -8);
+                ctx.stroke();
+                
+                // Wing texture (tiny translucent spots)
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+                for (let i = 0; i < 6; i++) {
+                    const x = randomRange(-12, 18);
+                    const y = randomRange(-28, 8);
+                    ctx.beginPath();
+                    ctx.arc(x, y, 0.5, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                
+                // Right wing (side view - smaller)
+                ctx.save();
+                ctx.translate(4, 0);
+                ctx.rotate(Math.PI / 6);
+                ctx.scale(0.6, 1);
+                
+                const sideWingGradient = ctx.createLinearGradient(-8, -25, 8, 25);
+                sideWingGradient.addColorStop(0, 'rgba(240, 245, 250, 0.7)');
+                sideWingGradient.addColorStop(1, 'rgba(230, 235, 240, 0.5)');
+                
+                ctx.fillStyle = sideWingGradient;
+                ctx.beginPath();
+                ctx.moveTo(-8, -28);
+                ctx.quadraticCurveTo(12, -32, 8, -15);
+                ctx.quadraticCurveTo(4, 0, -6, 10);
+                ctx.fill();
+                
+                // Side wing veins (simplified)
+                ctx.beginPath();
+                ctx.moveTo(-5, -20);
+                ctx.lineTo(5, 8);
+                ctx.stroke();
+                
+                ctx.restore();
+                
+                ctx.restore();
+                
+                // Body - detailed with stripes and fuzzy texture
+                const abdomenWidth = 14;
+                const thoraxWidth = 16;
+                const bodyLength = 28;
+                
+                // Main body container
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                
+                // Antennae - curved forward with detail
+                ctx.save();
+                ctx.rotate(Math.PI / 2);
+                
+                // Left antenna
+                ctx.beginPath();
+                ctx.moveTo(-6, 0);
+                ctx.bezierCurveTo(
+                    -3, -5, 
+                    -8, -15, 
+                    -4, -22
+                );
+                ctx.strokeStyle = '#8B7355';
+                ctx.lineWidth = 1.2;
+                ctx.stroke();
+                
+                // Antenna tip club
+                ctx.beginPath();
+                ctx.arc(-4, -22, 1.2, 0, Math.PI * 2);
+                ctx.fillStyle = '#6B5345';
+                ctx.fill();
+                
+                // Right antenna mirrored
+                ctx.save();
+                ctx.scale(-1, 1);
+                ctx.beginPath();
+                ctx.moveTo(6, 0);
+                ctx.bezierCurveTo(
+                    3, -5, 
+                    8, -15, 
+                    4, -22
+                );
+                ctx.strokeStyle = '#8B7355';
+                ctx.lineWidth = 1.2;
+                ctx.stroke();
+                
+                // Right antenna tip club
+                ctx.beginPath();
+                ctx.arc(4, -22, 1.2, 0, Math.PI * 2);
+                ctx.fillStyle = '#6B5345';
+                ctx.fill();
+                
+                ctx.restore();
+                
+                // Striped abdomen with gradient
+                const stripedGradient = ctx.createLinearGradient(-abdomenWidth / 2, -bodyLength / 2, abdomenWidth / 2, bodyLength / 2);
+                for (let i = 0; i < 4; i++) {
+                    const stripePos = 0.1 + (i * 0.8) / 3;
+                    const isDark = i % 2 === 0;
+                    stripedGradient.addColorStop(stripePos, isDark 
+                        ? `hsla(${this.abdomenHue}, 65%, ${isDark ? '40%' : '70%'}, 1)` 
+                        : `hsla(${this.abdomenHue + 20}, 60%, ${isDark ? '35%' : '65%'}, 1)`);
+                }
+                
+                ctx.fillStyle = stripedGradient;
+                ctx.beginPath();
+                ctx.roundRect(-abdomenWidth / 2 - 2, -bodyLength / 2 + 4, abdomenWidth + 4, bodyLength - 8, 3);
+                ctx.fill();
+                
+                // Thorax with fuzzy texture and wing attachments
+                const thoraxGradient = ctx.createLinearGradient(-thoraxWidth / 2, -6, thoraxWidth / 2, 6);
+                thoraxGradient.addColorStop(0, '#5D4E37');
+                thoraxGradient.addColorStop(1, '#7A6B52');
+                
+                ctx.fillStyle = thoraxGradient;
+                ctx.beginPath();
+                ctx.roundRect(-thoraxWidth / 2 - 2, -bodyLength / 2 + 2, thoraxWidth + 4, bodyLength - 4, 3);
+                ctx.fill();
+                
+                // Fuzzy texture on thorax (tiny hairs)
+                ctx.save();
+                for (let i = 0; i < 15; i++) {
+                    const x = randomRange(-thoraxWidth / 2 + 1, thoraxWidth / 2 - 1);
+                    const y = randomRange(-bodyLength / 2 + 6, bodyLength / 2 - 6);
+                    ctx.beginPath();
+                    ctx.arc(x, y, randomRange(0.3, 0.8), 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(93, 76, 55, 0.4)';
+                    ctx.fill();
+                }
+                ctx.restore();
+                
+                // Legs - detailed with segments and joints
+                this.drawLeg(ctx, abdomenWidth / 2 + 2);
+                this.drawLeg(ctx, -abdomenWidth / 2 - 2);
+                
+                // Wing attachment points (visible on thorax)
+                ctx.save();
+                ctx.fillStyle = 'rgba(139, 69, 19, 0.4)';
+                for (let i = 0; i < 8; i++) {
+                    const x = randomRange(-thoraxWidth / 2 + 5, thoraxWidth / 2 - 5);
+                    const y = randomRange(-bodyLength / 2 + 10, bodyLength / 2 - 10);
+                    ctx.beginPath();
+                    ctx.arc(x, y, randomRange(0.4, 0.9), 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.restore();
+                
+                // Pollen on legs (tiny yellow dots)
+                this.drawPollen(ctx);
+                
+                ctx.restore();
+            }
+            
+            drawLeg(ctx, xOffset) {
+                const legLength = 18;
+                const legWidth = 2.5;
+                const segments = [
+                    { x: 0, y: -legLength / 3 },
+                    { x: xOffset * 0.6, y: -legLength * 0.4 },
+                    { x: xOffset * 1.2, y: -legLength * 0.5 },
+                    { x: xOffset * 1.8, y: -legLength * 0.55 },
+                    { x: xOffset * 2.5, y: -legLength * 0.6 }
+                ];
+                
+                ctx.strokeStyle = '#7A6B52';
+                ctx.lineWidth = legWidth;
+                
+                for (let i = 0; i < segments.length - 1; i++) {
+                    const start = segments[i];
+                    const end = segments[i + 1];
+                    
+                    ctx.beginPath();
+                    ctx.moveTo(start.x, start.y);
+                    ctx.lineTo(end.x, end.y);
+                    ctx.stroke();
+                }
+                
+                // Joint details (small circles)
+                for (let i = 0; i < segments.length - 1; i++) {
+                    const midX = (segments[i].x + segments[i + 1].x) / 2;
+                    const midY = (segments[i].y + segments[i + 1].y) / 2;
+                    ctx.beginPath();
+                    ctx.arc(midX, midY, legWidth * 0.3, 0, Math.PI * 2);
+                    ctx.fillStyle = '#5D4E37';
+                    ctx.fill();
+                }
+            }
+            
+            drawPollen(ctx) {
+                // Pollen carried on front legs - detailed yellow dots
+                const pollenPositions = [
+                    { x: 0, y: -12, size: 8 },
+                    { x: 0, y: -14, size: 6 },
+                    { x: 3, y: -15, size: 7 },
+                    { x: -3, y: -16, size: 9 }
+                ];
+                
+                for (const pos of pollenPositions) {
+                    ctx.save();
+                    ctx.beginPath();
+                    // Pollen cluster shape
+                    for (let j = 0; j < 4; j++) {
+                        const angle = (j / 4) * Math.PI * 2;
+                        ctx.arc(
+                            pos.x + Math.cos(angle) * pos.size * 0.3, 
+                            pos.y + Math.sin(angle) * pos.size * 0.3, 
+                            pos.size * 0.5, 
+                            0, 
+                            Math.PI * 2
+                        );
+                    }
+                    ctx.closePath();
+                    
+                    // Pollen color - bright yellow with slight variation
+                    const pollenGradient = ctx.createRadialGradient(0, 0, 0, 0, 0, pos.size);
+                    pollenGradient.addColorStop(0, '#FFD700');
+                    pollenGradient.addColorStop(0.3, '#FFC107', randomRange(0.6, 0.9));
+                    pollenGradient.addColorStop(1, 'rgba(255, 180, 0, 0)');
+                    
+                    ctx.fillStyle = pollenGradient;
+                    ctx.fill();
+                    
+                    // Individual pollen grains visible
+                    for (let k = 0; k < 6; k++) {
+                        const grainX = randomRange(-pos.size * 0.4, pos.size * 0.4);
+                        const grainY = randomRange(-pos.size * 0.3, pos.size * 0.3);
+                        ctx.beginPath();
+                        ctx.arc(grainX, grainY, randomRange(0.6, 1), 0, Math.PI * 2);
+                        ctx.fillStyle = '#FFEB3B';
+                        ctx.fill();
+                    }
+                    
+                    ctx.restore();
+                }
+            }
+        }
+        
+        // Create flower array with staggered positions
+        const flowers = [];
+        for (let i = 0; i < 12; i++) {
+            const x = randomRange(width * 0.15, width * 0.85);
+            const y = randomRange(height * 0.3, height * 0.7);
+            
+            // Stagger flowers to create depth
+            const depthOffset = Math.sin(i * 0.5) * (i % 2 === 0 ? -1 : 1) * 8;
+            flowers.push(new Flower(x + depthOffset, y + depthOffset));
+        }
+        
+        // Create insects with staggered positions
+        const butterflies = [];
+        for (let i = 0; i < 4; i++) {
+            butterflies.push(new Butterfly());
+        }
+        
+        const bees = [];
+        for (let i = 0; i < 3; i++) {
+            bees.push(new Bee());
+        }
+        
+        // Animation loop
+        function animate() {
+            ctx.fillStyle = '#87CEEB';
+            ctx.fillRect(0, 0, width, height);
+            
+            time += 16.67;
+            
+            // Draw background gradient (sky)
+            const skyGradient = ctx.createLinearGradient(0, 0, 0, height);
+            skyGradient.addColorStop(0, '#87CEEB');
+            skyGradient.addColorStop(0.3, '#B0E0E6');
+            skyGradient.addColorStop(1, '#F5DEB3');
+            ctx.fillStyle = skyGradient;
+            ctx.fillRect(0, 0, width, height);
+            
+            // Draw background flowers (blurred hints)
+            drawBackgroundFlowers();
+            
+            // Draw main flowers with sway
+            for (const flower of flowers) {
+                flower.update(16.67 / 1000);
+                flower.draw(ctx);
+            }
+            
+            // Draw butterflies
+            for (const butterfly of butterflies) {
+                butterfly.update(16.67 / 1000);
+                butterfly.draw(ctx);
+            }
+            
+            // Draw bees
+            for (const bee of bees) {
+                bee.update(16.67 / 1000);
+                bee.draw(ctx);
+            }
+            
+            requestAnimationFrame(animate);
+        }
+        
+        animate();
+    </script>
+</body>
+</html>

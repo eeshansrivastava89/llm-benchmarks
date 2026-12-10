@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hanami — a quiet spring</title>
+<style>
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#eee0e9}
+  canvas{display:block;width:100vw;height:100vh}
+</style>
+</head>
+<body>
+<canvas id="scene" aria-label="A cherry tree in bloom beneath a pastel sky, with drifting petals and distant mountains"></canvas>
+<script>
+(()=>{
+'use strict';
+const canvas=document.getElementById('scene'),ctx=canvas.getContext('2d',{alpha:false});
+let W,H,D,S,base,tree,petals=[],last=0,time=0;
+function rng(seed){return ()=>{seed=(Math.imul(seed,1664525)+1013904223)|0;return (seed>>>0)/4294967296}}
+const R=rng(218473);
+const rand=(a,b)=>a+(b-a)*R();
+function layer(){const c=document.createElement('canvas');c.width=Math.round(W*D);c.height=Math.round(H*D);const g=c.getContext('2d');g.setTransform(D,0,0,D,0,0);return [c,g]}
+function ellipse(g,x,y,rx,ry,fill){g.beginPath();g.ellipse(x,y,rx,ry,0,0,Math.PI*2);g.fillStyle=fill;g.fill()}
+function mist(g,x,y,rx,ry,color){g.save();g.translate(x,y);g.scale(rx,ry);let grad=g.createRadialGradient(0,0,0,0,0,1);grad.addColorStop(0,color);grad.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=grad;g.beginPath();g.arc(0,0,1,0,7);g.fill();g.restore()}
+function mountain(g,points,ybase,top,bottom){const gr=g.createLinearGradient(0,H*.48,0,H);gr.addColorStop(0,top);gr.addColorStop(1,bottom);g.beginPath();g.moveTo(0,ybase);for(const [x,y] of points)g.lineTo(x*W,y*H);g.lineTo(W,ybase);g.closePath();g.fillStyle=gr;g.fill()}
+function drawBackground(g){
+ let sky=g.createLinearGradient(0,0,0,H);sky.addColorStop(0,'#d9cce4');sky.addColorStop(.24,'#e9d7e5');sky.addColorStop(.52,'#f8dcd9');sky.addColorStop(.78,'#fae9e4');sky.addColorStop(1,'#e8dce5');g.fillStyle=sky;g.fillRect(0,0,W,H);
+ // A barely visible warm sun, softened by the haze.
+ mist(g,W*.81,H*.16,W*.36,H*.48,'rgba(255,253,233,.53)');mist(g,W*.83,H*.16,W*.11,H*.17,'rgba(255,253,238,.49)');
+ g.save();g.translate(W*.83,H*.14);g.rotate(-.25);for(let i=-3;i<=3;i++){let ray=g.createLinearGradient(0,0,0,H*.85);ray.addColorStop(0,'rgba(255,252,237,.11)');ray.addColorStop(1,'rgba(255,252,237,0)');g.fillStyle=ray;g.beginPath();g.moveTo(i*9,0);g.lineTo((i-.6)*W*.11,H*.75);g.lineTo((i+.6)*W*.11,H*.75);g.closePath();g.fill()}g.restore();
+ mountain(g,[[0,.64],[.07,.57],[.13,.61],[.24,.49],[.32,.59],[.39,.53],[.50,.65],[.59,.54],[.67,.58],[.76,.47],[.85,.59],[.94,.53],[1,.60]],H*.86,'rgba(159,154,184,.29)','rgba(191,174,192,.23)');
+ mountain(g,[[0,.70],[.09,.65],[.18,.70],[.28,.59],[.37,.69],[.47,.63],[.56,.72],[.68,.60],[.77,.67],[.86,.58],[.94,.66],[1,.64]],H*.91,'rgba(157,150,181,.25)','rgba(193,170,185,.36)');
+ mist(g,W*.5,H*.72,W*.76,H*.19,'rgba(255,248,247,.75)');
+ let ground=g.createLinearGradient(0,H*.75,0,H);ground.addColorStop(0,'rgba(250,231,230,0)');ground.addColorStop(.45,'rgba(237,214,220,.60)');ground.addColorStop(1,'#cdbdcd');g.fillStyle=ground;g.fillRect(0,H*.73,W,H*.27);
+ // Quiet horizontal bands in the valley.
+ g.lineCap='round';for(let i=0;i<48;i++){let y=H*rand(.81,.99),x=rand(-.1,1)*W,len=rand(15,115)*Math.min(1,W/1100);g.beginPath();g.moveTo(x,y);g.lineTo(x+len,y);g.strokeStyle=`rgba(255,249,247,${rand(.05,.18)})`;g.lineWidth=rand(.5,1.5);g.stroke()}
+ mist(g,W*.52,H*.82,W*.32,H*.11,'rgba(255,249,245,.47)');
+}
+function bloom(g,x,y,size,shade,alpha,angle){g.save();g.translate(x,y);g.rotate(angle);g.globalAlpha=alpha;const colors=['#fffaf2','#fff3ee','#fce5e8','#f8d4dd','#f5c3d2','#ffffff'];g.fillStyle=colors[shade];for(let p=0;p<5;p++){g.save();g.rotate(p*Math.PI*2/5);g.beginPath();g.ellipse(0,-size*.66,size*.47,size*.72,0,0,Math.PI*2);g.fill();g.restore()}g.fillStyle=shade<2?'#e7b5a6':'#dfa5a9';g.beginPath();g.arc(0,0,size*.18,0,7);g.fill();g.restore()}
+function drawTree(g){
+ const ox=W*.5,oy=H*.795;g.save();g.translate(ox,oy);g.scale(S,S);
+ // Low, luminous masses are painted first so the dark branch structure remains legible.
+ for(let i=0;i<27;i++){let x=rand(-215,215),y=rand(-495,-276);let edge=Math.sqrt(Math.max(0,1-(x/290)**2));y=-394+(y+394)*edge;mist(g,x,y,rand(42,89),rand(32,61),i%3===0?'rgba(255,250,248,.17)':'rgba(247,183,201,.18)')}
+ // Blossoms behind branches: an asymmetric, gently domed crown.
+ const blossoms=[];
+ for(let i=0;i<3000;i++){
+   let x,y,q;do{x=rand(-286,286);y=rand(-545,-246);q=(x/286)**2+((y+397)/152)**2}while(q>1 || R()>.87+(.13*(1-q)));
+   // Remove a little of the perfectly elliptical edge, for a loose natural outline.
+   x+=rand(-10,10);y+=rand(-8,8);blossoms.push([x,y,rand(2.1,5.2),Math.floor(R()*6),rand(.62,.96),rand(0,7)]);
+ }
+ for(const b of blossoms){if(b[2]<3.2){ellipse(g,b[0],b[1],b[2]*1.8,b[2]*1.4,['rgba(255,248,245,.83)','rgba(255,225,233,.8)','rgba(239,165,189,.68)'][b[3]%3])}else if(R()<.85)bloom(g,...b)}
+ // A tapered, slightly wandering trunk and naturally forked limbs.
+ function strokePath(points,width,light=false){g.beginPath();g.moveTo(...points[0]);g.quadraticCurveTo(...points[1],...points[2]);g.strokeStyle=light?'rgba(158,115,119,.42)':'#58434f';g.lineWidth=width;g.lineCap='round';g.stroke()}
+ g.beginPath();g.moveTo(-14,7);g.bezierCurveTo(-27,-64,-12,-137,-20,-192);g.bezierCurveTo(-24,-226,-17,-254,-9,-283);g.lineTo(17,-273);g.bezierCurveTo(7,-208,9,-158,13,-109);g.bezierCurveTo(14,-60,12,-24,17,7);g.closePath();let bark=g.createLinearGradient(-28,0,25,0);bark.addColorStop(0,'#352f3c');bark.addColorStop(.42,'#58444b');bark.addColorStop(.77,'#6e5055');bark.addColorStop(1,'#392f39');g.fillStyle=bark;g.fill();
+ g.beginPath();g.moveTo(-9,-9);g.bezierCurveTo(-17,-85,-5,-159,-11,-218);g.strokeStyle='rgba(194,150,146,.28)';g.lineWidth=2;g.stroke();
+ // Reproducible branching follows a broad fan instead of escaping the canopy.
+ const B=rng(8234);
+ function branch(x,y,len,a,depth,width){let ex=x+Math.cos(a)*len,ey=y+Math.sin(a)*len;let cx=x+Math.cos(a-.11)*len*.53,cy=y+Math.sin(a-.11)*len*.53;
+   strokePath([[x,y],[cx,cy],[ex,ey]],width);if(depth<=0)return;
+   let child=depth>3?3:2;for(let k=0;k<child;k++){
+     let na=a+(k-(child-1)/2)*(.47+B()*.19)+(B()-.5)*.21;
+     na=Math.max(-2.85,Math.min(-.31,na));
+     let nl=len*(.60+B()*.16),nx=ex,ny=ey;
+     // Do not let twig tips leave the blossom silhouette.
+     if(Math.abs(nx+Math.cos(na)*nl)>272 || ny+Math.sin(na)*nl<-543 || ny+Math.sin(na)*nl>-256)continue;
+     branch(nx,ny,nl,na,depth-1,width*.66)
+   }
+ }
+ branch(-11,-194,103,-2.38,5,11);branch(4,-226,112,-.90,5,11);branch(-2,-257,102,-1.84,5,10);branch(12,-158,124,-.57,5,10);branch(-10,-282,102,-1.48,5,9);
+ // Flower sprays and bright highlights in front of the limbs.
+ for(let i=0;i<1800;i++){let b=blossoms[Math.floor(R()*blossoms.length)];if(!b)continue;let x=b[0]+rand(-7,7),y=b[1]+rand(-6,6);if(R()<.76)bloom(g,x,y,rand(2.9,5.7),Math.floor(R()*6),rand(.68,.98),rand(0,7));else ellipse(g,x,y,rand(2,4),rand(1.6,3.4),'rgba(255,249,245,.89)')}
+ // Soft flower drift at the foot of the tree.
+ g.restore();
+ let footX=ox,footY=oy;mist(g,footX,footY,W*.14,H*.045,'rgba(134,105,124,.25)');
+ for(let i=0;i<85;i++){let x=footX+rand(-100,100)*S,y=footY+rand(-3,22)*S;ellipse(g,x,y,rand(1,3)*S,rand(.5,1.3)*S,['rgba(255,241,238,.65)','rgba(238,180,194,.55)'][i%2])}
+}
+function makePetalSprites(){const list=[];for(let k=0;k<4;k++){const c=document.createElement('canvas');c.width=32;c.height=32;let g=c.getContext('2d');g.translate(16,16);g.rotate(-.35);g.beginPath();g.moveTo(0,-8);g.bezierCurveTo(9,-6,9,4,0,8);g.bezierCurveTo(-7,4,-9,-5,0,-8);g.fillStyle=['#fff8f3','#f9dae0','#f4bfcd','#fffdf8'][k];g.fill();g.beginPath();g.moveTo(0,-5);g.quadraticCurveTo(2,0,0,5);g.strokeStyle='rgba(216,144,160,.25)';g.lineWidth=.8;g.stroke();list.push(c)}return list}
+const sprites=makePetalSprites();
+function newPetal(y){let near=R()<.18;return {x:rand(-W*.12,W*1.12),y:y??rand(-H,H),size:(near?rand(4,8):rand(1.7,4.7))*Math.min(1.25,Math.max(.65,S)),speed:(near?rand(43,86):rand(24,60))*Math.max(.75,Math.min(1.3,H/850)),vx:rand(-11,11),phase:rand(0,7),freq:rand(.6,1.8),amp:rand(8,28),rot:rand(0,7),spin:rand(-1.4,1.4),kind:Math.floor(rand(0,4)),alpha:near?rand(.55,.85):rand(.32,.77),near}}
+function resize(){W=innerWidth;H=innerHeight;D=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(W*D);canvas.height=Math.round(H*D);ctx.setTransform(D,0,0,D,0,0);S=Math.min(W/900,H/850);[base]=layer();let bg=base.getContext('2d');bg.setTransform(D,0,0,D,0,0);drawBackground(bg);[tree]=layer();let tg=tree.getContext('2d');tg.setTransform(D,0,0,D,0,0);drawTree(tg);petals=Array.from({length:Math.min(1550,Math.max(640,Math.round(W*H/740)))},()=>newPetal())}
+function renderPetals(dt,front){const gust=Math.sin(time*.35+Math.sin(time*.12))*12+Math.pow(Math.max(0,Math.sin(time*.71)),12)*28;for(const p of petals){if(p.near!==front)continue;p.y+=p.speed*dt;p.x+=(p.vx+gust*.42)*dt;p.rot+=p.spin*dt;if(p.y>H+22||p.x>W+95||p.x< -95){Object.assign(p,newPetal(-22-rand(0,75)))}let xx=p.x+Math.sin(time*p.freq+p.phase)*p.amp,ww=p.size*1.9,hh=p.size*1.9;ctx.save();ctx.globalAlpha=p.alpha;ctx.translate(xx,p.y);ctx.rotate(p.rot+Math.sin(time*1.5+p.phase)*.4);ctx.scale(.65+.35*Math.cos(time*2+p.phase),1);ctx.drawImage(sprites[p.kind],-ww/2,-hh/2,ww,hh);ctx.restore()}}
+function frame(t){let dt=Math.min(.04,(t-last)/1000||0);last=t;time+=dt;ctx.clearRect(0,0,W,H);ctx.drawImage(base,0,0,W,H);renderPetals(dt,false);ctx.drawImage(tree,0,0,W,H);renderPetals(dt,true);requestAnimationFrame(frame)}
+addEventListener('resize',resize,{passive:true});resize();requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

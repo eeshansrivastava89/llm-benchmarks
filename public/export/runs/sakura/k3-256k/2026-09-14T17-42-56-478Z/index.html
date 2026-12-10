@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sakura — Petal Storm</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #f6d9e6;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+  }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<script>
+(function () {
+  const canvas = document.getElementById('scene');
+  const ctx = canvas.getContext('2d');
+
+  let W = 0, H = 0, DPR = 1;
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * DPR;
+    canvas.height = H * DPR;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    buildTree();
+  }
+
+  /* ---------------- Tree generation ----------------
+     Small, compact tree sized relative to viewport so the
+     whole canopy always stays inside the screen. */
+  let branches = [];   // {x1,y1,x2,y2,w}
+  let blossoms = [];   // {x,y,r,c,phase}
+
+  function buildTree() {
+    branches = [];
+    blossoms = [];
+
+    const baseX = W * 0.5;
+    const baseY = H * 0.92;
+    // Tree height ~ 58% of viewport height, canopy radius well inside bounds.
+    const trunkLen = Math.min(H * 0.20, W * 0.16);
+    const maxDepth = 6;
+    function grow(x, y, angle, len, width, depth) {
+      if (depth > maxDepth || len < 6) return;
+      const seg = 3;
+      let cx = x, cy = y, ca = angle;
+      for (let i = 0; i < seg; i++) {
+        const step = len / seg;
+        ca += (Math.random() - 0.5) * 0.28;
+        const nx = cx + Math.cos(ca) * step;
+        const ny = cy + Math.sin(ca) * step;
+        branches.push({ x1: cx, y1: cy, x2: nx, y2: ny, w: width * (1 - i / seg * 0.25) });
+        cx = nx; cy = ny;
+      }
+      if (depth >= maxDepth - 3) {
+        // blossoms cluster densely on the outer twigs
+        const n = depth >= maxDepth - 1 ? 6 : 3;
+        for (let i = 0; i < n; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const d = Math.random() * 16 + 2;
+          const bx = Math.min(W - 24, Math.max(24, cx + Math.cos(a) * d));
+          const by = Math.min(H - 24, Math.max(24, cy + Math.sin(a) * d));
+          const shade = Math.random();
+          blossoms.push({
+            x: bx, y: by,
+            r: 3 + Math.random() * 5,
+            c: shade < 0.35 ? '#fff5f8' : shade < 0.7 ? '#ffd9e6' : '#ffb7cf',
+            phase: Math.random() * Math.PI * 2
+          });
+        }
+      }
+      const kids = depth === 0 ? 3 : (Math.random() < 0.75 ? 2 : 3);
+      for (let k = 0; k < kids; k++) {
+        const spread = 0.45 + Math.random() * 0.35;
+        const na = ca + (k - (kids - 1) / 2) * spread + (Math.random() - 0.5) * 0.2;
+        grow(cx, cy, na, len * (0.62 + Math.random() * 0.14), width * 0.62, depth + 1);
+      }
+    }
+
+    grow(baseX, baseY, -Math.PI / 2, trunkLen, Math.min(W, H) * 0.016, 0);
+  }
+
+  /* ---------------- Petals ---------------- */
+  const PETAL_COUNT = 1500;
+  const petals = [];
+  const petalColors = ['#ffd7e4', '#ffc2d6', '#ffe9f0', '#ffadc9', '#fff2f6'];
+
+  function spawnPetal(p, fromTop) {
+    p.x = Math.random() * (W + 200) - 100;
+    p.y = fromTop ? -20 - Math.random() * 40 : Math.random() * H;
+    p.size = 3 + Math.random() * 4.5;
+    p.vy = 0.35 + Math.random() * 0.9;
+    p.vx = (Math.random() - 0.5) * 0.3;
+    p.rot = Math.random() * Math.PI * 2;
+    p.rotSpeed = (Math.random() - 0.5) * 0.04;
+    p.swayAmp = 0.4 + Math.random() * 1.1;
+    p.swayFreq = 0.004 + Math.random() * 0.008;
+    p.swayPhase = Math.random() * Math.PI * 2;
+    p.flutter = Math.random() * Math.PI * 2;
+    p.color = petalColors[(Math.random() * petalColors.length) | 0];
+    p.alpha = 0.55 + Math.random() * 0.45;
+  }
+
+
+  /* ---------------- Wind / gusts ---------------- */
+  let windBase = 0.25;
+  let gust = 0;
+  let gustTarget = 0;
+  let gustTimer = 0;
+
+  /* ---------------- Static scenery (pre-rendered) ---------------- */
+  const bg = document.createElement('canvas');
+  const bgCtx = bg.getContext('2d');
+
+  function renderBackground() {
+    bg.width = W * DPR;
+    bg.height = H * DPR;
+    bgCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    // Sky: light pink -> lavender
+    const sky = bgCtx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, '#ffe3ee');
+    sky.addColorStop(0.45, '#f3d3ec');
+    sky.addColorStop(1, '#cbb7ea');
+    bgCtx.fillStyle = sky;
+    bgCtx.fillRect(0, 0, W, H);
+
+    // Sun glow, top right
+    const sx = W * 0.82, sy = H * 0.14;
+    const sun = bgCtx.createRadialGradient(sx, sy, 0, sx, sy, Math.max(W, H) * 0.55);
+    sun.addColorStop(0, 'rgba(255,248,225,0.85)');
+    sun.addColorStop(0.18, 'rgba(255,240,215,0.45)');
+    sun.addColorStop(0.5, 'rgba(255,235,220,0.12)');
+    sun.addColorStop(1, 'rgba(255,235,220,0)');
+    bgCtx.fillStyle = sun;
+    bgCtx.fillRect(0, 0, W, H);
+    bgCtx.beginPath();
+    bgCtx.arc(sx, sy, Math.min(W, H) * 0.045, 0, Math.PI * 2);
+    bgCtx.fillStyle = 'rgba(255,252,240,0.95)';
+    bgCtx.fill();
+
+    // Misty mountains (two ridges)
+    function ridge(baseYFrac, amp, color, seed) {
+      bgCtx.beginPath();
+      bgCtx.moveTo(0, H);
+      const steps = 40;
+      for (let i = 0; i <= steps; i++) {
+        const x = (i / steps) * W;
+        const t = i / steps;
+        const y = H * baseYFrac
+          - Math.sin(t * Math.PI * (1.2 + seed * 0.3) + seed) * amp * 0.6
+          - Math.sin(t * Math.PI * 3.1 + seed * 2.7) * amp * 0.4;
+        bgCtx.lineTo(x, y);
+      }
+      bgCtx.lineTo(W, H);
+      bgCtx.closePath();
+      bgCtx.fillStyle = color;
+      bgCtx.fill();
+    }
+    ridge(0.78, H * 0.10, 'rgba(190,175,215,0.35)', 1.3);
+    ridge(0.86, H * 0.08, 'rgba(170,150,200,0.45)', 4.1);
+
+    // Mist band above the ground
+    const mist = bgCtx.createLinearGradient(0, H * 0.72, 0, H * 0.95);
+    mist.addColorStop(0, 'rgba(255,240,248,0)');
+    mist.addColorStop(0.55, 'rgba(255,240,248,0.5)');
+    mist.addColorStop(1, 'rgba(255,238,246,0)');
+    bgCtx.fillStyle = mist;
+    bgCtx.fillRect(0, H * 0.72, W, H * 0.23);
+
+    // Ground
+    const ground = bgCtx.createLinearGradient(0, H * 0.88, 0, H);
+    ground.addColorStop(0, '#e8c6dd');
+    ground.addColorStop(1, '#c9a8d4');
+    bgCtx.fillStyle = ground;
+    bgCtx.fillRect(0, H * 0.88, W, H * 0.12);
+  }
+
+  /* ---------------- Drawing ---------------- */
+  function drawTree(t) {
+    // Branches: dark elegant lines
+    ctx.lineCap = 'round';
+    for (let i = 0; i < branches.length; i++) {
+      const b = branches[i];
+      ctx.beginPath();
+      ctx.moveTo(b.x1, b.y1);
+      ctx.lineTo(b.x2, b.y2);
+      ctx.lineWidth = Math.max(b.w, 0.6);
+      ctx.strokeStyle = 'rgba(48,32,44,0.92)';
+      ctx.stroke();
+    }
+    // Blossoms with gentle breathing
+    for (let i = 0; i < blossoms.length; i++) {
+      const bl = blossoms[i];
+      const pulse = 1 + Math.sin(t * 0.0012 + bl.phase) * 0.08;
+      ctx.beginPath();
+      ctx.arc(bl.x, bl.y, bl.r * pulse, 0, Math.PI * 2);
+      ctx.fillStyle = bl.c;
+      ctx.globalAlpha = 0.9;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function drawPetal(p) {
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.rot);
+    const squash = 0.55 + Math.abs(Math.sin(p.flutter)) * 0.45;
+    ctx.scale(1, squash);
+    ctx.globalAlpha = p.alpha;
+    ctx.beginPath();
+    // simple petal shape
+    ctx.moveTo(0, -p.size);
+    ctx.bezierCurveTo(p.size * 0.9, -p.size * 0.5, p.size * 0.7, p.size * 0.7, 0, p.size);
+    ctx.bezierCurveTo(-p.size * 0.7, p.size * 0.7, -p.size * 0.9, -p.size * 0.5, 0, -p.size);
+    ctx.fillStyle = p.color;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+
+  /* ---------------- Main loop ---------------- */
+  let last = performance.now();
+
+  function frame(t) {
+    const dt = Math.min(t - last, 50);
+    last = t;
+
+    // Gust management: occasionally push wind, then relax
+    gustTimer -= dt;
+    if (gustTimer <= 0) {
+      gustTimer = 2500 + Math.random() * 4500;
+      gustTarget = Math.random() < 0.55 ? 0 : (Math.random() * 1.8 + 0.6) * (Math.random() < 0.25 ? -1 : 1);
+    }
+    gust += (gustTarget - gust) * 0.004 * dt;
+    const wind = windBase + gust + Math.sin(t * 0.0004) * 0.15;
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(bg, 0, 0, W, H);
+    drawTree(t);
+
+    for (let i = 0; i < petals.length; i++) {
+      const p = petals[i];
+      const step = dt / 16.7;
+      p.swayPhase += p.swayFreq * dt;
+      p.flutter += 0.05 * step;
+      p.rot += p.rotSpeed * step;
+      p.vx += (wind * 0.02 + Math.sin(p.swayPhase) * p.swayAmp * 0.008) * step;
+      p.vx *= 0.985;
+      p.x += p.vx * step + Math.sin(p.swayPhase) * p.swayAmp * 0.35 * step;
+      p.y += p.vy * step * (1 + Math.abs(gust) * 0.15);
+
+      if (p.y > H + 20 || p.x < -120 || p.x > W + 120) {
+        spawnPetal(p, true);
+        if (Math.abs(gust) > 0.4) p.x = gust > 0 ? -20 - Math.random() * 60 : W + 20 + Math.random() * 60;
+      }
+      drawPetal(p);
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener('resize', () => { resize(); renderBackground(); });
+  resize();
+  renderBackground();
+  // spawn petals only after viewport size is known so they fill the screen
+  for (let i = 0; i < PETAL_COUNT; i++) {
+    const p = {};
+    spawnPetal(p, false);
+    petals.push(p);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

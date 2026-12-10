@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/sunset-ocean-study/gpt-5-6-luna-e33230db3d/2026-09-23T11-31-55-960Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

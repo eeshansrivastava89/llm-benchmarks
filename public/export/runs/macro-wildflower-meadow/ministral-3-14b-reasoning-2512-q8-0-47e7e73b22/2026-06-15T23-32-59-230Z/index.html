@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Animated Meadow Scene</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #f0f8ff;
+        }
+
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="meadowCanvas"></canvas>
+    
+    <script>
+        // Canvas setup
+        const canvas = document.getElementById('meadowCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Set canvas to full window size
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+        
+        // Color palette
+        const colors = {
+            sky: '#87CEEB',
+            sun: '#FFD700',
+            flower1: '#FF69B4',
+            flower2: '#9370DB',
+            flower3: '#32CD32',
+            green: '#228B22',
+            bee: '#000000',
+            butterfly: '#FFDAB9',
+        };
+        
+        // Flower class
+        class Flower {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.stemHeight = 50 + Math.random() * 30;
+                this.petalCount = 5 + Math.floor(Math.random() * 3);
+                this.petalWidth = 15 + Math.random() * 10;
+                this.petalLength = 20 + Math.random() * 15;
+                this.color = [colors.flower1, colors.flower2, colors.flower3][Math.floor(Math.random() * 3)];
+                this.centers = [];
+                for (let i = 0; i < 4; i++) {
+                    this.centers.push({
+                        x: x + Math.cos(i * Math.PI * 2 / 4) * 8,
+                        y: y - 15 + Math.sin(i * Math.PI * 2 / 4) * 8
+                    });
+                }
+            }
+            
+            draw(ctx, time) {
+                // Draw stem
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y + this.stemHeight);
+                ctx.lineTo(this.x, this.y);
+                ctx.strokeStyle = colors.green;
+                ctx.lineWidth = 2 + Math.random() * 3;
+                ctx.stroke();
+                
+                // Draw petals
+                for (let i = 0; i < this.petalCount; i++) {
+                    const angle = (i / this.petalCount) * Math.PI * 2 + time * 0.01;
+                    const x1 = this.x + Math.cos(angle) * this.petalLength;
+                    const y1 = this.y - Math.sin(angle) * this.petalLength;
+                    
+                    ctx.beginPath();
+                    ctx.moveTo(this.x, this.y);
+                    ctx.lineTo(x1, y1);
+                    ctx.quadraticCurveTo(
+                        this.x + Math.cos(angle + Math.PI / 2) * this.petalWidth,
+                        this.y - Math.sin(angle + Math.PI / 2) * this.petalWidth,
+                        this.x, this.y
+                    );
+                    
+                    ctx.fillStyle = this.color;
+                    ctx.strokeStyle = '#000';
+                    ctx.lineWidth = 1;
+                    ctx.fill();
+                    ctx.stroke();
+                }
+                
+                // Draw pollen centers
+                for (const center of this.centers) {
+                    ctx.beginPath();
+                    ctx.arc(center.x, center.y, 3 + Math.sin(time * 0.02) * 1, 0, Math.PI * 2);
+                    ctx.fillStyle = '#FFD700';
+                    ctx.fill();
+                }
+            }
+        }
+        
+        // Butterfly class
+        class Butterfly {
+            constructor() {
+                this.x = Math.random() * canvas.width;
+                this.y = Math.random() * canvas.height / 2;
+                this.size = 30 + Math.random() * 40;
+                this.wingCount = 4;
+                this.color = colors.butterfly;
+            }
+            
+            draw(ctx, time) {
+                // Body
+                ctx.beginPath();
+                ctx.ellipse(this.x, this.y, this.size * 0.3, this.size * 0.5, Math.PI / 4, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+                
+                // Antennae
+                for (let i = -1; i <= 1; i++) {
+                    ctx.beginPath();
+                    ctx.moveTo(this.x + i * this.size * 0.4, this.y - this.size * 0.3);
+                    ctx.lineTo(this.x + i * this.size * 0.8, this.y - this.size * 1);
+                    ctx.strokeStyle = '#000';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                }
+                
+                // Wings
+                for (let i = 0; i < this.wingCount; i++) {
+                    const angle = (i / this.wingCount) * Math.PI * 2 + time * 0.03;
+                    const x1 = this.x + Math.cos(angle) * this.size;
+                    const y1 = this.y - Math.sin(angle) * this.size;
+                    
+                    ctx.beginPath();
+                    ctx.moveTo(this.x, this.y);
+                    ctx.lineTo(x1, y1);
+                    ctx.quadraticCurveTo(
+                        this.x + Math.cos(angle + Math.PI / 2) * this.size * 0.5,
+                        this.y - Math.sin(angle + Math.PI / 2) * this.size * 0.5,
+                        this.x, this.y
+                    );
+                    
+                    ctx.fillStyle = this.color;
+                    ctx.strokeStyle = '#000';
+                    ctx.lineWidth = 1;
+                    ctx.fill();
+                    ctx.stroke();
+                }
+            }
+        }
+        
+        // Bee class
+        class Bee {
+            constructor() {
+                this.x = Math.random() * canvas.width;
+                this.y = Math.random() * canvas.height / 2;
+                this.size = 15 + Math.random() * 10;
+                this.stripes = [];
+                for (let i = 0; i < 6; i++) {
+                    this.stripes.push({
+                        x: this.x,
+                        y: this.y - this.size * 0.3 + (i % 2) * 2,
+                        width: 1 + Math.random() * 2
+                    });
+                }
+            }
+            
+            draw(ctx, time) {
+                // Body
+                ctx.beginPath();
+                ctx.ellipse(this.x, this.y, this.size * 0.8, this.size * 0.4, 0, 0, Math.PI * 2);
+                ctx.fillStyle = colors.bee;
+                ctx.fill();
+                
+                // Stripes
+                for (const stripe of this.stripes) {
+                    ctx.beginPath();
+                    ctx.rect(stripe.x - this.size * 0.8, stripe.y, stripe.width, this.size * 0.8);
+                    ctx.fillStyle = '#FFF';
+                    ctx.fill();
+                }
+                
+                // Wings
+                for (let i = -1; i <= 1; i++) {
+                    ctx.beginPath();
+                    ctx.ellipse(
+                        this.x + i * this.size * 0.5,
+                        this.y - this.size * 0.2,
+                        this.size * 0.3,
+                        this.size * 0.1,
+                        Math.PI / 4,
+                        0,
+                        Math.PI * 2
+                    );
+                    ctx.fillStyle = '#FFF';
+                    ctx.strokeStyle = '#000';
+                    ctx.lineWidth = 1;
+                    ctx.fill();
+                    ctx.stroke();
+                }
+            }
+        }
+        
+        // Background class
+        class Background {
+            constructor() {
+                this.pattern = ctx.createPattern(
+                    createFlowerPattern(),
+                    'repeat'
+                );
+            }
+            
+            draw(ctx, time) {
+                ctx.fillStyle = colors.sky;
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                
+                // Draw sun
+                ctx.beginPath();
+                ctx.arc(canvas.width * 0.8, canvas.height * 0.2, 50, 0, Math.PI * 2);
+                ctx.fillStyle = colors.sun;
+                ctx.fill();
+                
+                // Draw blurred background flowers
+                ctx.save();
+                ctx.filter = 'blur(4px)';
+                ctx.fillStyle = this.pattern;
+                ctx.rect(0, 0, canvas.width, canvas.height);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+        
+        // Create a flower pattern for the background
+        function createFlowerPattern() {
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = 100;
+            tempCanvas.height = 100;
+            const tempCtx = tempCanvas.getContext('2d');
+            
+            // Draw a few small flowers
+            for (let i = 0; i < 3; i++) {
+                new Flower(50 + Math.random() * 20, 50 + Math.random() * 20).draw(tempCtx, 0);
+            }
+            
+            return tempCanvas;
+        }
+        
+        // Animation loop
+        const flowers = [];
+        const butterflies = [];
+        const bees = [];
+        const background = new Background();
+        
+        function init() {
+            for (let i = 0; i < 15; i++) {
+                flowers.push(new Flower(
+                    Math.random() * canvas.width / 2 + canvas.width / 4,
+                    canvas.height - 100 - Math.random() * 100
+                ));
+            }
+            
+            for (let i = 0; i < 5; i++) {
+                butterflies.push(new Butterfly());
+            }
+            
+            for (let i = 0; i < 3; i++) {
+                bees.push(new Bee());
+            }
+        }
+        
+        function animate(time) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            background.draw(ctx, time);
+            
+            // Draw flowers with wind effect
+            for (const flower of flowers) {
+                flower.draw(ctx, time);
+            }
+            
+            // Draw butterflies with wind effect
+            for (const butterfly of butterflies) {
+                butterfly.draw(ctx, time);
+            }
+            
+            // Draw bees with wind effect
+            for (const bee of bees) {
+                bee.draw(ctx, time);
+            }
+            
+            requestAnimationFrame(animate);
+        }
+        
+        init();
+        animate(0);
+    </script>
+</body>
+</html>

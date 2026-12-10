@@ -15,7 +15,7 @@ export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
   const live = data?.live;
 
   const [phonePane, setPhonePane] = useState<"trace" | "preview">("trace");
-  const [previewTab, setPreviewTab] = useState<"html" | "video" | "image">("html");
+  const [previewTab, setPreviewTab] = useState<"html" | "image">("html");
   const [previewFit, setPreviewFit] = useState<"16:9" | "fill">("16:9");
   const [expandThinking, setExpandThinking] = useState(false);
   const [toolsMode, setToolsMode] = useState<"default" | "all" | "none">("default");
@@ -146,7 +146,7 @@ export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
           <p className="text-body font-medium">No active benchmark run</p>
           <p className="max-w-md text-meta text-muted-foreground">
             Start a new visual benchmark run to watch Pi think, write <code className="font-mono">index.html</code>,
-            self-verify, and auto-capture 60fps media into the gallery.
+            self-verify, and auto-capture a snapshot and FPS into the gallery.
           </p>
           <Btn variant="primary" size="sm" onClick={onOpenComposer}>
             Start a benchmark run
@@ -180,14 +180,12 @@ export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
     relRunPath && live.hasHtml
       ? `/preview-html/${relRunPath.split("/").map(encodeURIComponent).join("/")}/index.html?rev=${live.previewRevision}`
       : null;
-  const videoUrl =
-    relRunPath && live.run?.assets?.videoMp4
-      ? `/media/${relRunPath.split("/").map(encodeURIComponent).join("/")}/${encodeURIComponent(live.run.assets.videoMp4)}?rev=${live.previewRevision}`
-      : null;
   const previewUrl =
     relRunPath && live.run?.assets?.preview
       ? `/media/${relRunPath.split("/").map(encodeURIComponent).join("/")}/${encodeURIComponent(live.run.assets.preview)}?rev=${live.previewRevision}`
       : null;
+  const measuredFps =
+    live.run?.capture?.preview?.quality?.measuredFps ?? live.run?.capture?.video?.quality?.measuredFps;
 
   const statusBadge =
     live.status === "running" || live.status === "starting" ? (
@@ -198,7 +196,7 @@ export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
     ) : live.status === "capturing" ? (
       <Badge tone="accent">
         <span className="size-1.5 animate-pulse rounded-full bg-primary" />
-        Capturing 60fps…
+        Capturing…
       </Badge>
     ) : live.status === "failed" ? (
       <Badge tone="bad">Failed</Badge>
@@ -317,7 +315,7 @@ export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
             </div>
             <Status tone={isRunning ? "accent" : live.sessionOpen ? "good" : "idle"} pulse={isRunning}>
               {live.status === "capturing"
-                ? "Capturing 60fps…"
+                ? "Capturing snapshot…"
                 : isRunning && idleSec >= 8
                   ? `Waiting on model · ${idleSec}s`
                   : isRunning
@@ -344,7 +342,7 @@ export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
             {live.status === "capturing" ? (
               <div className="flex shrink-0 items-center gap-2 rounded-lg bg-primary-soft px-3 py-2 text-label font-medium text-primary-text">
                 <span className="size-1.5 animate-pulse rounded-full bg-primary" />
-                Playwright capturing preview.png + 60fps preview.mp4…
+                Playwright capturing snapshot &amp; measuring FPS…
               </div>
             ) : showActivityRow ? (
               <div className="flex shrink-0 items-center justify-between gap-2 rounded-lg border bg-well px-3 py-2 text-label text-muted-foreground">
@@ -432,23 +430,13 @@ export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setPreviewTab("video")}
-                  className={cn(
-                    "rounded-md px-2.5 py-1 text-label font-medium",
-                    previewTab === "video" ? "bg-card text-foreground shadow-(--shadow-card)" : "text-muted-foreground",
-                  )}
-                >
-                  MP4
-                </button>
-                <button
-                  type="button"
                   onClick={() => setPreviewTab("image")}
                   className={cn(
                     "rounded-md px-2.5 py-1 text-label font-medium",
                     previewTab === "image" ? "bg-card text-foreground shadow-(--shadow-card)" : "text-muted-foreground",
                   )}
                 >
-                  PNG
+                  Snapshot
                 </button>
               </div>
               <Btn
@@ -480,23 +468,11 @@ export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
                     title="Sandboxed live HTML preview"
                     className="size-full border-0"
                   />
-                ) : previewTab === "video" && videoUrl ? (
-                  <video
-                    key={videoUrl}
-                    src={videoUrl}
-                    poster={previewUrl ?? undefined}
-                    controls
-                    autoPlay
-                    loop
-                    muted
-                    playsInline
-                    className="size-full object-contain"
-                  />
                 ) : previewUrl ? (
                   <img src={previewUrl} alt="Captured preview" className="size-full object-contain" />
                 ) : (
                   <div className="grid size-full place-items-center text-meta text-faint">
-                    Media available after Playwright capture
+                    Snapshot available after Playwright capture
                   </div>
                 )}
               </div>
@@ -508,9 +484,7 @@ export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
               Sandboxed <code className="font-mono">allow-scripts</code> · opaque origin
             </span>
             <span className="tnum">
-              {live.run?.capture?.video?.quality?.measuredFps
-                ? `1600×900 · ${live.run.capture.video.quality.measuredFps} fps`
-                : "Auto-capture on settle"}
+              {measuredFps ? `1600×900 · ${measuredFps} fps` : "Auto-capture on settle"}
             </span>
           </footer>
         </section>

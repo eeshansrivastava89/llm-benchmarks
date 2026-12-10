@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Alpine Snow Globe</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+    background: #05070e;
+  }
+  #scene {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    display: block;
+  }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<script>
+"use strict";
+(function () {
+  const canvas = document.getElementById("scene");
+  const ctx = canvas.getContext("2d", { alpha: false });
+
+  // ------------------------------------------------------------------
+  // Palette
+  // ------------------------------------------------------------------
+  const PAL = {
+    skyTop: "#0a1330", skyMid: "#16264c", skyHorizon: "#2f4b74", dusk: "#5a4d68",
+    snowFar: "#9fb2d4", snowMid: "#c8dcf2", snow: "#eef5ff", snowShade: "#c3d6ec", snowShadow: "#a9c1e0",
+    tree: "#173226", tree2: "#1e4636", treeSnow: "#eef6ff",
+    wall: "#5e4128", wall2: "#6f4d30", cream: "#e6d6b8", roof: "#eef4fb",
+    win: "#ffd473", winWarm: "#ffb85a", door: "#332415",
+    woodHi: "#8a5a33", wood: "#5a3a20", woodLo: "#3a2514",
+  };
+
+  // ------------------------------------------------------------------
+  // State
+  // ------------------------------------------------------------------
+  let W = 0, H = 0, DPR = 1, R = 100, cx = 0, cy = 0;
+  let sceneCanvas = null, glassCanvas = null, baseCanvas = null;
+  let flakes = [];
+  let bokeh = [];
+  let starField = null;
+
+  // sprites
+  let flakeSprite = null;
+  const bokehSprites = {};
+
+  // ------------------------------------------------------------------
+  // Helpers
+  // ------------------------------------------------------------------
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const pick = (arr) => arr[(Math.random() * arr.length) | 0];
+  const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+  const lerp = (a, b, t) => a + (b - a) * t;
+
+  function makeSprite(size, stops) {
+    const c = document.createElement("canvas");
+    c.width = c.height = size;
+    const g = c.getContext("2d");
+    const r = size / 2;
+    const grad = g.createRadialGradient(r, r, 0, r, r, r);
+    for (const [o, col] of stops) grad.addColorStop(o, col);
+    g.fillStyle = grad;
+    g.fillRect(0, 0, size, size);
+    return c;
+  }
+
+  function buildSprites() {
+    flakeSprite = makeSprite(64, [
+      [0, "rgba(255,255,255,1)"],
+      [0.35, "rgba(255,255,255,0.85)"],
+      [1, "rgba(255,255,255,0)"],
+    ]);
+    const warm = [
+      { c: "255,180,84" },  // amber
+      { c: "255,210,120" }, // gold
+      { c: "255,150,100" }, // peach
+      { c: "255,120,95" },  // soft red
+      { c: "255,228,160" }, // pale
+    ];
+    for (const w of warm) {
+      bokehSprites[w.c] = makeSprite(128, [
+        [0, `rgba(${w.c},0.95)`],
+        [0.4, `rgba(${w.c},0.5)`],
+        [1, `rgba(${w.c},0)`],
+      ]);
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Scene (village) — pre-rendered once per size
+  // ------------------------------------------------------------------
+  function tri(g, cx, ty, w, h) {
+    g.beginPath();
+    g.moveTo(cx, ty);
+    g.lineTo(cx - w / 2, ty + h);
+    g.lineTo(cx + w / 2, ty + h);
+    g.closePath();
+    g.fill();
+  }
+
+  function pine(g, x, base, h) {
+    const s = h / R; // scale unit = R
+    // trunk
+    g.fillStyle = PAL.door;
+    g.fillRect(x - h * 0.05, base - h * 0.14, h * 0.1, h * 0.16);
+    const tiers = 3;
+    for (let i = 0; i < tiers; i++) {
+      const ty = base - h * 0.12 - i * h * 0.24;
+      const tw = h * (0.66 - i * 0.14);
+      const th = h * 0.44;
+      g.fillStyle = i % 2 ? PAL.tree : PAL.tree2;
+      tri(g, x, ty, tw, th);
+      // snow cap on upper portion of this tier
+      g.fillStyle = PAL.treeSnow;
+      tri(g, x, ty, tw * 0.5, th * 0.46);
+    }
+  }
+
+  function glowWindow(g, x, y, w, h, lit) {
+    if (lit) {
+      const grd = g.createRadialGradient(x + w / 2, y + h / 2, 0, x + w / 2, y + h / 2, Math.max(w, h) * 1.6);
+      grd.addColorStop(0, "rgba(255,196,110,0.55)");
+      grd.addColorStop(1, "rgba(255,196,110,0)");
+      g.fillStyle = grd;
+      g.fillRect(x - w, y - h, w * 3, h * 3);
+    }
+    g.fillStyle = lit ? PAL.win : "rgba(40,52,74,0.9)";
+    g.fillRect(x, y, w, h);
+    if (lit) {
+      // window frame cross
+      g.fillStyle = "rgba(90,60,30,0.8)";
+      g.fillRect(x + w * 0.47, y, w * 0.06, h);
+      g.fillRect(x, y + h * 0.47, w, h * 0.06);
+    }
+  }
+
+  function house(g, x, base, w, lit, body) {
+    const h = w * 0.82;
+    const roofH = w * 0.62;
+    // body
+    g.fillStyle = body || (lit ? PAL.cream : PAL.wall2);
+    g.fillRect(x - w / 2, base - h, w, h);
+    // left shade
+    g.fillStyle = "rgba(0,0,0,0.14)";
+    g.fillRect(x - w / 2, base - h, w * 0.2, h);
+    // warm glow pooling on the wall in front of windows
+    if (lit) {
+      const grd = g.createRadialGradient(x, base - h * 0.45, 0, x, base - h * 0.45, w * 1.4);
+      grd.addColorStop(0, "rgba(255,190,100,0.28)");
+      grd.addColorStop(1, "rgba(255,190,100,0)");
+      g.fillStyle = grd;
+      g.fillRect(x - w, base - h - h, w * 3, h * 3);
+    }
+    // windows
+    glowWindow(g, x - w * 0.33, base - h * 0.62, w * 0.24, h * 0.34, lit);
+    glowWindow(g, x + w * 0.09, base - h * 0.62, w * 0.24, h * 0.34, lit);
+    // door
+    g.fillStyle = PAL.door;
+    g.fillRect(x - w * 0.09, base - h * 0.46, w * 0.18, h * 0.46);
+    // snow roof (overhang)
+    g.fillStyle = PAL.roof;
+    tri(g, x, base - h - roofH, w * 1.34, roofH + w * 0.14);
+    // snow roof under-lip
+    g.fillStyle = "rgba(150,175,205,0.35)";
+    tri(g, x, base - h - roofH * 0.5, w * 1.34, roofH * 0.6);
+    // chimney
+    g.fillStyle = body || PAL.wall;
+    g.fillRect(x + w * 0.26, base - h - roofH * 0.7, w * 0.14, roofH * 0.7);
+    g.fillStyle = PAL.roof;
+    g.fillRect(x + w * 0.22, base - h - roofH * 0.74, w * 0.22, w * 0.1);
+  }
+
+  function lamppost(g, x, base) {
+    const h = R * 0.42;
+    g.strokeStyle = "#2a2018";
+    g.lineWidth = Math.max(2, R * 0.02);
+    g.lineCap = "round";
+    g.beginPath();
+    g.moveTo(x, base);
+    g.lineTo(x, base - h);
+    g.stroke();
+    // head
+    const hy = base - h;
+    const glow = g.createRadialGradient(x, hy, 0, x, hy, R * 0.5);
+    glow.addColorStop(0, "rgba(255,205,120,0.85)");
+    glow.addColorStop(0.3, "rgba(255,180,90,0.4)");
+    glow.addColorStop(1, "rgba(255,180,90,0)");
+    g.fillStyle = glow;
+    g.fillRect(x - R * 0.5, hy - R * 0.5, R, R);
+    g.fillStyle = "#ffd982";
+    g.beginPath();
+    g.arc(x, hy, R * 0.05, 0, 7);
+    g.fill();
+  }
+
+  function hill(g, baseY, amp, color, freq, seed) {
+    g.beginPath();
+    g.moveTo(-1.4 * R, 1.4 * R);
+    g.lineTo(-1.4 * R, baseY);
+    for (let x = -1.4 * R; x <= 1.4 * R; x += R * 0.06) {
+      const y = baseY - amp * (0.55 + 0.45 * Math.sin(x * freq + seed));
+      g.lineTo(x, y);
+    }
+    g.lineTo(1.4 * R, 1.4 * R);
+    g.closePath();
+    g.fillStyle = color;
+    g.fill();
+  }
+
+  function buildScene() {
+    const D = Math.round(2 * R * DPR);
+    const c = document.createElement("canvas");
+    c.width = c.height = D;
+    const g = c.getContext("2d");
+    g.setTransform(DPR, 0, 0, DPR, R * DPR, R * DPR); // centered coords, radius R
+    g.beginPath();
+    g.arc(0, 0, R, 0, 7);
+    g.clip();
+
+    // ---- sky ----
+    const sky = g.createLinearGradient(0, -R, 0, R * 0.7);
+    sky.addColorStop(0, PAL.skyTop);
+    sky.addColorStop(0.5, PAL.skyMid);
+    sky.addColorStop(0.85, PAL.skyHorizon);
+    sky.addColorStop(1, PAL.dusk);
+    g.fillStyle = sky;
+    g.fillRect(-1.3 * R, -1.3 * R, 2.6 * R, 2.6 * R);
+
+    // ---- stars ----
+    if (starField) {
+      for (const s of starField) {
+        g.globalAlpha = s.a;
+        g.fillStyle = "#dfe9ff";
+        const sz = s.r * R;
+        g.fillRect(s.x * R, s.y * R, sz, sz);
+      }
+      g.globalAlpha = 1;
+    }
+
+    // ---- moon ----
+    const mx = -0.56 * R, my = -0.6 * R;
+    const mg = g.createRadialGradient(mx, my, 0, mx, my, R * 0.55);
+    mg.addColorStop(0, "rgba(232,238,255,0.95)");
+    mg.addColorStop(0.28, "rgba(210,222,250,0.5)");
+    mg.addColorStop(1, "rgba(180,200,240,0)");
+    g.fillStyle = mg;
+    g.beginPath();
+    g.arc(mx, my, R * 0.55, 0, 7);
+    g.fill();
+    g.fillStyle = "#f2f5ff";
+    g.beginPath();
+    g.arc(mx, my, R * 0.13, 0, 7);
+    g.fill();
+    g.fillStyle = "rgba(150,168,200,0.5)";
+    g.beginPath();
+    g.arc(mx - R * 0.03, my - R * 0.02, R * 0.03, 0, 7);
+    g.fill();
+    g.beginPath();
+    g.arc(mx + R * 0.04, my + R * 0.03, R * 0.022, 0, 7);
+    g.fill();
+
+    // ---- hills ----
+    hill(g, 0.06 * R, 0.2 * R, PAL.snowFar, 0.006 / R, 1.2);
+    hill(g, 0.2 * R, 0.16 * R, PAL.snowMid, 0.008 / R, 3.4);
+
+    // ---- ground ----
+    const gg = g.createLinearGradient(0, 0.26 * R, 0, 1.3 * R);
+    gg.addColorStop(0, PAL.snow);
+    gg.addColorStop(1, PAL.snowShade);
+    g.beginPath();
+    g.moveTo(-1.4 * R, 1.4 * R);
+    g.lineTo(-1.4 * R, 0.3 * R);
+    for (let x = -1.4 * R; x <= 1.4 * R; x += R * 0.08) {
+      g.lineTo(x, 0.28 * R + 0.03 * R * Math.sin(x * 0.01 / R + 1));
+    }
+    g.lineTo(1.4 * R, 1.4 * R);
+    g.closePath();
+    g.fillStyle = gg;
+    g.fill();
+
+    // soft shading mounds
+    g.fillStyle = "rgba(150,175,205,0.25)";
+    g.beginPath();
+    g.ellipse(0, 0.5 * R, 1.3 * R, 0.18 * R, 0, 0, 7);
+    g.fill();
+
+    // ---- back row (small, distant) ----
+    pine(g, -0.88 * R, 0.34 * R, 0.2 * R);
+    pine(g, -0.62 * R, 0.35 * R, 0.17 * R);
+    house(g, -0.3 * R, 0.36 * R, 0.16 * R, true);
+    pine(g, -0.1 * R, 0.35 * R, 0.19 * R);
+    pine(g, 0.12 * R, 0.36 * R, 0.15 * R);
+    house(g, 0.34 * R, 0.36 * R, 0.15 * R, false);
+    pine(g, 0.6 * R, 0.35 * R, 0.18 * R);
+    pine(g, 0.86 * R, 0.34 * R, 0.2 * R);
+
+    // ---- front row ----
+    // snow light pools from front houses
+    g.fillStyle = "rgba(255,200,120,0.16)";
+    g.beginPath();
+    g.ellipse(-0.34 * R, 0.62 * R, 0.32 * R, 0.1 * R, 0, 0, 7);
+    g.fill();
+    g.beginPath();
+    g.ellipse(0.4 * R, 0.66 * R, 0.34 * R, 0.11 * R, 0, 0, 7);
+    g.fill();
+
+    pine(g, -0.66 * R, 0.6 * R, 0.5 * R);
+    pine(g, -0.5 * R, 0.62 * R, 0.36 * R);
+    house(g, -0.34 * R, 0.6 * R, 0.34 * R, true);
+    pine(g, 0.02 * R, 0.63 * R, 0.44 * R);
+    house(g, 0.4 * R, 0.66 * R, 0.4 * R, true);
+    pine(g, 0.7 * R, 0.6 * R, 0.5 * R);
+    pine(g, 0.86 * R, 0.63 * R, 0.38 * R);
+
+    // lamppost near center-front
+    lamppost(g, -0.05 * R, 0.6 * R);
+
+    sceneCanvas = c;
+  }
+
+  // ------------------------------------------------------------------
+  // Glass dome overlay — pre-rendered
+  // ------------------------------------------------------------------
+  function buildGlass() {
+    const D = Math.round(2 * R * DPR);
+    const c = document.createElement("canvas");
+    c.width = c.height = D;
+    const g = c.getContext("2d");
+    g.setTransform(DPR, 0, 0, DPR, R * DPR, R * DPR);
+    g.beginPath();
+    g.arc(0, 0, R, 0, 7);
+    g.clip();
+
+    // subtle cool tint
+    const tg = g.createLinearGradient(0, -R, 0, R);
+    tg.addColorStop(0, "rgba(190,212,240,0.12)");
+    tg.addColorStop(0.45, "rgba(120,150,200,0.03)");
+    tg.addColorStop(1, "rgba(80,110,160,0.1)");
+    g.fillStyle = tg;
+    g.fillRect(-R, -R, 2 * R, 2 * R);
+
+    // big curved highlight (upper-left crescent)
+    g.lineCap = "round";
+    g.lineWidth = R * 0.26;
+    g.strokeStyle = "rgba(255,255,255,0.08)";
+    g.beginPath();
+    g.arc(-R * 0.04, -R * 0.04, R * 0.74, Math.PI * 1.02, Math.PI * 1.34);
+    g.stroke();
+    g.lineWidth = R * 0.12;
+    g.strokeStyle = "rgba(255,255,255,0.16)";
+    g.beginPath();
+    g.arc(-R * 0.04, -R * 0.04, R * 0.72, Math.PI * 1.06, Math.PI * 1.26);
+    g.stroke();
+
+    // bright specular shine (upper-left)
+    let spec = g.createRadialGradient(-R * 0.5, -R * 0.5, 0, -R * 0.5, -R * 0.5, R * 0.5);
+    spec.addColorStop(0, "rgba(255,255,255,0.9)");
+    spec.addColorStop(0.25, "rgba(240,248,255,0.35)");
+    spec.addColorStop(1, "rgba(240,248,255,0)");
+    g.fillStyle = spec;
+    g.fillRect(-R, -R, 2 * R, 2 * R);
+
+    // tiny hot core
+    spec = g.createRadialGradient(-R * 0.52, -R * 0.52, 0, -R * 0.52, -R * 0.52, R * 0.16);
+    spec.addColorStop(0, "rgba(255,255,255,0.95)");
+    spec.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = spec;
+    g.fillRect(-R, -R, 2 * R, 2 * R);
+
+    // faint warm reflection lower-right (from bokeh)
+    spec = g.createRadialGradient(R * 0.45, R * 0.5, 0, R * 0.45, R * 0.5, R * 0.6);
+    spec.addColorStop(0, "rgba(255,190,110,0.12)");
+    spec.addColorStop(1, "rgba(255,190,110,0)");
+    g.fillStyle = spec;
+    g.fillRect(-R, -R, 2 * R, 2 * R);
+
+    // soft lower reflection streak
+    g.lineWidth = R * 0.1;
+    g.strokeStyle = "rgba(255,255,255,0.06)";
+    g.beginPath();
+    g.arc(R * 0.02, R * 0.02, R * 0.62, Math.PI * 0.12, Math.PI * 0.34);
+    g.stroke();
+
+    // inner rim (bright, stronger at top)
+    g.lineWidth = R * 0.028;
+    g.strokeStyle = "rgba(220,235,255,0.28)";
+    g.beginPath();
+    g.arc(0, 0, R * 0.968, 0, 7);
+    g.stroke();
+    // bright top arc of the rim
+    g.lineWidth = R * 0.03;
+    g.strokeStyle = "rgba(255,255,255,0.5)";
+    g.beginPath();
+    g.arc(0, 0, R * 0.962, Math.PI * 1.1, Math.PI * 1.9);
+    g.stroke();
+    // outer dark edge
+    g.lineWidth = R * 0.02;
+    g.strokeStyle = "rgba(6,10,20,0.55)";
+    g.beginPath();
+    g.arc(0, 0, R * 0.992, 0, 7);
+    g.stroke();
+
+    glassCanvas = c;
+  }
+
+  // ------------------------------------------------------------------
+  // Base / pedestal — pre-rendered (drawn after the dome so the ball
+  // appears seated inside it)
+  // ------------------------------------------------------------------
+  function buildBase() {
+    const w = R * 1.7, h = R * 0.62;
+    const pad = R * 0.1;
+    const Wc = Math.round((w + pad * 2) * DPR);
+    const Hc = Math.round((h + pad * 2) * DPR);
+    const c = document.createElement("canvas");
+    c.width = Wc;
+    c.height = Hc;
+    const g = c.getContext("2d");
+    g.setTransform(DPR, 0, 0, DPR, pad, pad);
+
+    const topY = 0;
+    const botY = h;
+    const topHW = w / 2;
+    const botHW = w * 0.78;
+    const cornerR = h * 0.22;
+
+    // rounded tapering body path
+    function bodyPath() {
+      g.beginPath();
+      g.moveTo(-topHW, topY);
+      g.lineTo(topHW, topY);
+      g.lineTo(botHW, botY - cornerR);
+      g.quadraticCurveTo(botHW, botY, botHW - cornerR, botY);
+      g.lineTo(-botHW + cornerR, botY);
+      g.quadraticCurveTo(-botHW, botY, -botHW, botY - cornerR);
+      g.closePath();
+    }
+
+    const wood = g.createLinearGradient(0, topY, 0, botY);
+    wood.addColorStop(0, PAL.woodHi);
+    wood.addColorStop(0.5, PAL.wood);
+    wood.addColorStop(1, PAL.woodLo);
+    bodyPath();
+    g.fillStyle = wood;
+    g.fill();
+
+    // vertical wood sheen (left-center highlight)
+    const sheen = g.createLinearGradient(-topHW, 0, topHW, 0);
+    sheen.addColorStop(0, "rgba(255,255,255,0)");
+    sheen.addColorStop(0.32, "rgba(255,220,170,0.22)");
+    sheen.addColorStop(0.5, "rgba(255,235,200,0.34)");
+    sheen.addColorStop(0.7, "rgba(0,0,0,0.1)");
+    sheen.addColorStop(1, "rgba(0,0,0,0.28)");
+    bodyPath();
+    g.fillStyle = sheen;
+    g.fill();
+
+    // wood grain lines
+    g.strokeStyle = "rgba(30,18,8,0.35)";
+    g.lineWidth = Math.max(1, R * 0.008);
+    for (let i = 1; i < 4; i++) {
+      const yy = topY + (h / 4) * i;
+      g.beginPath();
+      g.moveTo(-topHW + i * 2, yy);
+      g.lineTo(topHW - i * 2, yy);
+      g.stroke();
+    }
+
+    // top opening ellipse (rim)
+    const openHW = w / 2;
+    const openHH = h * 0.24;
+    // dark interior of the opening
+    g.fillStyle = "#1a1109";
+    g.beginPath();
+    g.ellipse(0, topY, openHW, openHH, 0, 0, 7);
+    g.fill();
+    // front rim highlight (lower arc)
+    g.lineWidth = Math.max(2, R * 0.03);
+    g.strokeStyle = "#9a6a3a";
+    g.beginPath();
+    g.ellipse(0, topY, openHW, openHH, 0, Math.PI * 0.12, Math.PI * 0.88);
+    g.stroke();
+    g.lineWidth = Math.max(1, R * 0.014);
+    g.strokeStyle = "rgba(255,225,180,0.6)";
+    g.beginPath();
+    g.ellipse(0, topY - openHH * 0.15, openHW * 0.98, openHH * 0.92, 0, Math.PI * 1.15, Math.PI * 1.85);
+    g.stroke();
+
+    baseCanvas = c;
+    baseCanvas._w = w + pad * 2;
+    baseCanvas._h = h + pad * 2;
+    baseCanvas._halfW = w / 2;
+  }
+
+  // ------------------------------------------------------------------
+  // Flakes
+  // ------------------------------------------------------------------
+  function makeFlake(dispersed) {
+    const depth = Math.random();
+    let x, y;
+    if (dispersed) {
+      const rr = R * 0.97 * Math.sqrt(Math.random());
+      const ang = Math.random() * Math.PI * 2;
+      x = Math.cos(ang) * rr;
+      y = Math.sin(ang) * rr;
+    } else {
+      const yy = -R * (0.15 + 0.83 * Math.random());
+      const hw = Math.sqrt(Math.max(0, R * R - yy * yy)) * 0.96;
+      x = (Math.random() * 2 - 1) * hw;
+      y = yy;
+    }
+    const tier = depth > 0.8 ? 2 : depth > 0.45 ? 1 : 0;
+    return {
+      x, y,
+      depth,
+      tier,
+      phase: Math.random() * Math.PI * 2,
+      jitter: rand(0.7, 1.3),
+      size: R * lerp(0.006, 0.055, depth) * rand(0.7, 1.25),
+      alpha: lerp(0.45, 0.98, depth),
+    };
+  }
+
+  function initFlakes() {
+    const scale = clamp(R / 260, 0.5, 1.6);
+    const counts = [900, 720, 300]; // far, mid, near
+    flakes = [];
+    for (let t = 0; t < 3; t++) {
+      const n = Math.round(counts[t] * scale);
+      for (let i = 0; i < n; i++) {
+        const f = makeFlake(true);
+        f.tier = t;
+        f.depth = t === 0 ? Math.random() * 0.45 : t === 1 ? lerp(0.45, 0.8, Math.random()) : lerp(0.8, 1, Math.random());
+        f.size = R * lerp(0.006, 0.055, f.depth) * rand(0.7, 1.25);
+        f.alpha = lerp(0.45, 0.98, f.depth);
+        flakes.push(f);
+      }
+    }
+  }
+
+  function respawn(f) {
+    const yy = -R * (0.15 + 0.83 * Math.random());
+    const hw = Math.sqrt(Math.max(0, R * R - yy * yy)) * 0.96;
+    f.x = (Math.random() * 2 - 1) * hw;
+    f.y = yy;
+  }
+
+  function updateFlakes(dt, t) {
+    const Rm = R;
+    const limit = Rm * 0.99;
+    const limit2 = limit * limit;
+    for (let i = 0; i < flakes.length; i++) {
+      const f = flakes[i];
+      const d = f.depth;
+      const cur = 0.5 + 0.5 * Math.sin(t * 0.55 + f.phase);
+      const om = Rm * (0.02 + (0.03 + 0.15 * d) * (0.3 + 0.7 * cur)) * f.jitter;
+      const fall = Rm * lerp(0.05, 0.22, d) * f.jitter;
+      const breeze = Math.sin(t * 0.3 + f.phase * 1.7 + f.y * 0.006) * Rm * (0.02 + 0.05 * d);
+      let rr = Math.sqrt(f.x * f.x + f.y * f.y) || 1;
+      const tx = -f.y / rr, ty = f.x / rr;
+      f.x += (tx * om + breeze) * dt;
+      f.y += (ty * om + fall) * dt;
+      if (f.x * f.x + f.y * f.y > limit2) respawn(f);
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Bokeh
+  // ------------------------------------------------------------------
+  function initBokeh() {
+    const colors = Object.keys(bokehSprites);
+    bokeh = [];
+    const n = Math.round(clamp((W * H) / 26000, 22, 60));
+    let tries = 0;
+    while (bokeh.length < n && tries < n * 8) {
+      tries++;
+      const ang = Math.random() * Math.PI * 2;
+      const dist = R * rand(1.25, 2.6);
+      const x = cx + Math.cos(ang) * dist;
+      const y = cy + Math.sin(ang) * dist * 0.92;
+      if (x < 20 || x > W - 20 || y < 20 || y > H - 20) continue;
+      bokeh.push({
+        x, y,
+        size: rand(10, 72),
+        base: rand(0.14, 0.5),
+        sp: rand(0.3, 1.1),
+        ph: Math.random() * Math.PI * 2,
+        color: pick(colors),
+        drift: rand(2, 10),
+      });
+    }
+  }
+
+  function drawBokeh(g, t) {
+    g.globalCompositeOperation = "lighter";
+    for (const b of bokeh) {
+      const a = b.base * (0.4 + 0.6 * (0.5 + 0.5 * Math.sin(t * b.sp + b.ph)));
+      const x = b.x + Math.sin(t * 0.1 + b.ph) * b.drift;
+      const y = b.y + Math.cos(t * 0.08 + b.ph) * b.drift * 0.6;
+      const s = b.size * (0.85 + 0.3 * a);
+      g.globalAlpha = a;
+      const spr = bokehSprites[b.color];
+      g.drawImage(spr, x - s / 2, y - s / 2, s, s);
+    }
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = "source-over";
+  }
+
+  function drawFlakes(g, t) {
+    const sp = flakeSprite;
+    // far: fillRects bucketed by alpha
+    g.fillStyle = "#ffffff";
+    const tiers = [[0, 0.45], [1, 0.7], [2, 0.95]];
+    for (const [tier, al] of tiers) {
+      g.globalAlpha = al;
+      for (let i = 0; i < flakes.length; i++) {
+        const f = flakes[i];
+        if (f.tier !== tier) continue;
+        const x = cx + f.x, y = cy + f.y;
+        if (tier === 0) {
+          const s = f.size;
+          g.fillRect(x - s / 2, y - s / 2, s, s);
+        } else {
+          g.drawImage(sp, x - f.size / 2, y - f.size / 2, f.size, f.size);
+        }
+      }
+    }
+    g.globalAlpha = 1;
+  }
+
+  // ------------------------------------------------------------------
+  // Layout / resize
+  // ------------------------------------------------------------------
+  function computeLayout() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    const m = Math.min(W, H) * 0.05;
+    R = Math.min((W - 2 * m) / 2, (H - 2 * m) / 2.32);
+    R = Math.max(R, 40);
+    cx = W / 2;
+    cy = H / 2 - R * 0.16;
+  }
+
+  function resize() {
+    computeLayout();
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    canvas.style.width = W + "px";
+    canvas.style.height = H + "px";
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    // rebuild stars deterministically-ish
+    starField = [];
+    for (let i = 0; i < 70; i++) {
+      starField.push({
+        x: rand(-0.95, 0.95),
+        y: rand(-1.05, -0.05),
+        r: rand(0.0015, 0.005),
+        a: rand(0.25, 0.9),
+      });
+    }
+    buildScene();
+    buildGlass();
+    buildBase();
+    initFlakes();
+    initBokeh();
+  }
+
+  // ------------------------------------------------------------------
+  // Frame
+  // ------------------------------------------------------------------
+  let last = performance.now();
+  function frame(now) {
+    let dt = (now - last) / 1000;
+    last = now;
+    dt = Math.min(dt, 0.05);
+    const t = now / 1000;
+
+    // background
+    ctx.clearRect(0, 0, W, H);
+    const bg = ctx.createRadialGradient(cx, H * 0.42, R * 0.1, cx, H * 0.5, Math.max(W, H) * 0.75);
+    bg.addColorStop(0, "#16203f");
+    bg.addColorStop(0.5, "#0b1024");
+    bg.addColorStop(1, "#05070e");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // bokeh (behind globe)
+    drawBokeh(ctx, t);
+
+    // update flakes
+    updateFlakes(dt, t);
+
+    // globe contents (clipped to circle)
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, 7);
+    ctx.clip();
+    ctx.drawImage(sceneCanvas, cx - R, cy - R, 2 * R, 2 * R);
+    drawFlakes(ctx, t);
+    ctx.drawImage(glassCanvas, cx - R, cy - R, 2 * R, 2 * R);
+    ctx.restore();
+
+    // base (in front, ball seated)
+    const b = baseCanvas;
+    const bw = b._w / DPR, bh = b._h / DPR;
+    const halfW = b._halfW / DPR;
+    // base center sits so its opening rim overlaps ball bottom
+    const baseCX = cx;
+    const baseCY = cy + R * 0.80;
+    ctx.drawImage(b, baseCX - bw / 2, baseCY - bh * 0.24, bw, bh);
+
+    requestAnimationFrame(frame);
+  }
+
+  // ------------------------------------------------------------------
+  // Boot
+  // ------------------------------------------------------------------
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(resize, 120);
+  });
+
+  buildSprites();
+  resize();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

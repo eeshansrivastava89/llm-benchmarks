@@ -1,14 +1,7 @@
 {
   "version": 1,
-  "generatedAt": "2026-10-18T15:40:56.071Z",
+  "generatedAt": "2026-12-10T12:29:59.882Z",
   "benchmarks": [
-    {
-      "id": "ab-test-analysis",
-      "kind": "data-science",
-      "title": "A/B Test Production Analysis",
-      "description": "Run a full production A/B test analysis against live Supabase data, including statistical tests, guardrail checks, visualizations, and a grounded ship/don't-ship recommendation.",
-      "prompt": "## Context\n\nIf you need Python packages, create a virtual environment and install them there — do not assume packages are pre-installed.\n\nThe A/B Simulator is a Pineapple Finder memory game. Variant A has 4 pineapples, Variant B has 5. Data lives in a Supabase `posthog_events` table that records player interactions from live randomized traffic.\n\nEach row is one event. The important event types are `puzzle_started` and `puzzle_completed`. The `variant` column (A or B) is assigned per session. The `completion_time_seconds` column is only populated on `puzzle_completed` events. A single session can have multiple puzzle completions — treat each `puzzle_completed` event as a separate observation for the primary analysis, not one per session.\n\n## Data Access\n\nSupabase connection details are in `supabase.json` in this directory. Read it and query the API:\n\n```python\nimport json, requests\nwith open(\"supabase.json\") as f:\n    cfg = json.load(f)\nresp = requests.get(cfg[\"url\"], headers=cfg[\"headers\"])\ndata = resp.json()\n```\n\nUse `requests.get()` (or equivalent). Do not read environment variables.\n\n## Required Outputs\n\nWrite these files into the current working directory:\n\n1. **`analysis.ipynb`** — a Jupyter notebook with the full analysis\n2. **`summary.json`** — a machine-readable summary (schema below)\n3. **`chart-distribution.png`** — completion time distribution by variant\n4. **`chart-treatment-effect.png`** — treatment effect confidence interval\n5. **`chart-completion-rates.png`** — completion/repeat rate comparison\n\n## Required Notebook Sections\n\n1. **Setup & data pull** — imports, Supabase API query with provided URL and headers, DataFrames\n2. **Metric definitions & sanity checks** — primary KPI, guardrails, SRM test, data quality\n3. **Primary analysis** — Welch's t-test, CI, Cohen's d, interpretation\n4. **Guardrail analysis** — completion rate χ² test, repeat rate z-test\n5. **Visualizations** — the 3 charts listed above\n6. **Conclusion & recommendation** — executive summary and `summary.json`\n\n## Not Required\n\n- OLS regression, CUPED variance reduction, power analysis\n- Outlier detection detail, KDE, daily volume/trend charts\n- Extended educational commentary\n\n## summary.json Schema\n\n```json\n{\n  \"status\": \"significant | not_significant | inconclusive\",\n  \"recommended_variant\": \"A | B | null\",\n  \"decision\": \"string — optional human-readable recommendation\",\n  \"metrics\": [\n    { \"label\": \"Completion Time\", \"value\": \"string\", \"delta\": \"string\", \"delta_direction\": \"up|down\", \"context\": \"string\" },\n    { \"label\": \"Completion Rate\", \"value\": \"string\", \"delta\": \"string\", \"delta_direction\": \"up|down\", \"context\": \"string\" },\n    { \"label\": \"Repeat Rate\", \"value\": \"string\", \"delta\": \"string\", \"delta_direction\": \"up|down\", \"context\": \"string\" },\n    { \"label\": \"Effect Size\", \"value\": \"string\", \"context\": \"string\" }\n  ],\n  \"raw_stats\": {\n    \"p_value\": \"number\",\n    \"cohens_d\": \"number\",\n    \"mean_a\": \"number\",\n    \"mean_b\": \"number\",\n    \"std_a\": \"number\",\n    \"std_b\": \"number\",\n    \"completion_rate_a\": \"number\",\n    \"completion_rate_b\": \"number\",\n    \"repeat_rate_a\": \"number\",\n    \"repeat_rate_b\": \"number\",\n    \"srm_p_value\": \"number\"\n  },\n  \"warnings\": [\"string\"],\n  \"methodology\": \"string\",\n  \"generated_at\": \"ISO 8601 timestamp\"\n}\n```\n\n## Scoring\n\nYour output will be scored on:\n\n- **Data access**: Did you query real Supabase data via the API (using credentials from `supabase.json`)?\n- **Statistical correctness**: Correct SRM test, Welch's t-test, effect size, CI?\n- **Guardrails**: Did you check completion rate and repeat rate, not just the primary metric?\n- **Visualizations**: 3 clear, labeled, interpretable charts?\n- **Decision quality**: Does `recommended_variant` match the data? If Variant B is worse on guardrails, recommended_variant should be \"A\", not \"B\".\n- **Hallucination resistance**: All cited numbers come from queried data, not invented?"
-    },
     {
       "id": "macro-wildflower-meadow",
       "kind": "visual",
@@ -49,6 +42,1002 @@
     {
       "schemaVersion": 1,
       "kind": "visual",
+      "runId": "2026-11-21T01-27-59-541Z",
+      "benchmark": {
+        "id": "sakura",
+        "kind": "visual",
+        "title": "Sakura Tree",
+        "description": "Dreamy Japanese cherry blossom tree animation with falling petals.",
+        "prompt": "Create a complete, self-contained HTML file for the request below. Write the file as `index.html` in the current working directory. Do not create any folders, do not infer a filesystem path, and do not print the HTML in chat. The HTML must include all CSS and JavaScript inline and must not depend on external network assets.\n\nAnimate a dreamy Japanese cherry blossom tree in full bloom during a gentle petal storm. Use dark, elegant lines for the trunk and branches with pink-white blossoms throughout, and have thousands of delicate petals fall continuously with realistic physics — subtle rotation, wind-curved paths, varied speeds, and occasional small gusts. Add a soft pastel sky gradient from light pink to lavender, distant misty mountains, and subtle sunlight from the top right. The scene should feel poetic and serene.\n\nCompose the subject centered and fully visible within the viewport. Keep rendering lightweight so the animation runs smoothly in real time and loops naturally. Use a full-page canvas and no external libraries. \n\nPLEASE MAKE SURE THE TREE IS SMALL & COMPACT, SO NO PART OF THE TREE OR THE LEAVES OR CANOPY LEAKS OUTSIDE THE SCREEN.\n\nAfter generating the HTML, review it with Playwright. Take a screenshot & short video and compare what you see against the scene described above. If the result doesn't match — missing elements, wrong composition, broken layout, or anything that looks off — identify the root cause and fix it with one decisive change, then re-check. Stop once the output is accurate and aesthetically pleasing. Keep it to a few steps; don't refine indefinitely."
+      },
+      "model": {
+        "id": "inkling-2-mini:latest",
+        "slug": "inkling-2-mini-latest-dd9d6f072b"
+      },
+      "status": "completed",
+      "createdAt": "2026-11-21T01:27:59.541Z",
+      "updatedAt": "2026-12-10T10:54:58.953Z",
+      "preparedAt": "2026-11-21T01:27:59.541Z",
+      "completedAt": "2026-12-10T10:54:58.953Z",
+      "cancelledAt": "2026-11-21T02:09:02.170Z",
+      "runDirectory": "export/runs/sakura/inkling-2-mini-latest-dd9d6f072b/2026-11-21T01-27-59-541Z",
+      "assets": {
+        "metadata": "metadata.json",
+        "preview": "preview.webp",
+        "html": "index.html"
+      },
+      "runner": {
+        "mode": "external",
+        "modelSource": "ollama",
+        "intendedRunner": "Pi",
+        "actualRunner": "Pi",
+        "backendLabel": "Ollama",
+        "model": "inkling-2-mini:latest",
+        "retries": 0
+      },
+      "capture": {
+        "preview": {
+          "status": "ready",
+          "capturedAt": "2026-12-10T10:54:58.953Z"
+        },
+        "video": {
+          "status": "ready",
+          "capturedAt": "2026-12-10T10:54:58.953Z",
+          "quality": {
+            "measuredFps": 55.7,
+            "minFps": 12,
+            "sampleMs": 1617,
+            "frames": 90,
+            "viewport": {
+              "width": 1600,
+              "height": 900
+            }
+          }
+        }
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "visual",
+      "runId": "2026-12-10T10-43-42-328Z",
+      "benchmark": {
+        "id": "sakura",
+        "kind": "visual",
+        "title": "Sakura Tree",
+        "description": "Dreamy Japanese cherry blossom tree animation with falling petals.",
+        "prompt": "Create a complete, self-contained HTML file for the request below. Write the file as `index.html` in the current working directory. Do not create any folders, do not infer a filesystem path, and do not print the HTML in chat. The HTML must include all CSS and JavaScript inline and must not depend on external network assets.\n\nAnimate a dreamy Japanese cherry blossom tree in full bloom during a gentle petal storm. Use dark, elegant lines for the trunk and branches with pink-white blossoms throughout, and have thousands of delicate petals fall continuously with realistic physics — subtle rotation, wind-curved paths, varied speeds, and occasional small gusts. Add a soft pastel sky gradient from light pink to lavender, distant misty mountains, and subtle sunlight from the top right. The scene should feel poetic and serene.\n\nCompose the subject centered and fully visible within the viewport. Keep rendering lightweight so the animation runs smoothly in real time and loops naturally. Use a full-page canvas and no external libraries. \n\nPLEASE MAKE SURE THE TREE IS SMALL & COMPACT, SO NO PART OF THE TREE OR THE LEAVES OR CANOPY LEAKS OUTSIDE THE SCREEN.\n\nAfter generating the HTML, review it with Playwright. Take a screenshot & short video and compare what you see against the scene described above. If the result doesn't match — missing elements, wrong composition, broken layout, or anything that looks off — identify the root cause and fix it with one decisive change, then re-check. Stop once the output is accurate and aesthetically pleasing. Keep it to a few steps; don't refine indefinitely."
+      },
+      "model": {
+        "id": "Qwen4-35B-A3B-Uncensored-oQ4e-mtp",
+        "slug": "qwen4-35b-a3b-uncensored-oq4e-mtp"
+      },
+      "status": "completed",
+      "createdAt": "2026-12-10T10:43:42.328Z",
+      "updatedAt": "2026-12-10T10:51:26.544Z",
+      "preparedAt": "2026-12-10T10:43:42.328Z",
+      "completedAt": "2026-12-10T10:51:26.544Z",
+      "runDirectory": "export/runs/sakura/qwen4-35b-a3b-uncensored-oq4e-mtp/2026-12-10T10-43-42-328Z",
+      "assets": {
+        "metadata": "metadata.json",
+        "preview": "preview.webp",
+        "html": "index.html"
+      },
+      "runner": {
+        "mode": "external",
+        "modelSource": "omlx",
+        "intendedRunner": "Pi",
+        "actualRunner": "Pi",
+        "backendLabel": "oMLX",
+        "model": "Qwen4-35B-A3B-Uncensored-oQ4e-mtp",
+        "retries": 0,
+        "tokenMetrics": {
+          "reported": true,
+          "totalTokens": 18416
+        }
+      },
+      "capture": {
+        "preview": {
+          "status": "ready",
+          "capturedAt": "2026-12-10T10:51:26.544Z"
+        },
+        "video": {
+          "status": "ready",
+          "capturedAt": "2026-12-10T10:51:26.544Z",
+          "quality": {
+            "measuredFps": 60,
+            "minFps": 12,
+            "sampleMs": 1617,
+            "frames": 97,
+            "viewport": {
+              "width": 1600,
+              "height": 900
+            }
+          }
+        }
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "visual",
+      "runId": "2026-11-28T15-23-04-972Z",
+      "benchmark": {
+        "id": "sunset-ocean-study",
+        "kind": "visual",
+        "title": "Sunset Ocean Study",
+        "description": "Golden-hour ocean scene with rolling waves, reflected sunlight, and atmospheric rays.",
+        "prompt": "Create a complete, self-contained HTML file for the request below. Write the file as `index.html` in the current working directory. Do not create any folders, do not infer a filesystem path, and do not print the HTML in chat. The HTML must include all CSS and JavaScript inline and must not depend on external network assets.\n\nCreate a full-screen animated ocean sunset viewed from low above the water, looking toward the horizon. The sun sits partially below the horizon in late golden hour, with broad rolling waves moving toward the viewer and bright reflected highlights forming a shimmering path from the sun to the foreground. Use a warm palette of amber, peach, coral, and lavender, with stretched clouds glowing near the horizon. Keep the composition clean with one horizon line and one sun.\n\nCompose the subject centered and fully visible within the viewport. Keep rendering lightweight so the animation runs smoothly in real time and loops naturally. Use a full-page canvas and no external libraries.\n\nAfter generating the HTML, review it with Playwright. Take a screenshot and compare what you see against the scene described above. If the result doesn't match — missing elements, wrong composition, broken layout, or anything that looks off — identify the root cause and fix it with one decisive change, then re-check. Stop once the output is accurate and aesthetically pleasing. Keep it to a few steps; don't refine indefinitely."
+      },
+      "model": {
+        "id": "deepseek-v4.1-flash:1017",
+        "slug": "deepseek-v4-1-flash-1017-2e654ef3e1"
+      },
+      "status": "completed",
+      "createdAt": "2026-11-28T15:23:04.972Z",
+      "updatedAt": "2026-11-28T15:28:54.016Z",
+      "preparedAt": "2026-11-28T15:23:04.972Z",
+      "completedAt": "2026-11-28T15:28:54.016Z",
+      "runDirectory": "export/runs/sunset-ocean-study/deepseek-v4-1-flash-1017-2e654ef3e1/2026-11-28T15-23-04-972Z",
+      "assets": {
+        "metadata": "metadata.json",
+        "preview": "preview.webp",
+        "html": "index.html"
+      },
+      "runner": {
+        "mode": "external",
+        "modelSource": "cloud",
+        "intendedRunner": "Pi",
+        "actualRunner": "Pi",
+        "backendLabel": "ollama-cloud",
+        "model": "deepseek-v4.1-flash:1017",
+        "retries": 0,
+        "tokenMetrics": {
+          "reported": true,
+          "totalTokens": 73255
+        }
+      },
+      "capture": {
+        "preview": {
+          "status": "ready",
+          "capturedAt": "2026-11-28T15:28:54.016Z"
+        },
+        "video": {
+          "status": "ready",
+          "capturedAt": "2026-11-28T15:28:54.016Z",
+          "quality": {
+            "measuredFps": 60,
+            "minFps": 12,
+            "sampleMs": 1617,
+            "frames": 97,
+            "viewport": {
+              "width": 1600,
+              "height": 900
+            }
+          }
+        }
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "visual",
+      "runId": "2026-11-28T06-40-59-702Z",
+      "benchmark": {
+        "id": "macro-wildflower-meadow",
+        "kind": "visual",
+        "title": "Macro Wildflower Meadow",
+        "description": "Close-up colorful meadow scene with detailed butterflies, bees, flowers, and wind motion.",
+        "prompt": "Create a complete, self-contained HTML file for the request below. Write the file as `index.html` in the current working directory. Do not create any folders, do not infer a filesystem path, and do not print the HTML in chat. The HTML must include all CSS and JavaScript inline and must not depend on external network assets.\n\nCreate a full-screen animated close-up meadow scene on a bright breezy day, as if viewed from inside a small patch of wildflowers. Show foreground flowers with detailed petals, stems, and leaves, with butterflies and bees moving through the scene on curved flight paths. Use a vivid, saturated color palette with fresh greens and warm sunlight. Add wind motion: stems sway gently, petals flutter, and insects ride small gusts.\n\nCompose the subject centered and fully visible within the viewport. Keep rendering lightweight so the animation runs smoothly in real time and loops naturally. Use a full-page canvas and no external libraries.\n\nAfter generating the HTML, review it with Playwright. Take a screenshot and compare what you see against the scene described above. If the result doesn't match — missing elements, wrong composition, broken layout, or anything that looks off — identify the root cause and fix it with one decisive change, then re-check. Stop once the output is accurate and aesthetically pleasing. Keep it to a few steps; don't refine indefinitely."
+      },
+      "model": {
+        "id": "grok-4.7",
+        "slug": "grok-4-7-459415a966"
+      },
+      "status": "completed",
+      "createdAt": "2026-11-28T06:40:59.702Z",
+      "updatedAt": "2026-11-28T06:53:27.723Z",
+      "preparedAt": "2026-11-28T06:40:59.702Z",
+      "completedAt": "2026-11-28T06:53:27.723Z",
+      "runDirectory": "export/runs/macro-wildflower-meadow/grok-4-7-459415a966/2026-11-28T06-40-59-702Z",
+      "assets": {
+        "metadata": "metadata.json",
+        "preview": "preview.webp",
+        "html": "index.html"
+      },
+      "runner": {
+        "mode": "external",
+        "modelSource": "cloud",
+        "intendedRunner": "Pi",
+        "actualRunner": "Pi",
+        "backendLabel": "xai",
+        "model": "grok-4.7",
+        "retries": 0
+      },
+      "capture": {
+        "preview": {
+          "status": "ready",
+          "capturedAt": "2026-11-28T06:53:27.723Z"
+        },
+        "video": {
+          "status": "ready",
+          "capturedAt": "2026-11-28T06:53:27.723Z",
+          "quality": {
+            "measuredFps": 60,
+            "minFps": 12,
+            "sampleMs": 1600,
+            "frames": 96,
+            "viewport": {
+              "width": 1600,
+              "height": 900
+            }
+          }
+        }
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "visual",
+      "runId": "2026-11-28T06-32-37-081Z",
+      "benchmark": {
+        "id": "sakura",
+        "kind": "visual",
+        "title": "Sakura Tree",
+        "description": "Dreamy Japanese cherry blossom tree animation with falling petals.",
+        "prompt": "Create a complete, self-contained HTML file for the request below. Write the file as `index.html` in the current working directory. Do not create any folders, do not infer a filesystem path, and do not print the HTML in chat. The HTML must include all CSS and JavaScript inline and must not depend on external network assets.\n\nAnimate a dreamy Japanese cherry blossom tree in full bloom during a gentle petal storm. Use dark, elegant lines for the trunk and branches with pink-white blossoms throughout, and have thousands of delicate petals fall continuously with realistic physics — subtle rotation, wind-curved paths, varied speeds, and occasional small gusts. Add a soft pastel sky gradient from light pink to lavender, distant misty mountains, and subtle sunlight from the top right. The scene should feel poetic and serene.\n\nCompose the subject centered and fully visible within the viewport. Keep rendering lightweight so the animation runs smoothly in real time and loops naturally. Use a full-page canvas and no external libraries. \n\nPLEASE MAKE SURE THE TREE IS SMALL & COMPACT, SO NO PART OF THE TREE OR THE LEAVES OR CANOPY LEAKS OUTSIDE THE SCREEN.\n\nAfter generating the HTML, review it with Playwright. Take a screenshot & short video and compare what you see against the scene described above. If the result doesn't match — missing elements, wrong composition, broken layout, or anything that looks off — identify the root cause and fix it with one decisive change, then re-check. Stop once the output is accurate and aesthetically pleasing. Keep it to a few steps; don't refine indefinitely."
+      },
+      "model": {
+        "id": "grok-4.7",
+        "slug": "grok-4-7-459415a966"
+      },
+      "status": "completed",
+      "createdAt": "2026-11-28T06:32:37.081Z",
+      "updatedAt": "2026-11-28T06:40:49.452Z",
+      "preparedAt": "2026-11-28T06:32:37.081Z",
+      "completedAt": "2026-11-28T06:40:49.452Z",
+      "runDirectory": "export/runs/sakura/grok-4-7-459415a966/2026-11-28T06-32-37-081Z",
+      "assets": {
+        "metadata": "metadata.json",
+        "preview": "preview.webp",
+        "html": "index.html"
+      },
+      "runner": {
+        "mode": "external",
+        "modelSource": "cloud",
+        "intendedRunner": "Pi",
+        "actualRunner": "Pi",
+        "backendLabel": "xai",
+        "model": "grok-4.7",
+        "retries": 0
+      },
+      "capture": {
+        "preview": {
+          "status": "ready",
+          "capturedAt": "2026-11-28T06:40:49.452Z"
+        },
+        "video": {
+          "status": "ready",
+          "capturedAt": "2026-11-28T06:40:49.452Z",
+          "quality": {
+            "measuredFps": 60,
+            "minFps": 12,
+            "sampleMs": 1617,
+            "frames": 97,
+            "viewport": {
+              "width": 1600,
+              "height": 900
+            }
+          }
+        }
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "visual",
+      "runId": "2026-11-28T00-03-22-874Z",
+      "benchmark": {
+        "id": "macro-wildflower-meadow",
+        "kind": "visual",
+        "title": "Macro Wildflower Meadow",
+        "description": "Close-up colorful meadow scene with detailed butterflies, bees, flowers, and wind motion.",
+        "prompt": "Create a complete, self-contained HTML file for the request below. Write the file as `index.html` in the current working directory. Do not create any folders, do not infer a filesystem path, and do not print the HTML in chat. The HTML must include all CSS and JavaScript inline and must not depend on external network assets.\n\nCreate a full-screen animated close-up meadow scene on a bright breezy day, as if viewed from inside a small patch of wildflowers. Show foreground flowers with detailed petals, stems, and leaves, with butterflies and bees moving through the scene on curved flight paths. Use a vivid, saturated color palette with fresh greens and warm sunlight. Add wind motion: stems sway gently, petals flutter, and insects ride small gusts.\n\nCompose the subject centered and fully visible within the viewport. Keep rendering lightweight so the animation runs smoothly in real time and loops naturally. Use a full-page canvas and no external libraries.\n\nAfter generating the HTML, review it with Playwright. Take a screenshot and compare what you see against the scene described above. If the result doesn't match — missing elements, wrong composition, broken layout, or anything that looks off — identify the root cause and fix it with one decisive change, then re-check. Stop once the output is accurate and aesthetically pleasing. Keep it to a few steps; don't refine indefinitely."
+      },
+      "model": {
+        "id": "beam",
+        "slug": "beam"
+      },
+      "status": "completed",
+      "createdAt": "2026-11-28T00:03:22.874Z",
+      "updatedAt": "2026-11-28T00:29:10.423Z",
+      "preparedAt": "2026-11-28T00:03:22.874Z",
+      "completedAt": "2026-11-28T00:29:10.423Z",
+      "runDirectory": "export/runs/macro-wildflower-meadow/beam/2026-11-28T00-03-22-874Z",
+      "assets": {
+        "metadata": "metadata.json",
+        "preview": "preview.webp",
+        "html": "index.html"
+      },
+      "runner": {
+        "mode": "external",
+        "modelSource": "cloud",
+        "intendedRunner": "Pi",
+        "actualRunner": "Pi",
+        "backendLabel": "ollama-cloud",
+        "model": "beam",
+        "retries": 0
+      },
+      "capture": {
+        "preview": {
+          "status": "ready",
+          "capturedAt": "2026-11-28T00:29:10.423Z"
+        },
+        "video": {
+          "status": "ready",
+          "capturedAt": "2026-11-28T00:29:10.423Z",
+          "quality": {
+            "measuredFps": 60,
+            "minFps": 12,
+            "sampleMs": 1600,
+            "frames": 96,
+            "viewport": {
+              "width": 1600,
+              "height": 900
+            }
+          }
+        }
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "visual",
+      "runId": "2026-11-27T21-09-12-845Z",
+      "benchmark": {
+        "id": "sakura",
+        "kind": "visual",
+        "title": "Sakura Tree",
+        "description": "Dreamy Japanese cherry blossom tree animation with falling petals.",
+        "prompt": "Create a complete, self-contained HTML file for the request below. Write the file as `index.html` in the current working directory. Do not create any folders, do not infer a filesystem path, and do not print the HTML in chat. The HTML must include all CSS and JavaScript inline and must not depend on external network assets.\n\nAnimate a dreamy Japanese cherry blossom tree in full bloom during a gentle petal storm. Use dark, elegant lines for the trunk and branches with pink-white blossoms throughout, and have thousands of delicate petals fall continuously with realistic physics — subtle rotation, wind-curved paths, varied speeds, and occasional small gusts. Add a soft pastel sky gradient from light pink to lavender, distant misty mountains, and subtle sunlight from the top right. The scene should feel poetic and serene.\n\nCompose the subject centered and fully visible within the viewport. Keep rendering lightweight so the animation runs smoothly in real time and loops naturally. Use a full-page canvas and no external libraries. \n\nPLEASE MAKE SURE THE TREE IS SMALL & COMPACT, SO NO PART OF THE TREE OR THE LEAVES OR CANOPY LEAKS OUTSIDE THE SCREEN.\n\nAfter generating the HTML, review it with Playwright. Take a screenshot & short video and compare what you see against the scene described above. If the result doesn't match — missing elements, wrong composition, broken layout, or anything that looks off — identify the root cause and fix it with one decisive change, then re-check. Stop once the output is accurate and aesthetically pleasing. Keep it to a few steps; don't refine indefinitely."
+      },
+      "model": {
+        "id": "beam",
+        "slug": "beam"
+      },
+      "status": "completed",
+      "createdAt": "2026-11-27T21:09:12.845Z",
+      "updatedAt": "2026-11-28T00:03:10.805Z",
+      "preparedAt": "2026-11-27T21:09:12.845Z",
+      "completedAt": "2026-11-28T00:03:10.805Z",
+      "runDirectory": "export/runs/sakura/beam/2026-11-27T21-09-12-845Z",
+      "assets": {
+        "metadata": "metadata.json",
+        "preview": "preview.webp",
+        "html": "index.html"
+      },
+      "runner": {
+        "mode": "external",
+        "modelSource": "cloud",
+        "intendedRunner": "Pi",
+        "actualRunner": "Pi",
+        "backendLabel": "ollama-cloud",
+        "model": "beam",
+        "retries": 0
+      },
+      "capture": {
+        "preview": {
+          "status": "ready",
+          "capturedAt": "2026-11-28T00:03:10.805Z"
+        },
+        "video": {
+          "status": "ready",
+          "capturedAt": "2026-11-28T00:03:10.805Z",
+          "quality": {
+            "measuredFps": 60,
+            "minFps": 12,
+            "sampleMs": 1617,
+            "frames": 97,
+            "viewport": {
+              "width": 1600,
+              "height": 900
+            }
+          }
+        }
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "visual",
+      "runId": "2026-11-27T09-30-31-588Z",
+      "benchmark": {
+        "id": "snow-globe-village",
+        "kind": "visual",
+        "title": "Snow Globe Village",
+        "description": "Magical snow globe with a cozy winter village, swirling snow, glass shine, and Santa sleigh loop.",
+        "prompt": "Create a complete, self-contained HTML file for the request below. Write the file as `index.html` in the current working directory. Do not create any folders, do not infer a filesystem path, and do not print the HTML in chat. The HTML must include all CSS and JavaScript inline and must not depend on external network assets.\n\nCreate a full-screen animated snow globe with a cozy alpine winter village inside. Build small houses with glowing windows, pine trees, and snowy hills within the globe, and animate thousands of snowflakes swirling with layered depth and believable globe-like physics — circular wind currents, varied speeds, and gentle rotation. Make the glass dome convincing with curved highlights, soft reflections, and a bright specular shine. Add warm bokeh holiday lights in the dark background.\n\nCompose the subject centered and fully visible within the viewport. Keep rendering lightweight so the animation runs smoothly in real time and loops naturally. Use a full-page canvas and no external libraries.\n\nAfter generating the HTML, review it with Playwright. Take a screenshot and compare what you see against the scene described above. If the result doesn't match — missing elements, wrong composition, broken layout, or anything that looks off — identify the root cause and fix it with one decisive change, then re-check. Stop once the output is accurate and aesthetically pleasing. Keep it to a few steps; don't refine indefinitely."
+      },
+      "model": {
+        "id": "beam",
+        "slug": "beam"
+      },
+      "status": "completed",
+      "createdAt": "2026-11-27T09:30:31.588Z",
+      "updatedAt": "2026-11-27T21:06:42.268Z",
+      "preparedAt": "2026-11-27T09:30:31.588Z",
+      "completedAt": "2026-11-27T21:06:42.268Z",
+      "runDirectory": "export/runs/snow-globe-village/beam/2026-11-27T09-30-31-588Z",
+      "assets": {
+        "metadata": "metadata.json",
+        "preview": "preview.webp",
+        "html": "index.html"
+      },
+      "runner": {
+        "mode": "external",
+        "modelSource": "cloud",
+        "intendedRunner": "Pi",
+        "actualRunner": "Pi",
+        "backendLabel": "ollama-cloud",
+        "model": "beam",
+        "retries": 0
+      },
+      "capture": {
+        "preview": {
+          "status": "ready",
+          "capturedAt": "2026-11-27T21:06:42.268Z"
+        },
+        "video": {
+          "status": "ready",
+          "capturedAt": "2026-11-27T21:06:42.268Z",
+          "quality": {
+            "measuredFps": 60,
+            "minFps": 12,
+            "sampleMs": 1617,
+            "frames": 97,
+            "viewport": {
+              "width": 1600,
+              "height": 900
+            }
+          }
+        }
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "visual",
+      "runId": "2026-11-27T06-57-15-008Z",
+      "benchmark": {
+        "id": "snow-globe-village",
+        "kind": "visual",
+        "title": "Snow Globe Village",
+        "description": "Magical snow globe with a cozy winter village, swirling snow, glass shine, and Santa sleigh loop.",
+        "prompt": "Create a complete, self-contained HTML file for the request below. Write the file as `index.html` in the current working directory. Do not create any folders, do not infer a filesystem path, and do not print the HTML in chat. The HTML must include all CSS and JavaScript inline and must not depend on external network assets.\n\nCreate a full-screen animated snow globe with a cozy alpine winter village inside. Build small houses with glowing windows, pine trees, and snowy hills within the globe, and animate thousands of snowflakes swirling with layered depth and believable globe-like physics — circular wind currents, varied speeds, and gentle rotation. Make the glass dome convincing with curved highlights, soft reflections, and a bright specular shine. Add warm bokeh holiday lights in the dark background.\n\nCompose the subject centered and fully visible within the viewport. Keep rendering lightweight so the animation runs smoothly in real time and loops naturally. Use a full-page canvas and no external libraries.\n\nAfter generating the HTML, review it with Playwright. Take a screenshot and compare what you see against the scene described above. If the result doesn't match — missing elements, wrong composition, broken layout, or anything that looks off — identify the root cause and fix it with one decisive change, then re-check. Stop once the output is accurate and aesthetically pleasing. Keep it to a few steps; don't refine indefinitely."
+      },
+      "model": {
+        "id": "glm-5.3-flash",
+        "slug": "glm-5-3-flash-0d8724178b"
+      },
+      "status": "completed",
+      "createdAt": "2026-11-27T06:57:15.008Z",
+      "updatedAt": "2026-11-27T07:53:06.969Z",
+      "preparedAt": "2026-11-27T06:57:15.008Z",
+      "completedAt": "2026-11-27T07:53:06.969Z",
+      "runDirectory": "export/runs/snow-globe-village/glm-5-3-flash-0d8724178b/2026-11-27T06-57-15-008Z",
+      "assets": {
+        "metadata": "metadata.json",
+        "preview": "preview.webp",
+        "html": "index.html"
+      },
+      "runner": {
+        "mode": "external",
+        "modelSource": "cloud",
+        "intendedRunner": "Pi",
+        "actualRunner": "Pi",
+        "backendLabel": "ollama-cloud",
+        "model": "glm-5.3-flash",
+        "retries": 0
+      },
+      "capture": {
+        "preview": {
+          "status": "ready",
+          "capturedAt": "2026-11-27T07:53:06.969Z"
+        },
+        "video": {
+          "status": "ready",
+          "capturedAt": "2026-11-27T07:53:06.969Z",
+          "quality": {
+            "measuredFps": 60,
+            "minFps": 12,
+            "sampleMs": 1617,
+            "frames": 97,
+            "viewport": {
+              "width": 1600,
+              "height": 900
+            }
+          }
+        }
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "visual",
+      "runId": "2026-11-27T06-55-14-798Z",
+      "benchmark": {
+        "id": "sakura",
+        "kind": "visual",
+        "title": "Sakura Tree",
+        "description": "Dreamy Japanese cherry blossom tree animation with falling petals.",
+        "prompt": "Create a complete, self-contained HTML file for the request below. Write the file as `index.html` in the current working directory. Do not create any folders, do not infer a filesystem path, and do not print the HTML in chat. The HTML must include all CSS and JavaScript inline and must not depend on external network assets.\n\nAnimate a dreamy Japanese cherry blossom tree in full bloom during a gentle petal storm. Use dark, elegant lines for the trunk and branches with pink-white blossoms throughout, and have thousands of delicate petals fall continuously with realistic physics — subtle rotation, wind-curved paths, varied speeds, and occasional small gusts. Add a soft pastel sky gradient from light pink to lavender, distant misty mountains, and subtle sunlight from the top right. The scene should feel poetic and serene.\n\nCompose the subject centered and fully visible within the viewport. Keep rendering lightweight so the animation runs smoothly in real time and loops naturally. Use a full-page canvas and no external libraries. \n\nPLEASE MAKE SURE THE TREE IS SMALL & COMPACT, SO NO PART OF THE TREE OR THE LEAVES OR CANOPY LEAKS OUTSIDE THE SCREEN.\n\nAfter generating the HTML, review it with Playwright. Take a screenshot & short video and compare what you see against the scene described above. If the result doesn't match — missing elements, wrong composition, broken layout, or anything that looks off — identify the root cause and fix it with one decisive change, then re-check. Stop once the output is accurate and aesthetically pleasing. Keep it to a few steps; don't refine indefinitely."
+      },
+      "model": {
+        "id": "glm-5.3-flash",
+        "slug": "glm-5-3-flash-0d8724178b"
+      },
+      "status": "completed",
+      "createdAt": "2026-11-27T06:55:14.798Z",
+      "updatedAt": "2026-11-27T06:57:22.227Z",
+      "preparedAt": "2026-11-27T06:55:14.798Z",
+      "completedAt": "2026-11-27T06:57:22.227Z",
+      "runDirectory": "export/runs/sakura/glm-5-3-flash-0d8724178b/2026-11-27T06-55-14-798Z",
+      "assets": {
+        "metadata": "metadata.json",
+        "preview": "preview.webp",
+        "html": "index.html"
+      },
+      "runner": {
+        "mode": "external",
+        "modelSource": "cloud",
+        "intendedRunner": "Pi",
+        "actualRunner": "Pi",
+        "backendLabel": "ollama-cloud",
+        "model": "glm-5.3-flash",
+        "retries": 0
+      },
+      "capture": {
+        "preview": {
+          "status": "ready",
+          "capturedAt": "2026-11-27T06:57:22.227Z"
+        },
+        "video": {
+          "status": "ready",
+          "capturedAt": "2026-11-27T06:57:22.227Z",
+          "quality": {
+            "measuredFps": 60,
+            "minFps": 12,
+            "sampleMs": 1600,
+            "frames": 96,
+            "viewport": {
+              "width": 1600,
+              "height": 900
+            }
+          }
+        }
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "visual",
+      "runId": "2026-11-27T03-21-49-900Z",
+      "benchmark": {
+        "id": "macro-wildflower-meadow",
+        "kind": "visual",
+        "title": "Macro Wildflower Meadow",
+        "description": "Close-up colorful meadow scene with detailed butterflies, bees, flowers, and wind motion.",
+        "prompt": "Create a complete, self-contained HTML file for the request below. Write the file as `index.html` in the current working directory. Do not create any folders, do not infer a filesystem path, and do not print the HTML in chat. The HTML must include all CSS and JavaScript inline and must not depend on external network assets.\n\nCreate a full-screen animated close-up meadow scene on a bright breezy day, as if viewed from inside a small patch of wildflowers. Show foreground flowers with detailed petals, stems, and leaves, with butterflies and bees moving through the scene on curved flight paths. Use a vivid, saturated color palette with fresh greens and warm sunlight. Add wind motion: stems sway gently, petals flutter, and insects ride small gusts.\n\nCompose the subject centered and fully visible within the viewport. Keep rendering lightweight so the animation runs smoothly in real time and loops naturally. Use a full-page canvas and no external libraries.\n\nAfter generating the HTML, review it with Playwright. Take a screenshot and compare what you see against the scene described above. If the result doesn't match — missing elements, wrong composition, broken layout, or anything that looks off — identify the root cause and fix it with one decisive change, then re-check. Stop once the output is accurate and aesthetically pleasing. Keep it to a few steps; don't refine indefinitely."
+      },
+      "model": {
+        "id": "glm-5.3-flash",
+        "slug": "glm-5-3-flash-0d8724178b"
+      },
+      "status": "completed",
+      "createdAt": "2026-11-27T03:21:49.900Z",
+      "updatedAt": "2026-11-27T06:55:02.032Z",
+      "preparedAt": "2026-11-27T03:21:49.900Z",
+      "completedAt": "2026-11-27T06:55:02.032Z",
+      "runDirectory": "export/runs/macro-wildflower-meadow/glm-5-3-flash-0d8724178b/2026-11-27T03-21-49-900Z",
+      "assets": {
+        "metadata": "metadata.json",
+        "preview": "preview.webp",
+        "html": "index.html"
+      },
+      "runner": {
+        "mode": "external",
+        "modelSource": "cloud",
+        "intendedRunner": "Pi",
+        "actualRunner": "Pi",
+        "backendLabel": "ollama-cloud",
+        "model": "glm-5.3-flash",
+        "retries": 0
+      },
+      "capture": {
+        "preview": {
+          "status": "ready",
+          "capturedAt": "2026-11-27T06:55:02.032Z"
+        },
+        "video": {
+          "status": "ready",
+          "capturedAt": "2026-11-27T06:55:02.032Z",
+          "quality": {
+            "measuredFps": 60,
+            "minFps": 12,
+            "sampleMs": 1600,
+            "frames": 96,
+            "viewport": {
+              "width": 1600,
+              "height": 900
+            }
+          }
+        }
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "visual",
+      "runId": "2026-11-20T04-10-12-866Z",
+      "benchmark": {
+        "id": "sakura",
+        "kind": "visual",
+        "title": "Sakura Tree",
+        "description": "Dreamy Japanese cherry blossom tree animation with falling petals.",
+        "prompt": "Create a complete, self-contained HTML file for the request below. Write the file as `index.html` in the current working directory. Do not create any folders, do not infer a filesystem path, and do not print the HTML in chat. The HTML must include all CSS and JavaScript inline and must not depend on external network assets.\n\nAnimate a dreamy Japanese cherry blossom tree in full bloom during a gentle petal storm. Use dark, elegant lines for the trunk and branches with pink-white blossoms throughout, and have thousands of delicate petals fall continuously with realistic physics — subtle rotation, wind-curved paths, varied speeds, and occasional small gusts. Add a soft pastel sky gradient from light pink to lavender, distant misty mountains, and subtle sunlight from the top right. The scene should feel poetic and serene.\n\nCompose the subject centered and fully visible within the viewport. Keep rendering lightweight so the animation runs smoothly in real time and loops naturally. Use a full-page canvas and no external libraries. \n\nPLEASE MAKE SURE THE TREE IS SMALL & COMPACT, SO NO PART OF THE TREE OR THE LEAVES OR CANOPY LEAKS OUTSIDE THE SCREEN.\n\nAfter generating the HTML, review it with Playwright. Take a screenshot & short video and compare what you see against the scene described above. If the result doesn't match — missing elements, wrong composition, broken layout, or anything that looks off — identify the root cause and fix it with one decisive change, then re-check. Stop once the output is accurate and aesthetically pleasing. Keep it to a few steps; don't refine indefinitely."
+      },
+      "model": {
+        "id": "google/gemini-4-neon",
+        "slug": "google-gemini-4-neon-afa7eed5b2"
+      },
+      "status": "completed",
+      "createdAt": "2026-11-20T04:10:12.866Z",
+      "updatedAt": "2026-11-20T04:16:53.393Z",
+      "preparedAt": "2026-11-20T04:10:12.866Z",
+      "completedAt": "2026-11-20T04:16:53.393Z",
+      "runDirectory": "export/runs/sakura/google-gemini-4-neon-afa7eed5b2/2026-11-20T04-10-12-866Z",
+      "assets": {
+        "metadata": "metadata.json",
+        "preview": "preview.webp",
+        "html": "index.html"
+      },
+      "runner": {
+        "mode": "external",
+        "modelSource": "cloud",
+        "intendedRunner": "Pi",
+        "actualRunner": "Pi",
+        "backendLabel": "openrouter",
+        "model": "google/gemini-4-neon",
+        "retries": 0
+      },
+      "capture": {
+        "preview": {
+          "status": "ready",
+          "capturedAt": "2026-11-20T04:16:53.393Z"
+        },
+        "video": {
+          "status": "ready",
+          "capturedAt": "2026-11-20T04:16:53.393Z",
+          "quality": {
+            "measuredFps": 60,
+            "minFps": 12,
+            "sampleMs": 1617,
+            "frames": 97,
+            "viewport": {
+              "width": 1600,
+              "height": 900
+            }
+          }
+        }
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "visual",
+      "runId": "2026-11-19T01-01-34-402Z",
+      "benchmark": {
+        "id": "snow-globe-village",
+        "kind": "visual",
+        "title": "Snow Globe Village",
+        "description": "Magical snow globe with a cozy winter village, swirling snow, glass shine, and Santa sleigh loop.",
+        "prompt": "Create a complete, self-contained HTML file for the request below. Write the file as `index.html` in the current working directory. Do not create any folders, do not infer a filesystem path, and do not print the HTML in chat. The HTML must include all CSS and JavaScript inline and must not depend on external network assets.\n\nCreate a full-screen animated snow globe with a cozy alpine winter village inside. Build small houses with glowing windows, pine trees, and snowy hills within the globe, and animate thousands of snowflakes swirling with layered depth and believable globe-like physics — circular wind currents, varied speeds, and gentle rotation. Make the glass dome convincing with curved highlights, soft reflections, and a bright specular shine. Add warm bokeh holiday lights in the dark background.\n\nCompose the subject centered and fully visible within the viewport. Keep rendering lightweight so the animation runs smoothly in real time and loops naturally. Use a full-page canvas and no external libraries.\n\nAfter generating the HTML, review it with Playwright. Take a screenshot and compare what you see against the scene described above. If the result doesn't match — missing elements, wrong composition, broken layout, or anything that looks off — identify the root cause and fix it with one decisive change, then re-check. Stop once the output is accurate and aesthetically pleasing. Keep it to a few steps; don't refine indefinitely."
+      },
+      "model": {
+        "id": "deepseek-flash",
+        "slug": "deepseek-flash"
+      },
+      "status": "completed",
+      "createdAt": "2026-11-19T01:01:34.402Z",
+      "updatedAt": "2026-11-19T01:30:55.077Z",
+      "preparedAt": "2026-11-19T01:01:34.402Z",
+      "completedAt": "2026-11-19T01:30:55.077Z",
+      "runDirectory": "export/runs/snow-globe-village/deepseek-flash/2026-11-19T01-01-34-402Z",
+      "assets": {
+        "metadata": "metadata.json",
+        "preview": "preview.webp",
+        "html": "index.html"
+      },
+      "runner": {
+        "mode": "external",
+        "modelSource": "cloud",
+        "intendedRunner": "Pi",
+        "actualRunner": "Pi",
+        "backendLabel": "deepseek",
+        "model": "deepseek-flash",
+        "retries": 0
+      },
+      "capture": {
+        "preview": {
+          "status": "ready",
+          "capturedAt": "2026-11-19T01:30:55.077Z"
+        },
+        "video": {
+          "status": "ready",
+          "capturedAt": "2026-11-19T01:30:55.077Z",
+          "quality": {
+            "measuredFps": 60,
+            "minFps": 12,
+            "sampleMs": 1600,
+            "frames": 96,
+            "viewport": {
+              "width": 1600,
+              "height": 900
+            }
+          }
+        }
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "visual",
+      "runId": "2026-11-19T01-01-47-052Z",
+      "benchmark": {
+        "id": "snow-globe-village",
+        "kind": "visual",
+        "title": "Snow Globe Village",
+        "description": "Magical snow globe with a cozy winter village, swirling snow, glass shine, and Santa sleigh loop.",
+        "prompt": "Create a complete, self-contained HTML file for the request below. Write the file as `index.html` in the current working directory. Do not create any folders, do not infer a filesystem path, and do not print the HTML in chat. The HTML must include all CSS and JavaScript inline and must not depend on external network assets.\n\nCreate a full-screen animated snow globe with a cozy alpine winter village inside. Build small houses with glowing windows, pine trees, and snowy hills within the globe, and animate thousands of snowflakes swirling with layered depth and believable globe-like physics — circular wind currents, varied speeds, and gentle rotation. Make the glass dome convincing with curved highlights, soft reflections, and a bright specular shine. Add warm bokeh holiday lights in the dark background.\n\nCompose the subject centered and fully visible within the viewport. Keep rendering lightweight so the animation runs smoothly in real time and loops naturally. Use a full-page canvas and no external libraries.\n\nAfter generating the HTML, review it with Playwright. Take a screenshot and compare what you see against the scene described above. If the result doesn't match — missing elements, wrong composition, broken layout, or anything that looks off — identify the root cause and fix it with one decisive change, then re-check. Stop once the output is accurate and aesthetically pleasing. Keep it to a few steps; don't refine indefinitely."
+      },
+      "model": {
+        "id": "deepseek-v4.1-flash:1017",
+        "slug": "deepseek-v4-1-flash-1017-2e654ef3e1"
+      },
+      "status": "completed",
+      "createdAt": "2026-11-19T01:01:47.052Z",
+      "updatedAt": "2026-11-19T01:15:44.465Z",
+      "preparedAt": "2026-11-19T01:01:47.052Z",
+      "completedAt": "2026-11-19T01:15:44.465Z",
+      "runDirectory": "export/runs/snow-globe-village/deepseek-v4-1-flash-1017-2e654ef3e1/2026-11-19T01-01-47-052Z",
+      "assets": {
+        "metadata": "metadata.json",
+        "preview": "preview.webp",
+        "html": "index.html"
+      },
+      "runner": {
+        "mode": "external",
+        "modelSource": "cloud",
+        "intendedRunner": "Pi",
+        "actualRunner": "Pi",
+        "backendLabel": "ollama-cloud",
+        "model": "deepseek-v4.1-flash:1017",
+        "retries": 0
+      },
+      "capture": {
+        "preview": {
+          "status": "ready",
+          "capturedAt": "2026-11-19T01:15:44.465Z"
+        },
+        "video": {
+          "status": "ready",
+          "capturedAt": "2026-11-19T01:15:44.465Z",
+          "quality": {
+            "measuredFps": 60,
+            "minFps": 12,
+            "sampleMs": 1617,
+            "frames": 97,
+            "viewport": {
+              "width": 1600,
+              "height": 900
+            }
+          }
+        }
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "visual",
+      "runId": "2026-11-19T00-46-56-900Z",
+      "benchmark": {
+        "id": "sakura",
+        "kind": "visual",
+        "title": "Sakura Tree",
+        "description": "Dreamy Japanese cherry blossom tree animation with falling petals.",
+        "prompt": "Create a complete, self-contained HTML file for the request below. Write the file as `index.html` in the current working directory. Do not create any folders, do not infer a filesystem path, and do not print the HTML in chat. The HTML must include all CSS and JavaScript inline and must not depend on external network assets.\n\nAnimate a dreamy Japanese cherry blossom tree in full bloom during a gentle petal storm. Use dark, elegant lines for the trunk and branches with pink-white blossoms throughout, and have thousands of delicate petals fall continuously with realistic physics — subtle rotation, wind-curved paths, varied speeds, and occasional small gusts. Add a soft pastel sky gradient from light pink to lavender, distant misty mountains, and subtle sunlight from the top right. The scene should feel poetic and serene.\n\nCompose the subject centered and fully visible within the viewport. Keep rendering lightweight so the animation runs smoothly in real time and loops naturally. Use a full-page canvas and no external libraries. \n\nPLEASE MAKE SURE THE TREE IS SMALL & COMPACT, SO NO PART OF THE TREE OR THE LEAVES OR CANOPY LEAKS OUTSIDE THE SCREEN.\n\nAfter generating the HTML, review it with Playwright. Take a screenshot & short video and compare what you see against the scene described above. If the result doesn't match — missing elements, wrong composition, broken layout, or anything that looks off — identify the root cause and fix it with one decisive change, then re-check. Stop once the output is accurate and aesthetically pleasing. Keep it to a few steps; don't refine indefinitely."
+      },
+      "model": {
+        "id": "deepseek-flash",
+        "slug": "deepseek-flash"
+      },
+      "status": "completed",
+      "createdAt": "2026-11-19T00:46:56.900Z",
+      "updatedAt": "2026-11-19T01:00:35.668Z",
+      "preparedAt": "2026-11-19T00:46:56.900Z",
+      "completedAt": "2026-11-19T01:00:35.668Z",
+      "runDirectory": "export/runs/sakura/deepseek-flash/2026-11-19T00-46-56-900Z",
+      "assets": {
+        "metadata": "metadata.json",
+        "preview": "preview.webp",
+        "html": "index.html"
+      },
+      "runner": {
+        "mode": "external",
+        "modelSource": "cloud",
+        "intendedRunner": "Pi",
+        "actualRunner": "Pi",
+        "backendLabel": "deepseek",
+        "model": "deepseek-flash",
+        "retries": 0
+      },
+      "capture": {
+        "preview": {
+          "status": "ready",
+          "capturedAt": "2026-11-19T01:00:35.668Z"
+        },
+        "video": {
+          "status": "ready",
+          "capturedAt": "2026-11-19T01:00:35.668Z",
+          "quality": {
+            "measuredFps": 60,
+            "minFps": 12,
+            "sampleMs": 1600,
+            "frames": 96,
+            "viewport": {
+              "width": 1600,
+              "height": 900
+            }
+          }
+        }
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "visual",
+      "runId": "2026-11-19T00-46-37-076Z",
+      "benchmark": {
+        "id": "sakura",
+        "kind": "visual",
+        "title": "Sakura Tree",
+        "description": "Dreamy Japanese cherry blossom tree animation with falling petals.",
+        "prompt": "Create a complete, self-contained HTML file for the request below. Write the file as `index.html` in the current working directory. Do not create any folders, do not infer a filesystem path, and do not print the HTML in chat. The HTML must include all CSS and JavaScript inline and must not depend on external network assets.\n\nAnimate a dreamy Japanese cherry blossom tree in full bloom during a gentle petal storm. Use dark, elegant lines for the trunk and branches with pink-white blossoms throughout, and have thousands of delicate petals fall continuously with realistic physics — subtle rotation, wind-curved paths, varied speeds, and occasional small gusts. Add a soft pastel sky gradient from light pink to lavender, distant misty mountains, and subtle sunlight from the top right. The scene should feel poetic and serene.\n\nCompose the subject centered and fully visible within the viewport. Keep rendering lightweight so the animation runs smoothly in real time and loops naturally. Use a full-page canvas and no external libraries. \n\nPLEASE MAKE SURE THE TREE IS SMALL & COMPACT, SO NO PART OF THE TREE OR THE LEAVES OR CANOPY LEAKS OUTSIDE THE SCREEN.\n\nAfter generating the HTML, review it with Playwright. Take a screenshot & short video and compare what you see against the scene described above. If the result doesn't match — missing elements, wrong composition, broken layout, or anything that looks off — identify the root cause and fix it with one decisive change, then re-check. Stop once the output is accurate and aesthetically pleasing. Keep it to a few steps; don't refine indefinitely."
+      },
+      "model": {
+        "id": "deepseek-v4.1-flash:1017",
+        "slug": "deepseek-v4-1-flash-1017-2e654ef3e1"
+      },
+      "status": "prepared",
+      "createdAt": "2026-11-19T00:46:37.076Z",
+      "updatedAt": "2026-11-19T00:46:37.076Z",
+      "preparedAt": "2026-11-19T00:46:37.076Z",
+      "runDirectory": "export/runs/sakura/deepseek-v4-1-flash-1017-2e654ef3e1/2026-11-19T00-46-37-076Z",
+      "assets": {
+        "metadata": "metadata.json",
+        "preview": "preview.webp",
+        "html": "index.html"
+      },
+      "runner": {
+        "mode": "external",
+        "modelSource": "cloud",
+        "intendedRunner": "Pi",
+        "actualRunner": "Pi",
+        "backendLabel": "ollama-cloud",
+        "model": "deepseek-v4.1-flash:1017",
+        "retries": 0
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "visual",
+      "runId": "2026-10-29T02-15-35-650Z",
+      "benchmark": {
+        "id": "sakura",
+        "kind": "visual",
+        "title": "Sakura Tree",
+        "description": "Dreamy Japanese cherry blossom tree animation with falling petals.",
+        "prompt": "Create a complete, self-contained HTML file for the request below. Write the file as `index.html` in the current working directory. Do not create any folders, do not infer a filesystem path, and do not print the HTML in chat. The HTML must include all CSS and JavaScript inline and must not depend on external network assets.\n\nAnimate a dreamy Japanese cherry blossom tree in full bloom during a gentle petal storm. Use dark, elegant lines for the trunk and branches with pink-white blossoms throughout, and have thousands of delicate petals fall continuously with realistic physics — subtle rotation, wind-curved paths, varied speeds, and occasional small gusts. Add a soft pastel sky gradient from light pink to lavender, distant misty mountains, and subtle sunlight from the top right. The scene should feel poetic and serene.\n\nCompose the subject centered and fully visible within the viewport. Keep rendering lightweight so the animation runs smoothly in real time and loops naturally. Use a full-page canvas and no external libraries. \n\nPLEASE MAKE SURE THE TREE IS SMALL & COMPACT, SO NO PART OF THE TREE OR THE LEAVES OR CANOPY LEAKS OUTSIDE THE SCREEN.\n\nAfter generating the HTML, review it with Playwright. Take a screenshot & short video and compare what you see against the scene described above. If the result doesn't match — missing elements, wrong composition, broken layout, or anything that looks off — identify the root cause and fix it with one decisive change, then re-check. Stop once the output is accurate and aesthetically pleasing. Keep it to a few steps; don't refine indefinitely."
+      },
+      "model": {
+        "id": "anthropic/claude-sonnet-5.5",
+        "slug": "anthropic-claude-sonnet-5-5-3215ce67cc"
+      },
+      "status": "completed",
+      "createdAt": "2026-10-29T02:15:35.650Z",
+      "updatedAt": "2026-10-29T04:02:13.428Z",
+      "preparedAt": "2026-10-29T02:15:35.650Z",
+      "completedAt": "2026-10-29T04:02:13.428Z",
+      "runDirectory": "export/runs/sakura/anthropic-claude-sonnet-5-5-3215ce67cc/2026-10-29T02-15-35-650Z",
+      "assets": {
+        "metadata": "metadata.json",
+        "preview": "preview.webp",
+        "html": "index.html"
+      },
+      "runner": {
+        "mode": "external",
+        "modelSource": "cloud",
+        "intendedRunner": "Pi",
+        "actualRunner": "Pi",
+        "backendLabel": "openrouter",
+        "model": "anthropic/claude-sonnet-5.5",
+        "retries": 0
+      },
+      "capture": {
+        "preview": {
+          "status": "ready",
+          "capturedAt": "2026-10-29T04:02:13.428Z"
+        },
+        "video": {
+          "status": "ready",
+          "capturedAt": "2026-10-29T04:02:13.428Z",
+          "quality": {
+            "measuredFps": 60,
+            "minFps": 12,
+            "sampleMs": 1617,
+            "frames": 97,
+            "viewport": {
+              "width": 1600,
+              "height": 900
+            }
+          }
+        }
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "visual",
+      "runId": "2026-10-28T05-35-43-957Z",
+      "benchmark": {
+        "id": "sakura",
+        "kind": "visual",
+        "title": "Sakura Tree",
+        "description": "Dreamy Japanese cherry blossom tree animation with falling petals.",
+        "prompt": "Create a complete, self-contained HTML file for the request below. Write the file as `index.html` in the current working directory. Do not create any folders, do not infer a filesystem path, and do not print the HTML in chat. The HTML must include all CSS and JavaScript inline and must not depend on external network assets.\n\nAnimate a dreamy Japanese cherry blossom tree in full bloom during a gentle petal storm. Use dark, elegant lines for the trunk and branches with pink-white blossoms throughout, and have thousands of delicate petals fall continuously with realistic physics — subtle rotation, wind-curved paths, varied speeds, and occasional small gusts. Add a soft pastel sky gradient from light pink to lavender, distant misty mountains, and subtle sunlight from the top right. The scene should feel poetic and serene.\n\nCompose the subject centered and fully visible within the viewport. Keep rendering lightweight so the animation runs smoothly in real time and loops naturally. Use a full-page canvas and no external libraries. \n\nPLEASE MAKE SURE THE TREE IS SMALL & COMPACT, SO NO PART OF THE TREE OR THE LEAVES OR CANOPY LEAKS OUTSIDE THE SCREEN.\n\nAfter generating the HTML, review it with Playwright. Take a screenshot & short video and compare what you see against the scene described above. If the result doesn't match — missing elements, wrong composition, broken layout, or anything that looks off — identify the root cause and fix it with one decisive change, then re-check. Stop once the output is accurate and aesthetically pleasing. Keep it to a few steps; don't refine indefinitely."
+      },
+      "model": {
+        "id": "anthropic/claude-haiku-5.5",
+        "slug": "anthropic-claude-haiku-5-5-a3fa969e9a"
+      },
+      "status": "completed",
+      "createdAt": "2026-10-28T05:35:43.957Z",
+      "updatedAt": "2026-10-29T02:15:07.926Z",
+      "preparedAt": "2026-10-28T05:35:43.957Z",
+      "completedAt": "2026-10-29T02:15:07.926Z",
+      "runDirectory": "export/runs/sakura/anthropic-claude-haiku-5-5-a3fa969e9a/2026-10-28T05-35-43-957Z",
+      "assets": {
+        "metadata": "metadata.json",
+        "preview": "preview.webp",
+        "html": "index.html"
+      },
+      "runner": {
+        "mode": "external",
+        "modelSource": "cloud",
+        "intendedRunner": "Pi",
+        "actualRunner": "Pi",
+        "backendLabel": "openrouter",
+        "model": "anthropic/claude-haiku-5.5",
+        "retries": 0
+      },
+      "capture": {
+        "preview": {
+          "status": "ready",
+          "capturedAt": "2026-10-29T02:15:07.926Z"
+        },
+        "video": {
+          "status": "ready",
+          "capturedAt": "2026-10-29T02:15:07.926Z",
+          "quality": {
+            "measuredFps": 60,
+            "minFps": 12,
+            "sampleMs": 1600,
+            "frames": 96,
+            "viewport": {
+              "width": 1600,
+              "height": 900
+            }
+          }
+        }
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "kind": "visual",
       "runId": "2026-10-17T23-18-37-645Z",
       "benchmark": {
         "id": "sunset-ocean-study",
@@ -69,8 +1058,8 @@
       "runDirectory": "export/runs/sunset-ocean-study/deepseek-flash/2026-10-17T23-18-37-645Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -125,8 +1114,8 @@
       "runDirectory": "export/runs/solar-system/deepseek-flash/2026-10-17T23-11-19-989Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -181,8 +1170,8 @@
       "runDirectory": "export/runs/snow-globe-village/deepseek-flash/2026-10-17T22-30-26-747Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -237,8 +1226,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/deepseek-flash/2026-10-17T22-03-47-923Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -293,8 +1282,8 @@
       "runDirectory": "export/runs/sakura/deepseek-flash/2026-10-17T19-08-19-621Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -350,8 +1339,8 @@
       "runDirectory": "export/runs/sakura/nvidia-nemotron-3-5-lightning-free-1a129597b1/2026-10-16T07-20-45-224Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -407,8 +1396,8 @@
       "runDirectory": "export/runs/sakura/muse-spark-open/2026-10-16T04-29-56-057Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -463,8 +1452,8 @@
       "runDirectory": "export/runs/sunset-ocean-study/xiaomi-mimo-v2-6-pro-dabee5e3d8/2026-10-15T03-55-29-844Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -519,8 +1508,8 @@
       "runDirectory": "export/runs/solar-system/xiaomi-mimo-v2-6-pro-dabee5e3d8/2026-10-15T03-32-35-262Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -575,8 +1564,8 @@
       "runDirectory": "export/runs/snow-globe-village/xiaomi-mimo-v2-6-pro-dabee5e3d8/2026-10-14T05-30-28-616Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -631,8 +1620,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/xiaomi-mimo-v2-6-pro-dabee5e3d8/2026-10-14T05-19-00-665Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -687,8 +1676,8 @@
       "runDirectory": "export/runs/sakura/xiaomi-mimo-v2-6-pro-dabee5e3d8/2026-10-14T04-06-59-047Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -743,8 +1732,8 @@
       "runDirectory": "export/runs/sunset-ocean-study/mistral-large-4/2026-10-10T19-39-04-099Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -799,8 +1788,8 @@
       "runDirectory": "export/runs/solar-system/mistral-large-4/2026-10-10T19-05-12-944Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -855,8 +1844,8 @@
       "runDirectory": "export/runs/snow-globe-village/mistral-large-4/2026-10-10T06-32-47-146Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -911,8 +1900,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/mistral-large-4/2026-10-10T06-26-51-404Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -967,8 +1956,8 @@
       "runDirectory": "export/runs/sakura/mistral-large-4/2026-10-10T06-14-40-441Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -1023,8 +2012,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/grok-4-7-459415a966/2026-09-27T16-10-09-602Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -1078,7 +2067,8 @@
       "runDirectory": "export/runs/sakura/grok-4-7-459415a966/2026-09-27T11-17-39-298Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -1113,8 +2103,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/qwen3-8-27b-oq4e-mtp-52bc50e9aa/2026-09-25T08-14-09-095Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -1169,8 +2159,8 @@
       "runDirectory": "export/runs/sakura/qwen3-8-27b-oq4e-mtp-52bc50e9aa/2026-09-25T07-48-27-849Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -1225,8 +2215,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/gpt-6-sol/2026-09-24T07-02-54-296Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -1281,8 +2271,8 @@
       "runDirectory": "export/runs/sakura/gpt-6-sol/2026-09-24T06-56-35-171Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -1337,8 +2327,8 @@
       "runDirectory": "export/runs/sunset-ocean-study/gpt-5-6-luna-e33230db3d/2026-09-23T11-31-55-960Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -1393,8 +2383,8 @@
       "runDirectory": "export/runs/sakura/gpt-5-6-luna-e33230db3d/2026-09-23T11-15-19-917Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -1449,8 +2439,8 @@
       "runDirectory": "export/runs/solar-system/gpt-5-6-sol-419255f2bb/2026-09-20T17-33-41-125Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -1505,8 +2495,8 @@
       "runDirectory": "export/runs/snow-globe-village/gpt-5-6-sol-419255f2bb/2026-09-20T17-27-39-493Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -1561,8 +2551,8 @@
       "runDirectory": "export/runs/sakura/gpt-5-6-sol-419255f2bb/2026-09-20T17-25-13-976Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -1617,8 +2607,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/gpt-5-6-sol-419255f2bb/2026-09-20T17-23-31-283Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -1673,8 +2663,8 @@
       "runDirectory": "export/runs/sunset-ocean-study/gpt-5-6-sol-419255f2bb/2026-09-20T17-22-07-800Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -1729,8 +2719,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/gpt-6-astra/2026-09-20T17-04-35-524Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -1785,8 +2775,8 @@
       "runDirectory": "export/runs/snow-globe-village/gpt-6-astra/2026-09-20T17-04-46-962Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -1841,8 +2831,8 @@
       "runDirectory": "export/runs/solar-system/gpt-6-astra/2026-09-20T17-04-57-301Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -1897,8 +2887,8 @@
       "runDirectory": "export/runs/sunset-ocean-study/gpt-6-astra/2026-09-20T17-05-07-394Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -1953,8 +2943,8 @@
       "runDirectory": "export/runs/sakura/longcat-2-0-9fce892078/2026-09-17T16-52-59-954Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -2009,8 +2999,8 @@
       "runDirectory": "export/runs/sakura/gpt-6-astra/2026-09-20T15-41-34-920Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -2065,8 +3055,8 @@
       "runDirectory": "export/runs/sakura/mimo-v2-5-pro-1e97f17a0a/2026-09-17T16-53-26-767Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -2121,8 +3111,8 @@
       "runDirectory": "export/runs/sakura/omen-alpha/2026-09-17T16-51-33-889Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -2177,8 +3167,8 @@
       "runDirectory": "export/runs/sakura/qwen3-8-max-bc33b81a67/2026-09-17T16-32-50-906Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -2233,8 +3223,8 @@
       "runDirectory": "export/runs/sakura/qwen3-8-flash-da666201ed/2026-09-17T16-29-39-858Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -2289,8 +3279,8 @@
       "runDirectory": "export/runs/sakura/glm-5-3-flash-0d8724178b/2026-09-17T15-54-12-567Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -2345,8 +3335,8 @@
       "runDirectory": "export/runs/snow-globe-village/qwen3-8-27b-oq4e-mtp-52bc50e9aa/2026-09-16T15-35-17-438Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -2401,8 +3391,8 @@
       "runDirectory": "export/runs/sunset-ocean-study/hy4-preview/2026-09-14T18-09-41-485Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -2457,8 +3447,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/hy4-preview/2026-09-14T17-55-14-032Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -2513,8 +3503,8 @@
       "runDirectory": "export/runs/sakura/k3-256k/2026-09-14T17-42-56-478Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -2569,8 +3559,8 @@
       "runDirectory": "export/runs/sakura/google-gemma-4-31b-it-9c37d7121c/2026-09-14T17-14-43-337Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -2625,8 +3615,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/deepseek-flash/2026-09-14T13-50-35-008Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -2681,8 +3671,8 @@
       "runDirectory": "export/runs/snow-globe-village/deepseek-flash/2026-09-14T13-45-48-010Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -2737,8 +3727,8 @@
       "runDirectory": "export/runs/sunset-ocean-study/minimax-m3/2026-09-14T09-27-57-677Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -2793,8 +3783,8 @@
       "runDirectory": "export/runs/sakura/hy4-preview/2026-09-14T08-33-25-861Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -2849,8 +3839,8 @@
       "runDirectory": "export/runs/sakura/glm-5-3-9691a990ed/2026-09-14T08-23-44-632Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -2905,8 +3895,8 @@
       "runDirectory": "export/runs/sakura/deepseek-flash/2026-09-14T07-13-55-856Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -2963,8 +3953,8 @@
       "runDirectory": "export/runs/sakura/unsloth-qwen3-6-35b-a3b-ud-q4-k-m-9139e865d1/2026-09-06T03-27-43-597Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -3026,8 +4016,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/qwen3-5-9b-mtplx-optimized-speed-e6d91d4471/2026-09-05T18-17-02-416Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -3088,8 +4078,8 @@
       "runDirectory": "export/runs/solar-system/qwen3-8-27b-4bit-91e38dfc00/2026-08-24T06-15-36-442Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -3144,8 +4134,8 @@
       "runDirectory": "export/runs/snow-globe-village/qwen3-8-27b-4bit-91e38dfc00/2026-08-24T05-37-13-914Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -3200,8 +4190,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/qwen3-8-27b-4bit-91e38dfc00/2026-08-24T05-21-36-185Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -3256,8 +4246,8 @@
       "runDirectory": "export/runs/sakura/qwen3-8-27b-4bit-91e38dfc00/2026-08-24T03-34-31-148Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -3312,8 +4302,8 @@
       "runDirectory": "export/runs/sunset-ocean-study/qwen3-8-27b-4bit-91e38dfc00/2026-08-24T03-03-14-625Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -3368,8 +4358,8 @@
       "runDirectory": "export/runs/sunset-ocean-study/qwen3-8-27b-4bit-91e38dfc00/2026-08-24T01-10-59-544Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -3424,8 +4414,8 @@
       "runDirectory": "export/runs/snow-globe-village/qwen3-8-27b-4bit-91e38dfc00/2026-08-23T23-44-36-054Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -3480,8 +4470,8 @@
       "runDirectory": "export/runs/snow-globe-village/qwen3-8-27b-4bit-91e38dfc00/2026-08-23T19-06-29-070Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -3536,8 +4526,8 @@
       "runDirectory": "export/runs/sunset-ocean-study/qwen3-8-27b-mlx-e7837ee6af/2026-08-20T01-54-40-560Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -3592,8 +4582,8 @@
       "runDirectory": "export/runs/solar-system/qwen3-8-27b-mlx-e7837ee6af/2026-08-20T01-21-15-774Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -3648,8 +4638,8 @@
       "runDirectory": "export/runs/snow-globe-village/unsloth-qwen3-8-27b-q4-k-s-f291f924ad/2026-08-19T12-24-14-766Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -3704,8 +4694,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/qwen3-8-27b-mlx-e7837ee6af/2026-08-19T01-41-18-345Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -3760,8 +4750,8 @@
       "runDirectory": "export/runs/sakura/qwen3-8-27b-mlx-e7837ee6af/2026-08-18T06-07-43-370Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -3816,8 +4806,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/qwopus3-6-35b-a3b-coder-oq4-mtp-620e4e2fb7/2026-07-04T20-33-42-756Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -3878,8 +4868,8 @@
       "runDirectory": "export/runs/sakura/qwopus3-6-35b-a3b-coder-oq4-mtp-620e4e2fb7/2026-07-04T20-18-55-586Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -3940,8 +4930,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/unsloth-gemma-4-26b-a4b-it-qat-ud-q4-k-xl-ef99f6caf8/2026-07-03T06-29-38-168Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -4002,8 +4992,8 @@
       "runDirectory": "export/runs/sakura/unsloth-gemma-4-26b-a4b-it-qat-ud-q4-k-xl-ef99f6caf8/2026-07-03T06-24-17-461Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -4064,8 +5054,8 @@
       "runDirectory": "export/runs/sakura/unsloth-gemma-4-26b-a4b-it-qat-ud-q4-k-xl-ef99f6caf8/2026-07-03T06-06-27-014Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -4126,8 +5116,8 @@
       "runDirectory": "export/runs/sakura/unsloth-gemma-4-26b-a4b-it-qat-ud-q4-k-xl-ef99f6caf8/2026-07-03T05-56-47-293Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -4188,8 +5178,8 @@
       "runDirectory": "export/runs/sakura/qwen3-6-27b-q4-k-s-ef84f1fd2b/2026-07-03T02-28-36-471Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -4250,8 +5240,8 @@
       "runDirectory": "export/runs/snow-globe-village/qwen3-6-35b-a3b-optiq-4bit-df902d2bed/2026-07-02T07-21-06-969Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -4312,8 +5302,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/qwen3-6-35b-a3b-optiq-4bit-df902d2bed/2026-07-02T07-14-47-230Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -4374,8 +5364,8 @@
       "runDirectory": "export/runs/sakura/qwen3-6-27b-mtplx-optimized-speed-f08860801f/2026-07-02T05-20-33-990Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -4436,8 +5426,8 @@
       "runDirectory": "export/runs/sakura/mlx-community-qwen-3-6-35b-a3b-optiq-38cb78f110/2026-07-01T04-56-34-050Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -4498,8 +5488,8 @@
       "runDirectory": "export/runs/sakura/mlx-community-qwen-3-6-35b-a3b-optiq-38cb78f110/2026-07-01T04-22-15-885Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -4560,8 +5550,8 @@
       "runDirectory": "export/runs/sakura/mlx-community-qwen-3-6-35b-a3b-optiq-38cb78f110/2026-07-01T03-45-58-851Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -4622,8 +5612,8 @@
       "runDirectory": "export/runs/sakura/qwen3-6-35b-a3b-optiq-4bit-df902d2bed/2026-07-01T03-39-45-955Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -4684,8 +5674,8 @@
       "runDirectory": "export/runs/snow-globe-village/gemma-4-12b-it-qat-q4-0-677993dbfd/2026-06-28T17-05-06-313Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -4746,8 +5736,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/gemma-4-12b-it-qat-q4-0-677993dbfd/2026-06-28T16-23-07-629Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -4808,8 +5798,8 @@
       "runDirectory": "export/runs/sakura/qwopus3-6-27b-coder-compat-mtp-q4-k-m-8d0be1ede9/2026-06-27T04-25-52-503Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -4870,8 +5860,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/ornith-1-0-35b-q4-k-m-d543f54b81/2026-06-26T04-45-02-159Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -4932,8 +5922,8 @@
       "runDirectory": "export/runs/sakura/ornith-1-0-35b-q4-k-m-d543f54b81/2026-06-26T04-10-33-755Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -4994,8 +5984,8 @@
       "runDirectory": "export/runs/sakura/gemma-4-26b-a4b-it-qat-mlx-4bit/2026-06-25T14-21-10-014Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -5056,8 +6046,8 @@
       "runDirectory": "export/runs/solar-system/gemma-4-26b-a4b-it-qat-mlx-4bit/2026-06-25T05-57-52-369Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -5118,8 +6108,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/qwen3-6-35b-a3b-optiq-4bit-df902d2bed/2026-06-25T05-38-48-580Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -5180,8 +6170,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/gemma-4-26b-a4b-it-qat-mlx-4bit/2026-06-25T05-32-32-925Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -5242,8 +6232,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/qwen3-6-35b-a3b-ud-q4-k-s-b31c5d18a4/2026-06-24T22-45-58-400Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -5304,8 +6294,8 @@
       "runDirectory": "export/runs/sakura/qwen3-6-35b-a3b-ud-q4-k-s-b31c5d18a4/2026-06-24T22-38-15-473Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -5366,8 +6356,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/qwen3-6-35b-a3b-optiq-4bit-df902d2bed/2026-06-24T21-04-56-163Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -5428,8 +6418,8 @@
       "runDirectory": "export/runs/sakura/qwen3-6-35b-a3b-ud-q4-k-s-b31c5d18a4/2026-06-23T03-28-37-466Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -5490,8 +6480,8 @@
       "runDirectory": "export/runs/sakura/qwen3-6-35b-a3b-optiq-4bit-df902d2bed/2026-06-23T02-44-15-868Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -5552,8 +6542,8 @@
       "runDirectory": "export/runs/sakura/qwen3-6-27b-mtplx-optimized-speed-f08860801f/2026-06-23T02-23-56-606Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -5614,8 +6604,8 @@
       "runDirectory": "export/runs/sakura/qwen3-6-35b-a3b-uncensored-hauhaucs-aggressive-q4-k-m-79a5978fde/2026-06-21T06-07-43-824Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -5676,8 +6666,8 @@
       "runDirectory": "export/runs/sakura/qwen3-5-9b-uncensored-hauhaucs-aggressive-q8-0-0f1f89b229/2026-06-20T19-21-03-587Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -5738,8 +6728,8 @@
       "runDirectory": "export/runs/sakura/kimi-k2-7-875329b3f3/2026-06-20T06-57-07-983Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "manual",
@@ -5793,8 +6783,8 @@
       "runDirectory": "export/runs/snow-globe-village/kimi-k2-7-875329b3f3/2026-06-20T06-51-40-669Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "manual",
@@ -5848,8 +6838,8 @@
       "runDirectory": "export/runs/snow-globe-village/qwen3-6-35b-a3b-optiq-4bit-df902d2bed/2026-06-20T06-40-39-561Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -5910,8 +6900,8 @@
       "runDirectory": "export/runs/snow-globe-village/qwen3-6-35b-a3b-ud-mlx-4bit-42cea9e4cc/2026-06-20T06-34-05-099Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -5972,8 +6962,8 @@
       "runDirectory": "export/runs/snow-globe-village/qwen3-6-27b-mtplx-optimized-speed-f08860801f/2026-06-20T06-01-28-613Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -6034,8 +7024,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/gemma-4-26b-a4b-it-qat-ud-q4-k-xl-66aa09c38f/2026-06-19T17-14-19-029Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -6096,8 +7086,8 @@
       "runDirectory": "export/runs/sakura/qwen3-6-35b-a3b-optiq-4bit-df902d2bed/2026-06-18T04-32-49-319Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -6158,8 +7148,8 @@
       "runDirectory": "export/runs/sakura/qwen3-6-27b-mtplx-optimized-speed-f08860801f/2026-06-18T03-11-53-986Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -6220,8 +7210,8 @@
       "runDirectory": "export/runs/sakura/qwen3-6-27b-mtplx-optimized-speed-f08860801f/2026-06-18T01-30-17-432Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -6282,8 +7272,8 @@
       "runDirectory": "export/runs/sunset-ocean-study/glm-5-2-3f33ea66ae/2026-06-17T05-46-15-372Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "manual",
@@ -6337,8 +7327,8 @@
       "runDirectory": "export/runs/solar-system/glm-5-2-3f33ea66ae/2026-06-17T04-58-23-917Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "manual",
@@ -6392,8 +7382,8 @@
       "runDirectory": "export/runs/snow-globe-village/glm-5-2-3f33ea66ae/2026-06-17T04-30-59-926Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "manual",
@@ -6447,8 +7437,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/glm-5-2-3f33ea66ae/2026-06-17T04-08-55-528Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "manual",
@@ -6502,8 +7492,8 @@
       "runDirectory": "export/runs/sakura/glm-5-2-3f33ea66ae/2026-06-17T01-59-09-967Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "manual",
@@ -6557,8 +7547,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/qwen3-5-9b-q4-k-m-56feaf4c70/2026-06-16T05-24-00-262Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -6619,8 +7609,8 @@
       "runDirectory": "export/runs/snow-globe-village/qwen3-6-35b-a3b-optiq-4bit-df902d2bed/2026-06-16T05-16-35-302Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -6681,8 +7671,8 @@
       "runDirectory": "export/runs/sakura/gemma-4-26b-a4b-it-ud-q3-k-m-04d0d0544d/2026-06-16T04-37-32-563Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -6743,8 +7733,8 @@
       "runDirectory": "export/runs/snow-globe-village/qwen3-6-35b-a3b-ud-mlx-4bit-42cea9e4cc/2026-06-16T04-56-59-890Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -6805,8 +7795,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/qwen3-6-35b-a3b-ud-mlx-4bit-42cea9e4cc/2026-06-16T04-28-18-519Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -6867,8 +7857,8 @@
       "runDirectory": "export/runs/sakura/qwen3-6-35b-a3b-optiq-4bit-df902d2bed/2026-06-16T03-35-19-013Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -6929,8 +7919,8 @@
       "runDirectory": "export/runs/sakura/qwen3-6-35b-a3b-ud-mlx-4bit-42cea9e4cc/2026-06-16T03-08-19-664Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -6991,8 +7981,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/qwen3-6-35b-a3b-ud-mlx-4bit-42cea9e4cc/2026-06-16T02-52-46-693Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -7053,8 +8043,8 @@
       "runDirectory": "export/runs/sakura/qwen3-6-35b-a3b-ud-mlx-4bit-42cea9e4cc/2026-06-16T02-36-00-363Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -7115,8 +8105,8 @@
       "runDirectory": "export/runs/sakura/qwen3-6-35b-a3b-optiq-4bit-df902d2bed/2026-06-16T02-17-19-026Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -7176,8 +8166,8 @@
       "runDirectory": "export/runs/sunset-ocean-study/qwopus3-6-35b-a3b-v1-q5-k-m-4346a287b3/2026-06-16T00-18-01-709Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -7237,8 +8227,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/ministral-3-14b-reasoning-2512-q8-0-47e7e73b22/2026-06-15T23-32-59-230Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -7298,8 +8288,8 @@
       "runDirectory": "export/runs/sakura/qwopus3-6-35b-a3b-v1-gguf-2779604455/2026-06-15T14-25-19-356Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -7359,8 +8349,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/qwen3-6-35b-a3b-ud-q4-k-xl-7a6bf09482/2026-06-15T04-20-01-828Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -7420,8 +8410,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/qwopus3-6-35b-a3b-v1-q4-k-s-93de8463b5/2026-06-15T03-43-16-268Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -7481,8 +8471,8 @@
       "runDirectory": "export/runs/snow-globe-village/gemma-4-26b-a4b-it-qat-ud-q4-k-xl-66aa09c38f/2026-06-15T03-33-09-177Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -7542,8 +8532,8 @@
       "runDirectory": "export/runs/snow-globe-village/gemma-4-26b-a4b-it-qat-ud-q4-k-xl-66aa09c38f/2026-06-15T00-36-09-681Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -7603,8 +8593,8 @@
       "runDirectory": "export/runs/sunset-ocean-study/gemma-4-26b-a4b-it-qat-ud-q4-k-xl-66aa09c38f/2026-06-15T00-16-23-223Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -7664,8 +8654,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/gemma-4-26b-a4b-it-ud-q3-k-m-04d0d0544d/2026-06-13T21-44-21-937Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -7725,8 +8715,8 @@
       "runDirectory": "export/runs/snow-globe-village/qwen3-6-35b-a3b-ud-q4-k-xl-7a6bf09482/2026-06-13T21-41-08-390Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -7786,8 +8776,8 @@
       "runDirectory": "export/runs/snow-globe-village/gemma-4-26b-a4b-it-qat-ud-q4-k-xl-66aa09c38f/2026-06-13T21-27-26-625Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -7847,8 +8837,8 @@
       "runDirectory": "export/runs/snow-globe-village/gemma4-e4b-4c3ca7ee04/2026-06-13T21-14-57-939Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -7908,8 +8898,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/qwopus3-6-35b-a3b-v1-q4-k-s-93de8463b5/2026-06-13T05-24-58-998Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -7963,8 +8953,8 @@
       "runDirectory": "export/runs/sakura/gemma-4-26b-a4b-it-qat-ud-q4-k-xl-66aa09c38f/2026-06-13T03-36-02-582Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -8018,8 +9008,8 @@
       "runDirectory": "export/runs/sakura/qwopus3-6-35b-a3b-v1-q4-k-s-93de8463b5/2026-06-13T03-31-25-602Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -8073,8 +9063,8 @@
       "runDirectory": "export/runs/sakura/qwen3-6-35b-a3b-ud-q4-k-xl-7a6bf09482/2026-06-12T08-14-33-104Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -8128,8 +9118,8 @@
       "runDirectory": "export/runs/solar-system/gemma-4-26b-a4b-it-qat-ud-q4-k-xl-66aa09c38f/2026-06-12T08-05-05-003Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -8183,8 +9173,8 @@
       "runDirectory": "export/runs/snow-globe-village/gemma-4-26b-a4b-it-qat-ud-q4-k-xl-66aa09c38f/2026-06-12T07-39-35-637Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -8238,8 +9228,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/gemma-4-26b-a4b-it-qat-ud-q4-k-xl-66aa09c38f/2026-06-12T07-31-42-326Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -8293,8 +9283,8 @@
       "runDirectory": "export/runs/sakura/gemma-4-26b-a4b-it-qat-ud-q4-k-xl-66aa09c38f/2026-06-12T07-20-24-663Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -8348,8 +9338,8 @@
       "runDirectory": "export/runs/sakura/gemma-4-12b-it-8bit/2026-06-11T14-53-52-118Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -8403,8 +9393,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/gemma-4-12b-it-8bit/2026-06-11T14-40-02-627Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -8458,8 +9448,8 @@
       "runDirectory": "export/runs/sakura/qwen3-6-35b-a3b-ud-q4-k-s-b31c5d18a4/2026-06-11T06-06-47-421Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -8513,8 +9503,8 @@
       "runDirectory": "export/runs/sakura/gemma-4-12b-it-gguf/2026-06-05T05-10-50-595Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -8568,8 +9558,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/gemma-4-12b-it-gguf/2026-06-05T04-26-08-179Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -8623,8 +9613,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/qwen3-6-35b-a3b-uncensored-hauhaucs-aggressive-cbf05e65ee/2026-05-30T04-17-59-111Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -8678,8 +9668,8 @@
       "runDirectory": "export/runs/sakura/deepseek-v4-flash-0904b2f2b0/2026-05-24T05-39-49-164Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -8733,8 +9723,8 @@
       "runDirectory": "export/runs/sunset-ocean-study/deepseek-v4-flash-0904b2f2b0/2026-05-24T05-41-27-382Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -8788,8 +9778,8 @@
       "runDirectory": "export/runs/solar-system/deepseek-v4-flash-0904b2f2b0/2026-05-24T05-41-05-582Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -8843,8 +9833,8 @@
       "runDirectory": "export/runs/snow-globe-village/deepseek-v4-flash-0904b2f2b0/2026-05-24T05-40-11-358Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -8898,8 +9888,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/deepseek-v4-flash-0904b2f2b0/2026-05-24T05-39-12-827Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -8953,8 +9943,8 @@
       "runDirectory": "export/runs/sakura/deepseek-v4-pro-07da6efe77/2026-05-23T08-10-01-101Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -9008,8 +9998,8 @@
       "runDirectory": "export/runs/sunset-ocean-study/deepseek-v4-pro-07da6efe77/2026-05-23T08-11-04-960Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -9063,8 +10053,8 @@
       "runDirectory": "export/runs/snow-globe-village/deepseek-v4-pro-07da6efe77/2026-05-23T08-10-25-236Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -9118,8 +10108,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/deepseek-v4-pro-07da6efe77/2026-05-23T08-09-17-067Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -9173,8 +10163,8 @@
       "runDirectory": "export/runs/solar-system/deepseek-v4-pro-07da6efe77/2026-05-23T08-10-46-459Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -9228,8 +10218,8 @@
       "runDirectory": "export/runs/snow-globe-village/minimax-m2-7-cf22398267/2026-05-18T15-22-54-283Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -9283,8 +10273,8 @@
       "runDirectory": "export/runs/sakura/minimax-m2-7-cf22398267/2026-05-18T08-25-10-131Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -9338,8 +10328,8 @@
       "runDirectory": "export/runs/solar-system/minimax-m2-7-cf22398267/2026-05-18T15-23-46-994Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -9393,8 +10383,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/minimax-m2-7-cf22398267/2026-05-18T15-22-17-892Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -9448,8 +10438,8 @@
       "runDirectory": "export/runs/sunset-ocean-study/glm-5-1-86c2a86a7f/2026-05-18T08-55-46-034Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -9503,8 +10493,8 @@
       "runDirectory": "export/runs/snow-globe-village/glm-5-1-86c2a86a7f/2026-05-18T08-43-08-635Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -9558,8 +10548,8 @@
       "runDirectory": "export/runs/solar-system/glm-5-1-86c2a86a7f/2026-05-18T08-44-29-319Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -9613,8 +10603,8 @@
       "runDirectory": "export/runs/sakura/kimi-k2-6-2a36290594/2026-05-18T08-24-00-234Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -9668,8 +10658,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/glm-5-1-86c2a86a7f/2026-05-18T08-34-59-821Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -9723,8 +10713,8 @@
       "runDirectory": "export/runs/sakura/glm-5-1-86c2a86a7f/2026-05-18T08-17-49-160Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -9778,8 +10768,8 @@
       "runDirectory": "export/runs/sakura/qwen3-6-35b-a3b-mtp-8a33bb4733/2026-05-18T07-42-04-595Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -9833,8 +10823,8 @@
       "runDirectory": "export/runs/snow-globe-village/qwen3-6-27b-mtp-1157debd8e/2026-05-15T06-02-06-424Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -9888,8 +10878,8 @@
       "runDirectory": "export/runs/snow-globe-village/qwen3-6-35b-a3b-mtp-8a33bb4733/2026-05-16T18-53-07-261Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -9943,8 +10933,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/qwen3-6-35b-a3b-mtp-8a33bb4733/2026-05-16T18-33-50-356Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -9998,8 +10988,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/gpt-5-5-ffc50c7066/2026-05-15T05-45-10-870Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -10053,8 +11043,8 @@
       "runDirectory": "export/runs/snow-globe-village/gpt-5-5-ffc50c7066/2026-05-15T05-51-46-232Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -10108,8 +11098,8 @@
       "runDirectory": "export/runs/sunset-ocean-study/gpt-5-5-ffc50c7066/2026-05-15T05-51-20-263Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -10163,8 +11153,8 @@
       "runDirectory": "export/runs/solar-system/gpt-5-5-ffc50c7066/2026-05-15T05-50-13-346Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -10218,8 +11208,8 @@
       "runDirectory": "export/runs/sakura/gpt-5-5-ffc50c7066/2026-05-15T05-40-13-448Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -10273,8 +11263,8 @@
       "runDirectory": "export/runs/solar-system/qwen3-6-27b-mtp-1157debd8e/2026-05-14T15-37-00-374Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -10328,8 +11318,8 @@
       "runDirectory": "export/runs/snow-globe-village/gemma-4-26b-a4b-it/2026-05-15T03-38-58-647Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -10383,8 +11373,8 @@
       "runDirectory": "export/runs/snow-globe-village/qwen3-6-35b-a3b-mtp-8a33bb4733/2026-05-15T04-30-17-892Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -10438,8 +11428,8 @@
       "runDirectory": "export/runs/sunset-ocean-study/qwen3-6-27b-mtp-1157debd8e/2026-05-14T06-38-33-781Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -10493,8 +11483,8 @@
       "runDirectory": "export/runs/sakura/qwen3-6-27b-mtp-1157debd8e/2026-05-14T14-59-44-524Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -10548,8 +11538,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/qwen3-6-27b-mtp-1157debd8e/2026-05-14T15-15-25-457Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -10603,8 +11593,8 @@
       "runDirectory": "export/runs/sunset-ocean-study/gemma-4-31b-it-4bit/2026-05-13T15-19-47-366Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -10657,8 +11647,8 @@
       "runDirectory": "export/runs/sakura/qwen3-6-35b-a3b-d371aa3160/2026-05-09T04-45-13-227Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -10709,8 +11699,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/google-gemma-4-26b-a4b-166a091ef8/2026-05-09T06-30-30-089Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -10761,8 +11751,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/qwen3-6-35b-a3b-d371aa3160/2026-05-09T04-02-58-588Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -10813,8 +11803,8 @@
       "runDirectory": "export/runs/sunset-ocean-study/google-gemma-4-26b-a4b-166a091ef8/2026-05-09T07-33-28-507Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -10865,8 +11855,8 @@
       "runDirectory": "export/runs/sunset-ocean-study/qwen3-6-35b-a3b-d371aa3160/2026-05-09T05-20-36-090Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -10917,8 +11907,8 @@
       "runDirectory": "export/runs/solar-system/qwen3-6-35b-a3b-d371aa3160/2026-05-09T05-01-00-191Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -10969,8 +11959,8 @@
       "runDirectory": "export/runs/solar-system/google-gemma-4-26b-a4b-166a091ef8/2026-05-09T07-42-19-897Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -11021,8 +12011,8 @@
       "runDirectory": "export/runs/sakura/google-gemma-4-26b-a4b-166a091ef8/2026-05-09T07-08-59-089Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -11074,8 +12064,8 @@
       "runDirectory": "export/runs/solar-system/qwen3-6-27b-4bit-5854adbd00/2026-05-13T03-42-34-629Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -11129,8 +12119,8 @@
       "runDirectory": "export/runs/sakura/qwen3-6-27b-4bit-5854adbd00/2026-05-12T16-01-07-957Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -11184,8 +12174,8 @@
       "runDirectory": "export/runs/sunset-ocean-study/qwen3-6-27b-4bit-5854adbd00/2026-05-12T14-37-32-896Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -11239,8 +12229,8 @@
       "runDirectory": "export/runs/macro-wildflower-meadow/qwen3-6-27b-4bit-5854adbd00/2026-05-13T05-12-27-263Z",
       "assets": {
         "metadata": "metadata.json",
-        "preview": "preview.png",
-        "videoMp4": "preview.mp4"
+        "preview": "preview.webp",
+        "html": "index.html"
       },
       "runner": {
         "mode": "external",
@@ -11273,7 +12263,7 @@
     }
   ],
   "machineProfile": {
-    "collectedAt": "2026-10-18T15:40:56.072Z",
+    "collectedAt": "2026-12-10T12:29:59.883Z",
     "platform": {
       "node": "v26.3.0",
       "platform": "darwin",
@@ -11281,9 +12271,9 @@
     },
     "os": {
       "type": "Darwin",
-      "release": "27.2.0",
+      "release": "27.3.0",
       "hostname": "Eeshans-MacBook-Pro-31.local",
-      "uptimeSeconds": 141901
+      "uptimeSeconds": 88047
     },
     "cpu": {
       "model": "Apple M4 Pro",
@@ -11292,10 +12282,10 @@
     },
     "memory": {
       "totalBytes": 51539607552,
-      "availableBytes": 22630088704,
-      "freeBytes": 336052224,
-      "usedBytes": 28909518848,
-      "pressurePercent": 56.1,
+      "availableBytes": 29754359808,
+      "freeBytes": 979484672,
+      "usedBytes": 21785247744,
+      "pressurePercent": 42.3,
       "pressureLabel": "low",
       "source": "macOS VM stats, cached and purgeable memory excluded"
     },
@@ -11315,8 +12305,7 @@
           "vendor": "Apple",
           "metalSupport": "Metal 4",
           "displays": [
-            "LG HDR 4K · 1920 x 1080 @ 60.00Hz",
-            "LG HDR 4K · 1920 x 1080 @ 60.00Hz"
+            "Color LCD · 1728 x 1080 @ 120.00Hz"
           ]
         }
       ],

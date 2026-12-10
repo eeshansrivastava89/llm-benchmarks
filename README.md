@@ -34,15 +34,15 @@ sh deploy/install.sh remove   # unload agent
 1. Click **New run** (or press `n`) to pick any authenticated Pi provider or live local server (`Ollama`, `oMLX`), choose a model, and select one or more visual benchmarks.
 2. The server spawns **Pi in headless RPC mode (`--mode rpc`)** inside OS-enforced write confinement (`sandbox-exec` on macOS, `bwrap` on Linux) with private per-run config. Local models preserve server-managed generation settings and auto-unload afterward if the run loaded them.
 3. Watch **Thinking** blocks, **Tool calls**, token usage, and a live sandboxed **16:9 HTML preview** (`<iframe sandbox="allow-scripts">`, opaque origin) stream in real time.
-4. Send mid-run steering or post-settle follow-ups directly from the browser. On every settled turn, Playwright automatically captures `preview.png` + 60fps `preview.mp4` and refreshes the **Gallery** live.
+4. Send mid-run steering or post-settle follow-ups directly from the browser. On every settled turn, Playwright automatically captures `preview.png`, verifies zero page errors, measures live FPS, and refreshes the **Gallery**.
 
 ## Publishing (`localai.eeshans.com`)
 
-Configure Cloudflare R2 credentials in an ignored `.env` (see `.env.example`), then click **Publish** in **Settings › Publishing**:
+Click **Export** in **Settings › Publishing**, then commit and push `public/export/` to `main`:
 
-- Runs the privacy audit locally (strips raw HTML, prompts, logs, local paths, loopback URLs, and credentials).
-- Uploads only new/changed `preview.png` and `preview.mp4` files by SHA-256 hash to R2 (zero egress, zero git bloat).
-- Writes `manifest.json` to R2 so the static gallery at `localai.eeshans.com` updates immediately without rebuilding or committing media.
+- Converts snapshots to compact 960px `preview.webp` thumbnails (~27 KB each) and injects a strict offline `Content-Security-Policy` into every exported `index.html`.
+- Runs the privacy audit locally (strips prepared prompts, raw responses, session logs, local paths, loopback URLs, and credentials).
+- GitHub Actions builds `dist-static` and deploys directly to GitHub Pages at `https://localai.eeshans.com/` with zero external media hosting or video files.
 
 ## Validation
 

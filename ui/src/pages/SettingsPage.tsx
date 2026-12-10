@@ -46,9 +46,7 @@ export function SettingsPage() {
     try {
       const { result } = await api.publish();
       setPubResult(
-        result.mode === "r2"
-          ? `Uploaded ${result.uploadedFiles} file(s) (${formatBytes(result.uploadedBytes)}, skipped ${result.skippedFiles} unchanged) to R2 in ${(result.durationMs / 1000).toFixed(1)}s.`
-          : `Refreshed local static export (${result.totalRuns} runs) in ${(result.durationMs / 1000).toFixed(1)}s.`,
+        `Exported ${result.totalRuns} runs (${result.exportedFiles} files, ${formatBytes(result.exportBytes)}) to public/export in ${(result.durationMs / 1000).toFixed(1)}s. Commit and push to update localai.eeshans.com.`,
       );
       await refetchPub();
       await queryClient.invalidateQueries({ queryKey: ["runs"] });
@@ -144,28 +142,22 @@ export function SettingsPage() {
               <ul className="divide-y">
                 <li className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
-                    <div className="text-body font-medium">
-                      {pub?.r2Configured ? "Incremental media sync (Cloudflare R2)" : "Local static export (R2 not configured yet)"}
-                    </div>
+                    <div className="text-body font-medium">Static gallery export (GitHub Pages)</div>
                     <p className="mt-0.5 text-label text-muted-foreground">
-                      {pub?.r2Configured
-                        ? `Uploads only new/changed preview.png & preview.mp4 by SHA-256 hash to ${pub.bucket} and updates manifest.json with zero git bloat.`
-                        : "Set R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_PUBLIC_BASE_URL in .env to enable instant zero-git publishing."}
+                      Writes compact 960px WebP thumbnails, CSP-hardened HTML, and manifest.json to <code className="font-mono">public/export/</code>. Commit and push <code className="font-mono">main</code> to publish.
                     </p>
                   </div>
                   <Btn
                     variant="primary"
                     size="sm"
                     className="w-full sm:w-auto"
-                    disabled={publishing || !pub?.privacyAuditPassed}
+                    disabled={publishing}
                     onClick={handlePublish}
                   >
                     {publishing
-                      ? "Publishing…"
-                      : pub?.r2Configured
-                        ? pub.unpublishedRuns > 0
-                          ? `Publish ${pub.unpublishedRuns} runs`
-                          : "Sync R2"
+                      ? "Exporting…"
+                      : pub && pub.unpublishedRuns > 0
+                        ? `Export ${pub.unpublishedRuns} new runs`
                         : "Refresh public/export"}
                   </Btn>
                 </li>
@@ -179,9 +171,9 @@ export function SettingsPage() {
                 )}
                 <li className="flex items-center justify-between gap-4 px-4 py-3">
                   <div className="min-w-0">
-                    <div className="text-body font-medium">Privacy audit</div>
+                    <div className="text-body font-medium">Privacy &amp; offline CSP audit</div>
                     <p className="mt-0.5 text-label text-muted-foreground">
-                      Strips generated HTML, prepared prompts, raw responses, session logs, local paths, and credentials.
+                      Injects a strict offline Content-Security-Policy into every exported HTML file and strips prompts, logs, local paths, and credentials.
                     </p>
                   </div>
                   <Badge tone={pub?.privacyAuditPassed === false ? "bad" : "good"}>
@@ -190,13 +182,13 @@ export function SettingsPage() {
                 </li>
                 <li className="flex items-center justify-between gap-4 px-4 py-3">
                   <div className="min-w-0">
-                    <div className="text-body font-medium">Delta estimate</div>
+                    <div className="text-body font-medium">Current export size</div>
                     <p className="mt-0.5 text-label text-muted-foreground">
-                      {pub ? `${pub.publishedRuns} of ${pub.totalRuns} visual runs published` : "Calculating…"}
+                      {pub ? `${pub.publishedRuns} of ${pub.totalRuns} visual runs exported` : "Calculating…"}
                     </p>
                   </div>
                   <span className="shrink-0 text-label text-ink-2 tnum">
-                    {pub ? `${formatBytes(pub.pendingBytes)} (${pub.pendingFiles} files)` : "—"}
+                    {pub ? `${formatBytes(pub.exportBytes)} (${pub.exportFiles} files)` : "—"}
                   </span>
                 </li>
               </ul>

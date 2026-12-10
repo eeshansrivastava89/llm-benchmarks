@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/macro-wildflower-meadow/qwopus3-6-35b-a3b-v1-q4-k-s-93de8463b5/2026-06-15T03-43-16-268Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

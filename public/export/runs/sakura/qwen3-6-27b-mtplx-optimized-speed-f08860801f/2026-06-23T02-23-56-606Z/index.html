@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sakura — Cherry Blossom</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#1a0a1a}
+canvas{display:block;width:100%;height:100%}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(()=>{
+const cv=document.getElementById('c'), cx=cv.getContext('2d');
+let W,H,wind=0,gust=0,gustT=0;
+let branches,blossomClusters;
+const petals=[], MAX_PETALS=600;
+function resize(){W=cv.width=innerWidth;H=cv.height=innerHeight;buildTree()}
+resize();
+addEventListener('resize',resize);
+
+function spawnPetal(){
+  petals.push({
+    x: Math.random()*W*1.4-W*0.2,
+    y: -20-Math.random()*40,
+    r: Math.random()*8+5,
+    vy: 1.2+Math.random()*1.8,
+    vx: 0.3+Math.random()*0.6,
+    rot: Math.random()*Math.PI*2,
+    rs: (Math.random()-0.5)*0.04,
+    phase: Math.random()*Math.PI*2,
+    alpha: 0.5+Math.random()*0.5,
+    shade: Math.random()<0.6?2:Math.random()<0.7?1:0 // 2=pink,1=light,0=white
+  });
+}
+
+// Ground petals
+const groundPetals=[];
+function spawnGround(){
+  groundPetals.push({
+    x: Math.random()*W,
+    y: H*0.88+Math.random()*H*0.12,
+    r: 4+Math.random()*6,
+    rot: Math.random()*Math.PI*2,
+    alpha: 0.4+Math.random()*0.4,
+    shade: Math.random()<0.5?2:Math.random()<0.7?1:0
+  });
+  if(groundPetals.length>300) groundPetals.shift();
+}
+
+function buildTree(){
+  branches=[];
+  blossomClusters=[];
+
+  const bx=W*0.5, by=H*0.82; // base x,y
+  const maxDepth=10;
+  const maxLen=Math.min(W,H)*0.32;
+
+  function branch(x,y,angle,len,depth){
+    if(depth>maxDepth||len<3) return;
+    const nx=x+Math.cos(angle)*len;
+    const ny=y+Math.sin(angle)*len;
+    branches.push({x1:x,y1:y,x2:nx,y2:ny,d:depth,w:Math.max(1,(maxDepth-depth)*1.2+0.5)});
+
+    // Blossom clusters at terminal branches
+    if(depth>=maxDepth-2){
+      const bx=nx+(Math.random()-0.5)*20;
+      const by=ny+(Math.random()-0.5)*20;
+      const r=6+Math.random()*14;
+      const shade=Math.random();
+      const n=4+Math.floor(shade*4);
+      const sub=[];
+      for(let i=0;i<n;i++){
+        const a=(i/n)*Math.PI*2;
+        const d=r*0.3+shade*r*0.4;
+        sub.push({a,d,sr:r*0.25+Math.random()*r*0.2,rot:Math.random()*Math.PI*2});
+      }
+      blossomClusters.push({x:bx,y:by,r,shade,sub});
+    }
+
+    const spread=0.45+Math.random()*0.15;
+    const shrink=0.68+Math.random()*0.12;
+    const sway=(Math.random()-0.5)*0.2;
+
+    branch(nx,ny,angle-spread+sway,len*shrink,depth+1);
+    branch(nx,ny,angle+spread+sway,len*shrink,depth+1);
+    if(Math.random()<0.3){
+      branch(nx,ny,angle+(Math.random()-0.5)*0.3,len*shrink*0.8,depth+1);
+    }
+  }
+
+  branch(bx,by,-Math.PI/2,maxLen,0);
+}
+
+// Draw a single petal shape
+function drawPetal(px,py,r,rot,alpha,shade){
+  const colors=[[255,240,245],[255,210,220],[245,170,190]];
+  const c=colors[shade];
+  cx.save();
+  cx.translate(px,py);
+  cx.rotate(rot);
+  cx.globalAlpha=alpha;
+  cx.beginPath();
+  // Petal teardrop shape
+  cx.moveTo(0,-r*0.6);
+  cx.bezierCurveTo(r*0.3,-r*0.6, r*0.5,-r*0.1, 0,r*0.5);
+  cx.bezierCurveTo(-r*0.5,-r*0.1, -r*0.3,-r*0.6, 0,-r*0.6);
+  cx.closePath();
+  cx.fillStyle=`rgb(${c[0]},${c[1]},${c[2]})`;
+  cx.fill();
+  cx.restore();
+}
+
+function drawBlossomCluster(b){
+  for(const s of b.sub){
+    const px=b.x+Math.cos(s.a)*s.d;
+    const py=b.y+Math.sin(s.a)*s.d;
+    drawPetal(px,py,s.sr,s.rot,0.7+b.shade*0.3, b.shade>0.5?2:b.shade>0.2?1:0);
+  }
+  cx.globalAlpha=0.6;
+  cx.beginPath();
+  cx.arc(b.x,b.y,b.r*0.15,0,Math.PI*2);
+  cx.fillStyle='#fff5f8';
+  cx.fill();
+  cx.globalAlpha=1;
+}
+
+function drawSky(){
+  const g=cx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#f0d4e4');
+  g.addColorStop(0.3,'#e8c4d8');
+  g.addColorStop(0.6,'#d4b4d0');
+  g.addColorStop(1,'#c8a8c8');
+  cx.fillStyle=g;
+  cx.fillRect(0,0,W,H);
+}
+
+function drawSun(){
+  cx.save();
+  cx.globalAlpha=0.25;
+  const g=cx.createRadialGradient(W*0.75,H*0.12,0,W*0.75,H*0.12,H*0.4);
+  g.addColorStop(0,'#fff5e0');
+  g.addColorStop(0.5,'#ffe8c0');
+  g.addColorStop(1,'rgba(255,232,192,0)');
+  cx.fillStyle=g;
+  cx.fillRect(0,0,W,H);
+  cx.restore();
+}
+
+function drawMountains(){
+  cx.globalAlpha=0.35;
+  const layers=[
+    {y:H*0.62,amp:H*0.08,seed:1,col:'#9a7ba0'},
+    {y:H*0.66,amp:H*0.06,seed:2,col:'#8a6a90'},
+  ];
+  for(const l of layers){
+    cx.beginPath();
+    cx.moveTo(0,H);
+    for(let x=0;x<=W;x+=3){
+      const y=l.y+Math.sin(x*0.003*l.seed+l.seed)*l.amp+Math.sin(x*0.007+l.seed*3)*l.amp*0.4;
+      cx.lineTo(x,y);
+    }
+    cx.lineTo(W,H);
+    cx.closePath();
+    cx.fillStyle=l.col;
+    cx.fill();
+  }
+  cx.globalAlpha=1;
+}
+
+function drawGround(){
+  const g=cx.createLinearGradient(0,H*0.78,0,H);
+  g.addColorStop(0,'rgba(180,160,170,0)');
+  g.addColorStop(0.3,'rgba(160,145,155,0.5)');
+  g.addColorStop(1,'rgba(130,115,130,0.8)');
+  cx.fillStyle=g;
+  cx.fillRect(0,H*0.78,W,H*0.22);
+}
+
+function drawTree(){
+  // Trunk and branches
+  cx.lineCap='round';
+  for(const b of branches){
+    cx.beginPath();
+    cx.moveTo(b.x1,b.y1);
+    cx.lineTo(b.x2,b.y2);
+    const darkness=30+b.d*8;
+    cx.strokeStyle=`rgb(${darkness},${Math.floor(darkness*0.8)},${Math.floor(darkness*0.7)})`;
+    cx.lineWidth=b.w;
+    cx.stroke();
+  }
+  // Blossoms
+  for(const b of blossomClusters){
+    drawBlossomCluster(b);
+  }
+}
+
+// Animation
+let t=0, frameCount=0;
+
+function update(dt){
+  t+=dt;
+
+  // Wind gusts
+  gustT+=dt;
+  if(gustT>3+Math.random()*5){gust=(Math.random()-0.3)*1.5;gustT=0;}
+  wind+=(gust-wind)*dt*0.5;
+
+  // Spawn petals
+  frameCount++;
+  if(frameCount%2===0&&petals.length<MAX_PETALS) spawnPetal();
+  if(frameCount%10===0&&groundPetals.length<300) spawnGround();
+
+  // Update petals
+  for(let i=petals.length-1;i>=0;i--){
+    const p=petals[i];
+    p.x+=p.vx*60*dt+wind*30*dt+Math.sin(p.phase+t*1.5)*0.5;
+    p.y+=p.vy*60*dt;
+    p.rot+=p.rs;
+    p.phase+=dt*0.8;
+    if(p.y>H+30||p.x<-60||p.x>W+60){
+      petals.splice(i,1);
+    }
+  }
+}
+
+function render(){
+  cx.clearRect(0,0,W,H);
+  drawSky();
+  drawSun();
+  drawMountains();
+  drawGround();
+
+  // Ground petals
+  for(const p of groundPetals){
+    drawPetal(p.x,p.y,p.r,p.rot,p.alpha,p.shade);
+  }
+
+  drawTree();
+
+  // Falling petals
+  for(const p of petals){
+    drawPetal(p.x,p.y,p.r,p.rot,p.alpha,p.shade);
+  }
+
+  // Mist overlay at bottom
+  cx.save();
+  cx.globalAlpha=0.15;
+  const mg=cx.createLinearGradient(0,H*0.82,0,H);
+  mg.addColorStop(0,'rgba(220,200,215,0)');
+  mg.addColorStop(1,'rgba(220,200,215,0.6)');
+  cx.fillStyle=mg;
+  cx.fillRect(0,H*0.82,W,H*0.18);
+  cx.restore();
+}
+
+let lastT=performance.now();
+function loop(now){
+  const dt=Math.min((now-lastT)/1000,0.1);
+  lastT=now;
+  update(dt);
+  render();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

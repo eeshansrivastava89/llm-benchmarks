@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ocean Sunset</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #2c2148;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+  }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<script>
+(() => {
+  "use strict";
+
+  const canvas = document.getElementById("scene");
+  const ctx = canvas.getContext("2d");
+
+  let W = 0, H = 0, DPR = 1, horizonY = 0, sunX = 0, sunY = 0, sunR = 0;
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    horizonY = Math.round(H * 0.44);
+    sunX = W * 0.5;
+    sunR = Math.min(W, H) * 0.085;
+    sunY = horizonY + sunR * 0.32; // sun partially below the horizon
+    buildSky();
+    buildClouds();
+  }
+
+  // ---------- static layers (rebuilt only on resize) ----------
+  let skyGrad = null;
+  function buildSky() {
+    skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
+    skyGrad.addColorStop(0.00, "#3b2c63");   // deep lavender
+    skyGrad.addColorStop(0.22, "#6c4f92");
+    skyGrad.addColorStop(0.44, "#a9618f");
+    skyGrad.addColorStop(0.62, "#d97a86");   // coral
+    skyGrad.addColorStop(0.78, "#f2955f");   // coral-amber
+    skyGrad.addColorStop(0.90, "#ffb874");   // peach
+    skyGrad.addColorStop(1.00, "#ffe2b4");   // bright amber haze
+  }
+
+  // Stretched, glowing clouds near the horizon, rendered to an offscreen layer.
+  let cloudCanvas = null;
+  function buildClouds() {
+    cloudCanvas = document.createElement("canvas");
+    cloudCanvas.width = Math.round(W * DPR);
+    cloudCanvas.height = Math.round(horizonY * DPR);
+    const c = cloudCanvas.getContext("2d");
+    c.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    // deterministic pseudo random
+    let seed = 20261015;
+    const rnd = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+
+    const bands = 15;
+    for (let i = 0; i < bands; i++) {
+      const t = i / (bands - 1);                 // 0 = higher in sky, 1 = at horizon
+      const y = horizonY * (0.32 + t * 0.64);
+      const stretch = 1 + t * 3.2;               // more stretched near horizon
+      const cx = W * (0.5 + (rnd() - 0.5) * 1.25);
+      const rx = W * (0.10 + rnd() * 0.30) * stretch;
+      const ry = Math.max(6, horizonY * (0.055 + rnd() * 0.085)) * (1 - t * 0.35);
+      const nearSun = 1 - Math.min(1, Math.abs(cx - sunX) / (W * 0.62));
+
+      // glowing peach near the sun, deeper mauve away from it (must out-contrast the sky)
+      const warm = `rgba(255,${212 + Math.round(30 * nearSun)},${176 + Math.round(55 * nearSun)},`;
+      const cool = "rgba(126,84,140,";
+      // NOTE: the gradient must be created in the local (translated/scaled)
+      // space — canvas gradients are transformed by the CTM at fill time.
+      const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+      g.addColorStop(0.00, (nearSun > 0.45 ? warm : cool) + (0.26 + 0.22 * nearSun) + ")");
+      g.addColorStop(0.55, (nearSun > 0.45 ? warm : cool) + (0.13 + 0.13 * nearSun) + ")");
+      g.addColorStop(1.00, (nearSun > 0.45 ? warm : cool) + "0)");
+
+      c.save();
+      c.translate(cx, y);
+      c.scale(rx, ry);
+      c.fillStyle = g;
+      c.beginPath();
+      c.arc(0, 0, 1, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    }
+
+    // a few brighter, tight slivers right above the horizon
+    for (let i = 0; i < 8; i++) {
+      const y = horizonY * (0.74 + rnd() * 0.24);
+      const cx = W * (0.5 + (rnd() - 0.5) * 1.1);
+      const rx = W * (0.12 + rnd() * 0.26);
+      const ry = Math.max(3, horizonY * 0.022);
+      const nearSun = 1 - Math.min(1, Math.abs(cx - sunX) / (W * 0.5));
+      const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+      g.addColorStop(0, `rgba(255,${222 + Math.round(28 * nearSun)},${186 + Math.round(52 * nearSun)},${0.30 + 0.28 * nearSun})`);
+      g.addColorStop(1, "rgba(255,196,158,0)");
+      c.save();
+      c.translate(cx, y);
+      c.scale(rx, ry);
+      c.fillStyle = g;
+      c.beginPath();
+      c.arc(0, 0, 1, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    }
+  }
+
+  // ---------- helpers ----------
+  function hash(n) {
+    const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+    return s - Math.floor(s);
+  }
+
+  // ---------- animation ----------
+  const start = performance.now();
+
+  function draw(now) {
+    const t = (now - start) / 1000;
+
+    // ---- sky ----
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, W, horizonY + 1);
+
+    // ---- sun glow ----
+    const glowR = sunR * 7.5;
+    const glow = ctx.createRadialGradient(sunX, sunY, sunR * 0.4, sunX, sunY, glowR);
+    glow.addColorStop(0.00, "rgba(255,214,150,0.85)");
+    glow.addColorStop(0.16, "rgba(255,180,120,0.42)");
+    glow.addColorStop(0.42, "rgba(250,150,110,0.18)");
+    glow.addColorStop(1.00, "rgba(240,130,120,0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(sunX - glowR, Math.max(0, sunY - glowR), glowR * 2, Math.min(horizonY, sunY + glowR));
+
+    // ---- clouds ----
+    ctx.drawImage(cloudCanvas, 0, 0, cloudCanvas.width, cloudCanvas.height, 0, 0, W, horizonY);
+
+    // ---- sun disc ----
+    const disc = ctx.createLinearGradient(0, sunY - sunR, 0, sunY + sunR);
+    disc.addColorStop(0.00, "#fff6d8");
+    disc.addColorStop(0.45, "#ffe1a2");
+    disc.addColorStop(1.00, "#ffb26a");
+    ctx.fillStyle = disc;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // ---- horizon glow line ----
+    const hz = ctx.createLinearGradient(0, horizonY - H * 0.035, 0, horizonY + H * 0.02);
+    hz.addColorStop(0, "rgba(255,220,170,0)");
+    hz.addColorStop(0.75, "rgba(255,224,180,0.34)");
+    hz.addColorStop(1, "rgba(255,236,205,0.62)");
+    ctx.fillStyle = hz;
+    ctx.fillRect(0, horizonY - H * 0.035, W, H * 0.055);
+
+    // ---- water base ----
+    const sea = ctx.createLinearGradient(0, horizonY, 0, H);
+    sea.addColorStop(0.00, "#ffc188");
+    sea.addColorStop(0.10, "#f79a6d");
+    sea.addColorStop(0.30, "#d9706c");
+    sea.addColorStop(0.55, "#9c5070");
+    sea.addColorStop(0.78, "#6b4172");
+    sea.addColorStop(1.00, "#3f2c5c");
+    ctx.fillStyle = sea;
+    ctx.fillRect(0, horizonY, W, H - horizonY);
+
+    const waterH = H - horizonY;
+
+    // ---- broad rolling waves travelling toward the viewer ----
+    // One coherent phase field (depth * Kd - t * omega) keeps crests in smooth
+    // horizontal bands instead of an interleaved mesh.
+    const ROWS = 64;
+    const Kd = 15.0;    // crest count from horizon to foreground
+    const omega = 1.15; // crest speed toward the viewer
+    for (let i = 0; i < ROWS; i++) {
+      const t01 = (i + 0.5) / ROWS;
+      const depth = Math.pow(t01, 1.85);                 // perspective compression
+      const y = horizonY + depth * waterH * 1.03;
+      const amp = 0.8 + depth * H * 0.0105;              // taller waves near the viewer
+      const kx = (Math.PI * 2) / (240 + depth * 520);    // long, gentle undulation
+      const kx2 = (Math.PI * 2) / (70 + depth * 150);    // finer ripple
+      const ph = depth * Kd - t * omega;
+      const step = Math.max(8, 18 - depth * 8);
+
+      ctx.beginPath();
+      for (let x = -step; x <= W + step; x += step) {
+        const yy = y
+          + Math.sin(x * kx + ph) * amp
+          + Math.sin(x * kx2 + ph * 1.6 + 1.3) * amp * 0.28;
+        if (x <= 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+      }
+
+      // crests catch the light most strongly under the sun column
+      const a = 0.11 + 0.16 * (1 - t01);
+      const base = `255,${200 + Math.round(26 * (1 - t01))},${164 + Math.round(30 * (1 - t01))}`;
+      const g = ctx.createLinearGradient(0, 0, W, 0);
+      g.addColorStop(0, `rgba(${base},${a * 0.42})`);
+      g.addColorStop(Math.min(0.999, Math.max(0.001, sunX / W)), `rgba(${base},${a * 1.95})`);
+      g.addColorStop(1, `rgba(${base},${a * 0.42})`);
+      ctx.lineWidth = 1 + depth * 3.2;
+      ctx.strokeStyle = g;
+      ctx.stroke();
+    }
+
+    // ---- shimmering reflection path: sun -> foreground ----
+    const GLINTS = 96;
+    for (let i = 0; i < GLINTS; i++) {
+      const t01 = i / (GLINTS - 1);
+      const depth = Math.pow(t01, 1.75);
+      const y = horizonY + depth * waterH * 0.985;
+      const spread = sunR * 0.55 + depth * W * 0.155;
+      const wob = Math.sin(t * (0.9 + depth * 1.4) + i * 2.31) * spread * 0.30
+                + Math.sin(t * 0.47 + i * 1.11) * spread * 0.16;
+      const x = sunX + wob + (hash(i * 3.7) - 0.5) * spread * 1.15;
+
+      const flick = 0.42 + 0.58 * Math.abs(Math.sin(t * (1.1 + hash(i) * 1.6) + i * 2.17));
+      const wHalf = spread * (0.10 + hash(i + 41) * 0.42);
+      const hHalf = (0.9 + depth * H * 0.0075) * (0.7 + flick * 0.6);
+      const a = (0.16 + 0.52 * flick) * (0.55 + 0.45 * depth);
+
+      const gg = ctx.createLinearGradient(x - wHalf, y, x + wHalf, y);
+      gg.addColorStop(0, "rgba(255,214,160,0)");
+      gg.addColorStop(0.5, `rgba(255,${232 - Math.round(28 * depth)},${196 - Math.round(28 * depth)},${a})`);
+      gg.addColorStop(1, "rgba(255,214,160,0)");
+      ctx.fillStyle = gg;
+      ctx.beginPath();
+      ctx.ellipse(x, y, wHalf, hHalf, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // ---- bright sparkle dots along the path ----
+    const SPARKS = 60;
+    for (let i = 0; i < SPARKS; i++) {
+      const t01 = hash(i * 7.3);
+      const depth = Math.pow(t01, 1.6);
+      const y = horizonY + depth * waterH * 0.99;
+      const spread = sunR * 0.5 + depth * W * 0.14;
+      const x = sunX + Math.sin(t * (0.8 + depth) + i * 3.1) * spread * 0.35
+              + (hash(i * 5.1 + 9) - 0.5) * spread * 1.25;
+      const tw = Math.max(0, Math.sin(t * (1.4 + hash(i) * 2.2) + i * 1.7));
+      if (tw <= 0.12) continue;
+      const r = (0.6 + depth * 2.2) * tw;
+      ctx.fillStyle = `rgba(255,248,224,${0.35 + 0.55 * tw})`;
+      ctx.beginPath();
+      ctx.ellipse(x, y, r * 2.4, r * 0.75, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // ---- subtle dark wave troughs in the foreground for depth ----
+    for (let i = 0; i < 7; i++) {
+      const t01 = 0.42 + (i / 6) * 0.58;
+      const depth = Math.pow(t01, 1.9);
+      const y = horizonY + depth * waterH;
+      const amp = depth * H * 0.016;
+      ctx.beginPath();
+      for (let x = -20; x <= W + 20; x += 26) {
+        const yy = y + Math.sin(x * 0.0042 + t * (0.5 + depth) + i * 2.4) * amp;
+        if (x <= 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+      }
+      ctx.lineWidth = 6 + depth * 26;
+      ctx.strokeStyle = `rgba(58,38,84,${0.05 + depth * 0.10})`;
+      ctx.stroke();
+    }
+
+    requestAnimationFrame(draw);
+  }
+
+  window.addEventListener("resize", resize);
+  resize();
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

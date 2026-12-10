@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/sakura/deepseek-flash/2026-10-17T19-08-19-621Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

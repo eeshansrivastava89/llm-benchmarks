@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Golden Tide</title>
+<style>
+  *{box-sizing:border-box} html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#291f42}
+  canvas{display:block;width:100vw;height:100vh}
+</style>
+</head>
+<body>
+<canvas id="sea" aria-label="An animated golden-hour sunset over rolling ocean waves"></canvas>
+<script>
+(() => {
+  const canvas=document.getElementById('sea'), ctx=canvas.getContext('2d',{alpha:false});
+  let W=0,H=0,D=1;
+  const TAU=Math.PI*2;
+  function resize(){
+    D=Math.min(devicePixelRatio||1,1.6); W=innerWidth; H=innerHeight;
+    canvas.width=Math.round(W*D); canvas.height=Math.round(H*D);
+    ctx.setTransform(D,0,0,D,0,0);
+  }
+  addEventListener('resize',resize); resize();
+  function cloud(x,y,w,h,a){
+    const g=ctx.createLinearGradient(x,y,x+w,y);
+    g.addColorStop(0,'rgba(255,184,157,0)');g.addColorStop(.2,`rgba(255,191,163,${a})`);
+    g.addColorStop(.62,`rgba(244,158,147,${a*.85})`);g.addColorStop(1,'rgba(214,133,153,0)');
+    ctx.fillStyle=g; ctx.beginPath();
+    ctx.moveTo(x,y+h*.72);
+    ctx.bezierCurveTo(x+w*.1,y+h*.4,x+w*.18,y+h*.65,x+w*.27,y+h*.35);
+    ctx.bezierCurveTo(x+w*.37,y-h*.05,x+w*.48,y+h*.46,x+w*.58,y+h*.22);
+    ctx.bezierCurveTo(x+w*.69,y-h*.02,x+w*.77,y+h*.48,x+w,y+h*.35);
+    ctx.lineTo(x+w,y+h);ctx.lineTo(x,y+h);ctx.closePath();ctx.fill();
+  }
+  function draw(ms){
+    const t=(ms*.001)%60, hy=H*.47;
+    // Sky
+    let g=ctx.createLinearGradient(0,0,0,hy+2);
+    g.addColorStop(0,'#34284f');g.addColorStop(.28,'#695579');g.addColorStop(.62,'#c97978');
+    g.addColorStop(.84,'#f4aa78');g.addColorStop(1,'#ffd18a');ctx.fillStyle=g;ctx.fillRect(0,0,W,hy+2);
+    // broad atmospheric glow
+    let glow=ctx.createRadialGradient(W*.5,hy,0,W*.5,hy,Math.max(W*.45,H*.4));
+    glow.addColorStop(0,'rgba(255,220,143,.55)');glow.addColorStop(.35,'rgba(255,165,112,.17)');glow.addColorStop(1,'rgba(255,130,125,0)');
+    ctx.fillStyle=glow;ctx.fillRect(0,0,W,hy);
+    cloud(-W*.04,H*.235,W*.43,H*.048,.28); cloud(W*.60,H*.19,W*.42,H*.055,.32);
+    cloud(W*.08,H*.34,W*.31,H*.035,.18); cloud(W*.69,H*.335,W*.27,H*.028,.22);
+    // thin horizon haze
+    g=ctx.createLinearGradient(0,hy-24,0,hy+4);g.addColorStop(0,'rgba(255,198,140,0)');g.addColorStop(1,'rgba(255,227,164,.42)');
+    ctx.fillStyle=g;ctx.fillRect(0,hy-25,W,29);
+    // one sun, slightly submerged
+    const sr=Math.min(W,H)*.074, sy=hy+sr*.21;
+    g=ctx.createRadialGradient(W/2-sr*.2,sy-sr*.3,sr*.08,W/2,sy,sr);
+    g.addColorStop(0,'#fff8c8');g.addColorStop(.58,'#ffd875');g.addColorStop(1,'#ff9f65');
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(W/2,sy,sr,0,TAU);ctx.fill();
+    // ocean base
+    g=ctx.createLinearGradient(0,hy,0,H);g.addColorStop(0,'#745165');g.addColorStop(.18,'#55465d');g.addColorStop(.57,'#303b58');g.addColorStop(1,'#172b46');
+    ctx.fillStyle=g;ctx.fillRect(0,hy,W,H-hy);
+    // horizon line
+    ctx.fillStyle='rgba(51,43,66,.72)';ctx.fillRect(0,hy,W,1.35);
+    const depth=H-hy;
+    // Wave faces, back to front. Periodic phase makes forward-traveling bands.
+    const bands=19;
+    for(let i=0;i<bands;i++){
+      const q=i/(bands-1), p=Math.pow(q,1.72);
+      const y=hy+5+p*depth*1.02;
+      const amp=1.2+Math.pow(q,2.15)*25;
+      const freq=TAU/(W*(.12+.11*q));
+      const phase=t*(1.0+q*.28)-i*.73;
+      const step=Math.max(8,W/100);
+      ctx.beginPath();ctx.moveTo(0,y+amp*1.8);
+      for(let x=0;x<=W+step;x+=step){
+        const ripple=Math.sin(x*freq+phase)*amp + Math.sin(x*freq*.43-phase*.7)*amp*.28;
+        ctx.lineTo(x,y+ripple);
+      }
+      ctx.lineTo(W,y+amp*2.5+10+q*14);ctx.lineTo(0,y+amp*2.5+10+q*14);ctx.closePath();
+      const light=Math.max(0,1-Math.abs((y-hy)/depth-.52)*1.3);
+      ctx.fillStyle=`rgba(${38+q*8},${46+q*10},${73+q*14},${.16+.31*q})`;ctx.fill();
+      // lit crest
+      ctx.beginPath();
+      for(let x=0;x<=W+step;x+=step){
+        const ripple=Math.sin(x*freq+phase)*amp + Math.sin(x*freq*.43-phase*.7)*amp*.28;
+        if(x===0)ctx.moveTo(x,y+ripple);else ctx.lineTo(x,y+ripple);
+      }
+      ctx.strokeStyle=`rgba(${170+50*light},${129+55*light},${130+45*light},${.11+.12*q})`;
+      ctx.lineWidth=.65+q*1.05;ctx.stroke();
+    }
+    // Shimmering reflection path: many clipped, irregular horizontal glints
+    ctx.save();ctx.globalCompositeOperation='screen';
+    const rows=48;
+    for(let r=0;r<rows;r++){
+      const q=(r+.4)/rows, y=hy+3+Math.pow(q,1.55)*depth;
+      const spread=10+Math.pow(q,1.16)*W*.235;
+      const count=2+Math.floor(q*7);
+      for(let j=0;j<count;j++){
+        const seed=Math.sin((r*37+j*101)*12.9898)*43758.5453;
+        const n=seed-Math.floor(seed), n2=(Math.sin((r*71+j*43)*7.17)*99.31)%1;
+        const x=W*.5+(n-.5)*spread*2 + Math.sin(t*1.1+r*.9+j)*spread*.055;
+        const ww=(4+Math.pow(q,1.1)*46)*(0.35+Math.abs(n2));
+        const wave=Math.sin(t*1.5-r*.67+j*.8);
+        const alpha=(.12+.45*(.5+.5*wave))*(1-q*.38);
+        g=ctx.createLinearGradient(x-ww/2,0,x+ww/2,0);
+        g.addColorStop(0,'rgba(255,174,92,0)');g.addColorStop(.2,`rgba(255,188,99,${alpha*.65})`);
+        g.addColorStop(.5,`rgba(255,236,161,${alpha})`);g.addColorStop(1,'rgba(255,170,90,0)');
+        ctx.fillStyle=g;ctx.beginPath();
+        ctx.ellipse(x,y+Math.sin(x*.03+t-r)*q*5,ww/2,.55+q*1.8,0,0,TAU);ctx.fill();
+      }
+    }
+    // strongest broken sun-road near horizon
+    for(let k=0;k<12;k++){
+      const q=k/12, yy=hy+7+q*q*depth*.27, ww=sr*(.22+q*1.15)*(1+.18*Math.sin(t*2+k));
+      ctx.fillStyle=`rgba(255,224,137,${.46-q*.18})`;ctx.fillRect(W/2-ww/2+Math.sin(k*3.1)*ww*.17,yy,ww,1+q*1.5);
+    }
+    ctx.restore();
+    // subtle vignette
+    g=ctx.createRadialGradient(W/2,H*.48,Math.min(W,H)*.22,W/2,H*.5,Math.max(W,H)*.72);
+    g.addColorStop(.48,'rgba(15,15,35,0)');g.addColorStop(1,'rgba(12,14,31,.35)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

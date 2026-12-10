@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Magical Snow Globe</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #050810;
+            width: 100%;
+            height: 100%;
+        }
+        canvas {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<script>
+const canvas = document.getElementById('scene');
+const ctx = canvas.getContext('2d');
+
+let width, height, centerX, centerY, globeRadius;
+
+function resize() {
+    width = window.innerWidth;
+    height = window.innerHeight;
+    canvas.width = width * window.devicePixelRatio;
+    canvas.height = height * window.devicePixelRatio;
+    ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+    canvas.style.width = width + 'px';
+    canvas.style.height = height + 'px';
+
+    centerX = width / 2;
+    centerY = height * 0.55; // Slightly below center to account for base/table
+    globeRadius = Math.min(width, height) * 0.35;
+}
+
+window.addEventListener('resize', resize);
+resize();
+
+// --- Particles & Objects ---
+
+class Snowflake {
+    constructor() {
+        this.reset();
+    }
+
+    reset() {
+        // z: -1 (far) to 1 (near glass)
+        this.z = Math.random() * 2 - 1; 
+        const angle = Math.random() * Math.PI * 2;
+        const dist = Math.sqrt(Math.random()) * globeRadius; // Circular distribution in 3D space projection
+        
+        // Initial position inside the sphere (in local coordinates)
+        this.lx = Math.cos(angle) * dist;
+        this.ly = Math.sin(angle) * dist * 0.85; // Slightly flattened for perspective
+        this.lz = (Math.random() - 0.5) * globeRadius * 0.5;
+
+        // Velocity
+        const speed = 0.2 + this.z * 0.3;
+        this.vx = Math.cos(angle + Math.PI/2) * speed + (Math.random() - 0.5) * 0.1;
+        this.vy = Math.sin(angle + Math.PI/2) * speed + (Math.random() - 0.5) * 0.1;
+    }
+
+    update(time) {
+        // Circular wind current effect
+        const swirlX = Math.cos(time * 0.0005 + this.z) * 0.2;
+        const swirlY = Math.sin(time * 0.0007 + this.z) * 0.2;
+
+        this.lx += this.vx + swirlX;
+        this.ly += this.vy + swirlY;
+
+        // Gentle drift/gusts
+        this.lx += Math.sin(time * 0.001 + this.lz) * 0.05;
+
+        // Boundary check (keeping them in the sphere)
+        const distSq = this.lx*this.lx + this.ly*this.ly + this.lz*this.lz;
+        if (distSq > globeRadius * globeRadius || Math.abs(this.lx) > globeRadius || Math.abs(this.ly) > globeRadius * 0.85) {
+            // Reset if they fly out of the sphere's bounds
+            // But let's make it more natural: just reset when too far
+            if (distSq > globeRadius * globeRadius * 1.5) this.reset();
+        }
+
+        // Wrap around for continuous flow? No, better to just reset if they go out.
+    }
+
+    draw() {
+        // Project 3D -> 2D
+        // Simple projection: x_proj = x / (z + constant), y_proj = y / ...
+        // We'll use a simpler approach: depth factor based on z
+        const depth = 1 / (1.5 - this.z); // depth scale
+        const px = centerX + this.lx * depth;
+        const py = centerY + this.ly * depth;
+        const size = Math.max(0.5, 2 * depth);
+        const alpha = Math.min(1, (this.z + 1) / 2);
+
+        ctx.fillStyle = `rgba(255, 255, 255, ${alpha * 0.8})`;
+        ctx.beginPath();
+        ctx.arc(px, py, size, 0, Math.PI * 2);
+        ctx.fill();
+    }
+}
+
+const snowflakes = Array.from({ length: 1200 }, () => new Snowflake());
+
+// Sleigh object
+class Sleigh {
+    constructor() {
+        this.angle = 0;
+        this.radiusX = globeRadius * 0.7;
+        this.radiusY = globeRadius * 0.5;
+        this.yOffset = -globeRadius * 0.2; // Height in the sky
+    }
+
+    update(time) {
+        this.angle += 0.003;
+    }
+
+    draw() {
+        const x = centerX + Math.cos(this.angle) * this.radiusX;
+        const y = centerY + Math.sin(this.angle) * this.radiusY + this.yOffset;
+        
+        // Simple silhouette: a small dark shape with a trail
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(Math.PI + this.angle + Math.PI/2); // Align to direction of movement
+
+        // Trail effect (faint)
+        const gradient = ctx.createLinearGradient(-15, 0, 0, 0);
+        gradient.addColorStop(0, 'rgba(255, 255, 255, 0)');
+        gradient.addColorStop(1, 'rgba(255, 255, 255, 0.3)');
+        ctx.fillStyle = gradient;
+        ctx.beginPath();
+        ctx.moveTo(-15, 0);
+        ctx.lineTo(0, -4);
+        ctx.lineTo(0, 4);
+        ctx.fill();
+
+        // Sleigh silhouette (simple)
+        ctx.fillStyle = '#1a0f00'; // Very dark brown/black
+        ctx.beginPath();
+        ctx.moveTo(-6, 2);
+        ctx.quadraticCurveTo(0, -4, 6, 2);
+        ctx.lineTo(5, 4);
+        ctx.lineTo(-5, 4);
+        ctx.closePath();
+        ctx.fill();
+
+        // Reindeer silhouette (just a dot/blob)
+        ctx.fillStyle = '#1a0f00';
+        ctx.beginPath();
+        ctx.arc(8, -1, 2, 0, Math.PI * 2);
+        ctx.fill();
+        
+        ctx.restore();
+    }
+}
+
+const sleigh = new Sleigh();
+
+// --- Drawing Helpers ---
+
+function drawBackground(time) {
+    // Dark sky gradient
+    const bgGrad = ctx.createRadialGradient(centerX, centerY - 100, 50, centerX, centerY, height);
+    bgGrad.addColorStop(0, '#1a2a4a');
+    bgGrad.addColorStop(1, '#050810');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, width, height);
+
+    // Bokeh lights
+    for (let i = 0; i < 30; i++) {
+        const bx = (Math.sin(i * 123.45) * 0.5 + 0.5) * width;
+        const by = (Math.cos(i * 456.78) * 0.5 + 0.5) * height;
+        const size = 20 + Math.sin(time * 0.001 + i) * 10;
+        const alpha = 0.1 + Math.sin(time * 0.001 + i) * 0.05;
+        ctx.fillStyle = `rgba(255, 240, 200, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(bx, by, size, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Table
+    const tableY = height * 0.8;
+    const tableGrad = ctx.createLinearGradient(0, tableY, 0, height);
+    tableGrad.addColorStop(0, '#3d2b1f'); // Warm dark wood
+    tableGrad.addColorStop(1, '#1a120c');
+    ctx.fillStyle = tableGrad;
+    ctx.fillRect(0, tableY, width, height - tableY);
+
+    // Table reflection (on the surface)
+    const reflectGrad = ctx.createRadialGradient(centerX, tableY, 10, centerX, tableY, globeRadius * 2);
+    reflectGrad.addColorStop(0, 'rgba(255, 255, 255, 0.1)');
+    reflectGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = reflectGrad;
+    ctx.fillRect(0, tableY, width, height - tableY);
+}
+
+function drawVillage() {
+    // This is drawn inside the globe area
+    const vX = centerX;
+    const vY = centerY + globeRadius * 0.6; // Base of village inside globe
+    const r = globeRadius;
+
+    // Snowy hills
+    ctx.fillStyle = '#eef2f3';
+    ctx.beginPath();
+    ctx.moveTo(vX - r * 0.9, vY);
+    ctx.bezierCurveTo(vX - r * 0.5, vY - r * 0.4, vX + r * 0.5, vY - r * 0.3, vX + r * 0.9, vY);
+    ctx.lineTo(vX + r, vY + r * 0.2); // Extend to bottom of globe area
+    ctx.lineTo(vX - r, vY + r * 0.2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Village Houses & Trees (simplified shapes)
+    const drawHouse = (x, y, w, h, color, roofColor) => {
+        ctx.fillStyle = color;
+        ctx.fillRect(x - w/2, y - h, w, h);
+        ctx.fillStyle = roofColor;
+        ctx.beginPath();
+        ctx.moveTo(x - w/2 - 2, y - h);
+        ctx.lineTo(x, y - h - (h*0.4));
+        ctx.lineTo(x + w/2 + 2, y - h);
+        ctx.closePath();
+        ctx.fill();
+        // Glowing window
+        ctx.fillStyle = 'rgba(255, 220, 100, 0.8)';
+        ctx.fillRect(x - w*0.2, y - h*0.7, w*0.4, h*0.3);
+    };
+
+    const drawTree = (x, y, scale) => {
+        ctx.fillStyle = '#1b3d2f'; // Dark pine
+        ctx.beginPath();
+        ctx.moveTo(x, y - 30 * scale);
+        ctx.lineTo(x - 15 * scale, y);
+        ctx.lineTo(x + 15 * scale, y);
+        ctx.closePath();
+        ctx.fill();
+    };
+
+    // Draw some trees behind houses
+    drawTree(vX - r*0.4, vY - 20, 1.2);
+    drawTree(vX + r*0.3, vY - 15, 1.0);
+    drawTree(vX - r*0.6, vY - 10, 0.8);
+
+    // Draw houses
+    drawHouse(vX - r*0.2, vY, 30, 40, '#a67c52', '#5d4037'); // House 1
+    drawHouse(vX + r*0.3, vY, 25, 30, '#8d6e63', '#4e342e'); // House 2
+    
+    // Clock tower silhouette
+    ctx.fillStyle = '#3e2723';
+    ctx.fillRect(vX + r*0.1, vY - 80, 25, 80);
+    ctx.beginPath();
+    ctx.moveTo(vX + r*0.05, vY - 80);
+    ctx.lineTo(vX + r*0.175, vY - 100);
+    ctx.lineTo(vX + r*0.3, vY - 80);
+    ctx.closePath();
+    ctx.fill();
+}
+
+function drawGlobeBase() {
+    const bX = centerX;
+    const bY = centerY + globeRadius * 0.85; // Position of base below dome center
+    const r = globeRadius;
+
+    // Base shadow on table
+    const shadowGrad = ctx.createRadialGradient(bX, bY, 10, bX, bY, r*1.2);
+    shadowGrad.addColorStop(0, 'rgba(0,0,0,0.5)');
+    shadowGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = shadowGrad;
+    ctx.beginPath();
+    ctx.ellipse(bX, bY + 20, r * 1.1, 30, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // The physical base (cylinder/oval)
+    const baseGrad = ctx.createLinearGradient(bX - r, bY, bX + r, bY);
+    baseGrad.addColorStop(0, '#4e342e');
+    baseGrad.addColorStop(0.5, '#795548');
+    baseGrad.addColorStop(1, '#3e2723');
+
+    ctx.fillStyle = baseGrad;
+    // Rounded rectangle-ish for the base
+    ctx.beginPath();
+    ctx.ellipse(bX, bY + 10, r * 0.95, 40, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Top rim of base (where dome sits)
+    const rimGrad = ctx.createRadialGradient(bX, bY - 10, 5, bX, bY - 10, r*0.96);
+    rimGrad.addColorStop(0, '#3e2723');
+    rimGrad.addColorStop(1, '#d7ccc8');
+    ctx.fillStyle = rimGrad;
+    ctx.beginPath();
+    ctx.ellipse(bX, bY - 5, r * 0.96, 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+}
+
+function drawGlassDome() {
+    const r = globeRadius;
+
+    // The glass itself is mostly transparent but we can add a subtle tint/refraction effect
+    // We do this with gradients and highlights.
+
+    // Main highlight (specular shine)
+    const highlightGrad = ctx.createRadialGradient(centerX - r*0.4, centerY - r*0.4, 10, centerX - r*0.3, centerY - r*0.3, r * 1.2);
+    highlightGrad.addColorStop(0, 'rgba(255, 255, 255, 0.2)');
+    highlightGrad.addColorStop(0.4, 'rgba(255, 255, 255, 0.05)');
+    highlightGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+
+    ctx.fillStyle = highlightGrad;
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rim frost/glare effect at the bottom edge of dome
+    const rimGlow = ctx.createRadialGradient(centerX, centerY + r*0.85, 10, centerX, centerY + r*0.85, r * 0.2);
+    rimGlow.addColorStop(0, 'rgba(255, 255, 255, 0.3)');
+    rimGlow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = rimGlow;
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, r, Math.PI * 0.1, Math.PI * 0.9); // Arc at bottom
+    ctx.stroke(); // This is just a thought, let's use fill for the glow
+
+    // Let's try a more convincing "glass" overlay with multiple layers of radial gradients
+    // Highlight on top-left
+    const shine = ctx.createRadialGradient(centerX - r * 0.5, centerY - r * 0.6, 0, centerX - r * 0.5, centerY - r * 0.6, r);
+    shine.addColorStop(0, 'rgba(255, 255, 255, 0.15)');
+    shine.addColorStop(0.3, 'rgba(255, 255, 255, 0.05)');
+    shine.addColorStop(1, 'rgba(255, 255, 255, 0)');
+
+    ctx.fillStyle = shine;
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle bottom edge refraction/glow
+    const bottomGlow = ctx.createRadialGradient(centerX, centerY + r, 0, centerX, centerY + r, r * 0.5);
+    bottomGlow.addColorStop(0, 'rgba(255, 255, 255, 0.1)');
+    bottomGlow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = bottomGlow;
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, r, Math.PI * 0.2, Math.PI * 0.8);
+    ctx.fill();
+}
+
+function animate(time) {
+    ctx.clearRect(0, 0, width, height);
+
+    drawBackground(time);
+    
+    // --- Inside the Globe Scene ---
+    // We clip to the dome so everything stays inside
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, globeRadius, 0, Math.PI * 2);
+    ctx.clip();
+
+    drawVillage();
+    sleigh.update(time);
+    sleigh.draw();
+
+    // Snowflakes (drawn in order of depth might be better, but we use z for alpha/size)
+    // For simplicity and performance, we just draw them; they are already sorted by z? No.
+    // Let's sort snowflakes by Z so background ones are drawn first.
+    snowflakes.sort((a, b) => a.z - b.z);
+    for (const snowflake of snowflakes) {
+        snowflake.update(time);
+        snowflake.draw();
+    }
+
+    ctx.restore(); // End clip
+
+    // --- Outside the Globe Scene ---
+    drawGlobeBase();
+    drawGlassDome();
+
+    requestAnimationFrame(animate);
+}
+
+requestAnimationFrame(animate);
+
+</script>
+</body>
+</html>

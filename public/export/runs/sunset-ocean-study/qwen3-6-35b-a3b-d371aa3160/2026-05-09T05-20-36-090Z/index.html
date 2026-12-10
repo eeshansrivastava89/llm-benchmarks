@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Ocean Sunset</title>
+<style>
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#08082a}
+canvas{display:block;width:100%;height:100%}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(function(){
+'use strict';
+const canvas=document.getElementById('c');
+const ctx=canvas.getContext('2d');
+let W,H,horizonY,sunX,sunR;
+
+function resize(){
+  W=canvas.width=window.innerWidth;
+  H=canvas.height=window.innerHeight;
+  horizonY=H*0.48;
+  sunX=W*0.5;
+  sunR=Math.min(W,H)*0.06;
+}
+resize();
+window.addEventListener('resize',resize);
+
+function lerp(a,b,t){return a+(b-a)*t}
+function rgb(c){return'rgb('+Math.round(c[0])+','+Math.round(c[1])+','+Math.round(c[2])+')'}
+function rgba(c,a){return'rgba('+Math.round(c[0])+','+Math.round(c[1])+','+Math.round(c[2])+','+a+')'}
+
+// ── Sky ──
+function drawSky(t){
+  const g=ctx.createLinearGradient(0,0,0,horizonY);
+  g.addColorStop(0,'rgb(35,18,65)');
+  g.addColorStop(0.2,'rgb(80,40,90)');
+  g.addColorStop(0.4,'rgb(170,75,80)');
+  g.addColorStop(0.6,'rgb(220,120,65)');
+  g.addColorStop(0.8,'rgb(245,170,75)');
+  g.addColorStop(1,'rgb(255,200,100)');
+  ctx.fillStyle=g;
+  ctx.fillRect(0,0,W,horizonY+2);
+
+  // Subtle stars in upper sky
+  const starSeed=42;
+  for(let i=0;i<60;i++){
+    const sx=((i*7919+starSeed)%W);
+    const sy=((i*6271+starSeed)%(horizonY*0.5));
+    const brightness=0.15+((i*3847)%100)/100*0.2;
+    const twinkle=0.7+Math.sin(t*1.5+i*0.7)*0.3;
+    ctx.fillStyle=rgba([255,240,220],brightness*twinkle);
+    ctx.beginPath();
+    ctx.arc(sx,sy,0.8+((i%3)*0.5),0,Math.PI*2);
+    ctx.fill();
+  }
+}
+
+// ── Sun ──
+function drawSun(t){
+  const sy=horizonY-sunR;
+
+  // Outer glow
+  for(let i=6;i>=0;i--){
+    const r=sunR*(2.5+i*2);
+    const alpha=0.03/(i*0.4+1);
+    ctx.fillStyle=rgba([255,200,100],alpha);
+    ctx.beginPath();
+    ctx.arc(sunX,sy,r,0,Math.PI*2);
+    ctx.fill();
+  }
+
+  // Sun disk - top portion only (1/3 above horizon)
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0,horizonY-sunR*4,W,sunR*4);
+  ctx.clip();
+  ctx.beginPath();
+  ctx.arc(sunX,sy,sunR,0,Math.PI*2);
+  const sg=ctx.createRadialGradient(sunX-3,sy-3,0,sunX,sy,sunR);
+  sg.addColorStop(0,'#fffbe5');
+  sg.addColorStop(0.3,'#ffe890');
+  sg.addColorStop(0.6,'#ffb040');
+  sg.addColorStop(0.85,'#f07030');
+  sg.addColorStop(1,'#c04020');
+  ctx.fillStyle=sg;
+  ctx.fill();
+  ctx.restore();
+
+  // Horizon glow on sun edge
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0,horizonY-sunR*3,W,sunR*3);
+  ctx.clip();
+  ctx.beginPath();
+  ctx.arc(sunX,sy,sunR+2,0,Math.PI*2);
+  const hg=ctx.createRadialGradient(sunX,sy,sunR-2,sunX,sy,sunR+8);
+  hg.addColorStop(0,'rgba(255,160,60,0.3)');
+  hg.addColorStop(1,'rgba(255,100,40,0)');
+  ctx.fillStyle=hg;
+  ctx.fill();
+  ctx.restore();
+}
+
+// ── Clouds ──
+const clouds=[];
+function initClouds(){
+  for(let i=0;i<16;i++){
+    clouds.push({
+      x:Math.random()*W*1.5-W*0.25,
+      y:horizonY*(0.08+Math.random()*0.7),
+      w:100+Math.random()*250,
+      h:12+Math.random()*35,
+      speed:0.04+Math.random()*0.12,
+      phase:Math.random()*Math.PI*2,
+      opacity:0.2+Math.random()*0.45,
+      blobs:Array.from({length:3+Math.floor(Math.random()*3)},()=>({
+        ox:(Math.random()-0.5)*1.2,
+        oy:(Math.random()-0.5)*0.6,
+        rx:0.2+Math.random()*0.35,
+        ry:0.3+Math.random()*0.4
+      }))
+    });
+  }
+}
+initClouds();
+
+function drawClouds(t){
+  for(const c of clouds){
+    const cx=(c.x+t*c.speed*25)%((W+c.w)*1.5)-c.w*0.75;
+    const cy=c.y+Math.sin(t*0.2+c.phase)*2;
+    const hw=c.w*0.5;
+
+    // Dark underside
+    const ug=ctx.createLinearGradient(cx,cy-c.h*0.5,cx,cy+c.h);
+    ug.addColorStop(0,rgba([240,170,100],c.opacity*0.5));
+    ug.addColorStop(0.35,rgba([200,100,80],c.opacity*0.7));
+    ug.addColorStop(0.7,rgba([90,40,60],c.opacity*0.85));
+    ug.addColorStop(1,rgba([40,20,35],c.opacity*0.95));
+
+    for(const b of c.blobs){
+      const bx=cx+b.ox*hw;
+      const by=cy+b.oy*c.h;
+      ctx.fillStyle=ug;
+      ctx.beginPath();
+      ctx.ellipse(bx,by,c.w*b.rx,c.h*b.ry,0,0,Math.PI*2);
+      ctx.fill();
+    }
+
+    // Glowing top edge
+    ctx.strokeStyle=rgba([255,210,140],c.opacity*0.35);
+    ctx.lineWidth=1.5;
+    for(const b of c.blobs){
+      const bx=cx+b.ox*hw;
+      const by=cy+b.oy*c.h-c.h*b.ry*0.6;
+      ctx.beginPath();
+      ctx.ellipse(bx,by,c.w*b.rx,c.h*b.ry*0.5,0,Math.PI*1.1,Math.PI*1.9);
+      ctx.stroke();
+    }
+  }
+}
+
+// ── Sun rays ──
+function drawRays(t){
+  const n=7;
+  for(let i=0;i<n;i++){
+    const base=Math.PI*0.5+(i-n/2)*0.14+Math.sin(t*0.15+i*0.8)*0.02;
+    const len=sunR*(5+Math.sin(t*0.3+i*1.1)*2);
+    const alpha=0.04+Math.sin(t*0.35+i*0.7)*0.015;
+    ctx.save();
+    ctx.translate(sunX,horizonY-sunR);
+    ctx.rotate(base);
+    ctx.beginPath();
+    ctx.moveTo(-len*0.06,0);
+    ctx.lineTo(len*0.06,0);
+    ctx.lineTo(len*0.25,-len);
+    ctx.lineTo(-len*0.25,-len);
+    ctx.closePath();
+    const rg=ctx.createLinearGradient(0,0,0,-len);
+    rg.addColorStop(0,rgba([255,215,120],alpha));
+    rg.addColorStop(0.5,rgba([255,180,90],alpha*0.4));
+    rg.addColorStop(1,'rgba(255,140,60,0)');
+    ctx.fillStyle=rg;
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+// ── Ocean base ──
+function drawOceanBase(){
+  const g=ctx.createLinearGradient(0,horizonY,0,H);
+  g.addColorStop(0,'rgb(160,90,55)');
+  g.addColorStop(0.08,'rgb(130,70,60)');
+  g.addColorStop(0.2,'rgb(100,60,75)');
+  g.addColorStop(0.4,'rgb(65,50,95)');
+  g.addColorStop(0.6,'rgb(40,40,85)');
+  g.addColorStop(0.8,'rgb(25,30,70)');
+  g.addColorStop(1,'rgb(12,18,48)');
+  ctx.fillStyle=g;
+  ctx.fillRect(0,horizonY,W,H-horizonY);
+}
+
+// ── Sun reflection ──
+function drawReflection(t){
+  const cx=sunX;
+  // Main reflection column
+  for(let y=horizonY+2;y<H;y+=1.5){
+    const p=(y-horizonY)/(H-horizonY);
+    const wobble=Math.sin(y*0.04+t*2.5)*p*18+Math.sin(y*0.09+t*3.5)*p*6;
+    const rw=sunR*(1.5+p*4);
+    const alpha=(1-p*0.8)*0.3;
+    const rx=cx+wobble;
+    const g=ctx.createRadialGradient(rx,y,0,rx,y,rw);
+    g.addColorStop(0,rgba([255,210,120],alpha));
+    g.addColorStop(0.4,rgba([255,170,80],alpha*0.6));
+    g.addColorStop(1,'rgba(200,100,60,0)');
+    ctx.fillStyle=g;
+    ctx.fillRect(rx-rw,y,rw*2,1.5);
+  }
+
+  // Shimmer lines
+  for(let i=0;i<40;i++){
+    const y=horizonY+8+((i*137.5+t*60)%((H-horizonY-15)));
+    const p=(y-horizonY)/(H-horizonY);
+    const sx=cx+(Math.sin(t*2.5+i*0.4)*p*50)+(Math.random()-0.5)*p*60;
+    const sw=3+((i*73)%20)*(1+p*2);
+    const sa=(1-p)*0.4*(0.4+Math.sin(t*4+i*0.9)*0.6);
+    if(sa>0.02){
+      ctx.fillStyle=rgba([255,235,150],sa);
+      ctx.fillRect(sx-sw/2,y,sw,1.2);
+    }
+  }
+}
+
+// ── Waves ──
+function drawWave(yBase,amp,freq,phase,color,alpha,foamAmount){
+  ctx.beginPath();
+  ctx.moveTo(0,H+5);
+  for(let x=0;x<=W;x+=2){
+    const y=yBase
+      +Math.sin(x*freq+phase)*amp
+      +Math.sin(x*freq*1.8+phase*1.4)*amp*0.35
+      +Math.sin(x*freq*0.6+phase*0.8)*amp*0.5;
+    ctx.lineTo(x,y);
+  }
+  ctx.lineTo(W,H+5);
+  ctx.closePath();
+  ctx.fillStyle=rgba(color,alpha);
+  ctx.fill();
+
+  // Foam on crests
+  if(foamAmount>0){
+    const foamAlpha=foamAmount*(1-alpha*0.5);
+    ctx.strokeStyle=rgba([230,215,195],foamAlpha*0.4);
+    ctx.lineWidth=1.5;
+    ctx.beginPath();
+    for(let x=0;x<=W;x+=2){
+      const y=yBase
+        +Math.sin(x*freq+phase)*amp
+        +Math.sin(x*freq*1.8+phase*1.4)*amp*0.35
+        +Math.sin(x*freq*0.6+phase*0.8)*amp*0.5;
+      // Detect crests (local maxima approximation)
+      const dx=Math.cos(x*freq+phase)*amp*freq;
+      const dy=dx;
+      if(dy<-0.3){
+        ctx.moveTo(x,y);
+      } else {
+        ctx.lineTo(x,y);
+      }
+    }
+    ctx.stroke();
+  }
+}
+
+function drawWaves(t){
+  // Deep back waves
+  drawWave(horizonY+3,4,0.014,t*0.35,[90,65,85],0.7,0);
+  drawWave(horizonY+18,7,0.016,t*0.4,[105,72,78],0.65,0);
+  drawWave(horizonY+38,11,0.011,t*0.3,[75,58,95],0.7,0);
+  drawWave(horizonY+60,15,0.009,t*0.42,[60,52,90],0.75,0);
+  drawWave(horizonY+85,19,0.007,t*0.28,[48,45,85],0.8,0.3);
+  drawWave(horizonY+115,23,0.006,t*0.22,[38,38,78],0.85,0.35);
+  drawWave(horizonY+150,27,0.005,t*0.18,[28,32,68],0.9,0.4);
+  drawWave(horizonY+190,30,0.004,t*0.14,[20,26,58],0.95,0.45);
+
+  // Foreground wave with foam
+  ctx.beginPath();
+  ctx.moveTo(0,H);
+  for(let x=0;x<=W;x+=2){
+    const y=H-3+Math.sin(x*0.025+t*3)*8+Math.sin(x*0.06+t*2.5)*3;
+    ctx.lineTo(x,y);
+  }
+  ctx.lineTo(W,H);
+  ctx.closePath();
+  const fgG=ctx.createLinearGradient(0,H-15,0,H);
+  fgG.addColorStop(0,'rgba(22,28,60,0.3)');
+  fgG.addColorStop(1,'rgba(10,14,38,0.9)');
+  ctx.fillStyle=fgG;
+  ctx.fill();
+
+  // Foam spray on foreground wave crests
+  for(let i=0;i<25;i++){
+    const fx=(i*W/25+t*15*(1+(i%5)*0.3))%(W+40)-20;
+    const fy=H-8-Math.sin(fx*0.025+t*3)*8-Math.sin(fx*0.06+t*2.5)*3;
+    const fw=8+Math.random()*12;
+    const fa=0.15+Math.sin(t*3+i)*0.05;
+    ctx.fillStyle=rgba([220,210,190],fa);
+    ctx.beginPath();
+    ctx.ellipse(fx,fy,fw,2.5,0,0,Math.PI*2);
+    ctx.fill();
+  }
+}
+
+// ── Horizon line highlight ──
+function drawHorizonGlow(){
+  const g=ctx.createLinearGradient(0,horizonY-8,0,horizonY+15);
+  g.addColorStop(0,'rgba(255,200,100,0)');
+  g.addColorStop(0.3,'rgba(255,180,80,0.15)');
+  g.addColorStop(0.5,'rgba(255,160,60,0.25)');
+  g.addColorStop(0.7,'rgba(200,100,50,0.1)');
+  g.addColorStop(1,'rgba(100,60,50,0)');
+  ctx.fillStyle=g;
+  ctx.fillRect(0,horizonY-8,W,23);
+}
+
+// ── Main loop ──
+let start=null;
+function frame(ts){
+  if(!start)start=ts;
+  const t=(ts-start)/1000;
+
+  ctx.clearRect(0,0,W,H);
+  drawSky(t);
+  drawClouds(t);
+  drawRays(t);
+  drawSun(t);
+  drawHorizonGlow();
+  drawOceanBase();
+  drawReflection(t);
+  drawWaves(t);
+
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

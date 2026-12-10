@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sakura — Dreamy Cherry Blossom Tree</title>
+<style>
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #d9c5e2;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+  }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<script>
+(() => {
+  'use strict';
+
+  const canvas = document.getElementById('scene');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  let W = 0;
+  let H = 0;
+  let DPR = 1;
+
+  // Offscreen cached layers for 60fps performance with thousands of petals
+  const bgCanvas = document.createElement('canvas');
+  const bgCtx = bgCanvas.getContext('2d');
+
+  const treeCanvas = document.createElement('canvas');
+  const treeCtx = treeCanvas.getContext('2d');
+
+  // Pre-rendered sakura petal sprites (various tints & shapes)
+  const petalSprites = [];
+  const SPRITE_SIZE = 28;
+
+  // Tree anchor & canopy bounding box for petal shedding and gentle sway
+  let treeAnchorX = 0;
+  let treeAnchorY = 0;
+  let canopyBounds = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+
+  // Seeded PRNG (Mulberry32) for consistent, harmonious composition
+  function createRNG(seed) {
+    let a = seed >>> 0;
+    return function() {
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function buildPetalSprites() {
+    petalSprites.length = 0;
+    const palettes = [
+      { base: '#fff7fa', tip: '#ffd9e6', vein: 'rgba(240, 170, 195, 0.35)' },
+      { base: '#ffeef4', tip: '#fbc4d6', vein: 'rgba(232, 150, 180, 0.35)' },
+      { base: '#ffdbe8', tip: '#f5aac4', vein: 'rgba(220, 130, 165, 0.32)' },
+      { base: '#fffafc', tip: '#fde4ee', vein: 'rgba(235, 175, 200, 0.28)' },
+      { base: '#fce0ea', tip: '#f2b5ca', vein: 'rgba(218, 135, 168, 0.32)' },
+      { base: '#fff2f6', tip: '#f8ccdc', vein: 'rgba(230, 158, 186, 0.30)' }
+    ];
+
+    for (let i = 0; i < palettes.length; i++) {
+      const c = document.createElement('canvas');
+      c.width = SPRITE_SIZE;
+      c.height = SPRITE_SIZE;
+      const g = c.getContext('2d');
+      const cx = SPRITE_SIZE * 0.5;
+      const cy = SPRITE_SIZE * 0.5;
+      const p = palettes[i];
+
+      g.save();
+      g.translate(cx, cy);
+
+      // Authentic sakura petal silhouette with delicate apical notch
+      const grad = g.createLinearGradient(0, -10, 0, 10);
+      grad.addColorStop(0, p.tip);
+      grad.addColorStop(0.55, p.base);
+      grad.addColorStop(1, '#ffffff');
+
+      g.fillStyle = grad;
+      g.beginPath();
+      g.moveTo(0, 9.5);
+      g.bezierCurveTo(-5.8, 5.8, -7.8, -1.8, -4.5, -7.8);
+      g.quadraticCurveTo(-2.2, -10.5, -0.3, -7.4);
+      g.lineTo(0, -6.2);
+      g.lineTo(0.3, -7.4);
+      g.quadraticCurveTo(2.2, -10.5, 4.5, -7.8);
+      g.bezierCurveTo(7.8, -1.8, 5.8, 5.8, 0, 9.5);
+      g.closePath();
+      g.fill();
+
+      // Subtle central crease highlight
+      g.strokeStyle = p.vein;
+      g.lineWidth = 0.7;
+      g.beginPath();
+      g.moveTo(0, 8.2);
+      g.quadraticCurveTo(0.4, 1, 0, -5.5);
+      g.stroke();
+
+      g.restore();
+      petalSprites.push(c);
+    }
+  }
+
+  // Organic mountain peak ridgeline with asymmetric ridges
+  function ridgeHeight(xNorm, seed, octaves) {
+    let val = 0;
+    let amp = 1;
+    let freq = 1;
+    let sumAmp = 0;
+    for (let i = 0; i < octaves; i++) {
+      const s = Math.sin(xNorm * freq * Math.PI * 2 + seed * (i + 1.37) * 2.13);
+      const c = Math.cos(xNorm * freq * Math.PI * 3.2 - seed * (i + 0.71) * 1.83);
+      // Ridged noise (1 - |sin|) gives authentic soft mountain peaks rather than flat sine waves
+      const ridge = 1 - Math.abs(s * 0.72 + c * 0.28);
+      val += amp * ridge;
+      sumAmp += amp;
+      amp *= 0.46;
+      freq *= 2.12;
+    }
+    return val / sumAmp;
+  }
+
+  function renderBackground() {
+    bgCanvas.width = Math.round(W * DPR);
+    bgCanvas.height = Math.round(H * DPR);
+    bgCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    // 1. Soft pastel sky gradient: lavender -> dreamy blush -> light pink
+    const skyGrad = bgCtx.createLinearGradient(0, 0, W * 0.35, H * 0.92);
+    skyGrad.addColorStop(0.00, '#c6b6e3'); // soft lavender top-left
+    skyGrad.addColorStop(0.28, '#d9c5e7'); // pastel lilac
+    skyGrad.addColorStop(0.56, '#efd1e2'); // dreamy rose-lavender
+    skyGrad.addColorStop(0.80, '#fbd8df'); // light sakura pink
+    skyGrad.addColorStop(1.00, '#fde5e5'); // warm misty blush horizon
+    bgCtx.fillStyle = skyGrad;
+    bgCtx.fillRect(0, 0, W, H);
+
+    // 2. Subtle warm sunlight glow from top right
+    const sunX = W * 0.86;
+    const sunY = H * 0.11;
+    const sunRadius = Math.max(W, H) * 0.62;
+
+    const sunGlow = bgCtx.createRadialGradient(sunX, sunY, 0, sunX, sunY, sunRadius);
+    sunGlow.addColorStop(0.00, 'rgba(255, 251, 240, 0.88)');
+    sunGlow.addColorStop(0.10, 'rgba(255, 244, 228, 0.56)');
+    sunGlow.addColorStop(0.28, 'rgba(255, 232, 224, 0.25)');
+    sunGlow.addColorStop(0.60, 'rgba(255, 222, 226, 0.08)');
+    sunGlow.addColorStop(1.00, 'rgba(255, 222, 226, 0.00)');
+    bgCtx.fillStyle = sunGlow;
+    bgCtx.fillRect(0, 0, W, H);
+
+    // Soft sun disc halo
+    const sunCore = bgCtx.createRadialGradient(sunX, sunY, 0, sunX, sunY, Math.min(W, H) * 0.14);
+    sunCore.addColorStop(0.0, 'rgba(255, 253, 246, 0.95)');
+    sunCore.addColorStop(0.35, 'rgba(255, 246, 232, 0.45)');
+    sunCore.addColorStop(1.0, 'rgba(255, 240, 226, 0.0)');
+    bgCtx.fillStyle = sunCore;
+    bgCtx.beginPath();
+    bgCtx.arc(sunX, sunY, Math.min(W, H) * 0.14, 0, Math.PI * 2);
+    bgCtx.fill();
+
+    // Subtle soft pastel clouds
+    const rng = createRNG(90210);
+    for (let i = 0; i < 9; i++) {
+      const cx = W * (0.08 + rng() * 0.84);
+      const cy = H * (0.10 + rng() * 0.34);
+      const rx = W * (0.10 + rng() * 0.14);
+      const ry = H * (0.025 + rng() * 0.035);
+      const cGrad = bgCtx.createRadialGradient(cx, cy, 0, cx, cy, rx);
+      cGrad.addColorStop(0, 'rgba(255, 246, 248, 0.24)');
+      cGrad.addColorStop(0.6, 'rgba(255, 235, 242, 0.09)');
+      cGrad.addColorStop(1, 'rgba(255, 235, 242, 0)');
+      bgCtx.save();
+      bgCtx.translate(cx, cy);
+      bgCtx.scale(1, ry / rx);
+      bgCtx.fillStyle = cGrad;
+      bgCtx.beginPath();
+      bgCtx.arc(0, 0, rx, 0, Math.PI * 2);
+      bgCtx.fill();
+      bgCtx.restore();
+    }
+
+    // 3. Distant misty mountains (4 atmospheric depth layers with graceful peaks)
+    const mountainLayers = [
+      {
+        baseY: H * 0.70,
+        amp: H * 0.22,
+        seed: 1.7,
+        topColor: 'rgba(179, 160, 206, 0.52)',
+        botColor: 'rgba(236, 208, 226, 0.14)',
+        mistY: H * 0.70,
+        mistAlpha: 0.44
+      },
+      {
+        baseY: H * 0.75,
+        amp: H * 0.17,
+        seed: 4.3,
+        topColor: 'rgba(155, 136, 185, 0.60)',
+        botColor: 'rgba(226, 198, 220, 0.20)',
+        mistY: H * 0.75,
+        mistAlpha: 0.46
+      },
+      {
+        baseY: H * 0.795,
+        amp: H * 0.12,
+        seed: 8.1,
+        topColor: 'rgba(130, 112, 160, 0.68)',
+        botColor: 'rgba(208, 182, 208, 0.26)',
+        mistY: H * 0.795,
+        mistAlpha: 0.45
+      },
+      {
+        baseY: H * 0.835,
+        amp: H * 0.08,
+        seed: 12.4,
+        topColor: 'rgba(105, 88, 134, 0.74)',
+        botColor: 'rgba(176, 150, 184, 0.34)',
+        mistY: H * 0.835,
+        mistAlpha: 0.34
+      }
+    ];
+
+    for (const layer of mountainLayers) {
+      bgCtx.beginPath();
+      bgCtx.moveTo(0, H);
+      const steps = 180;
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const x = t * W;
+        // Gently open a serene valley near center to frame the sakura tree
+        const valleyFrame = 1 - 0.38 * Math.exp(-Math.pow((t - 0.50) / 0.25, 2));
+        const hVal = ridgeHeight(t * 0.78, layer.seed, 4);
+        const y = layer.baseY - Math.pow(hVal, 1.35) * layer.amp * valleyFrame;
+        bgCtx.lineTo(x, y);
+      }
+      bgCtx.lineTo(W, H);
+      bgCtx.closePath();
+
+      const mGrad = bgCtx.createLinearGradient(0, layer.baseY - layer.amp, 0, H * 0.90);
+      mGrad.addColorStop(0, layer.topColor);
+      mGrad.addColorStop(1, layer.botColor);
+      bgCtx.fillStyle = mGrad;
+      bgCtx.fill();
+
+      // Soft horizontal valley mist band
+      const mistGrad = bgCtx.createLinearGradient(0, layer.mistY - H * 0.055, 0, layer.mistY + H * 0.065);
+      mistGrad.addColorStop(0, 'rgba(252, 234, 240, 0)');
+      mistGrad.addColorStop(0.5, `rgba(252, 234, 240, ${layer.mistAlpha})`);
+      mistGrad.addColorStop(1, 'rgba(252, 234, 240, 0)');
+      bgCtx.fillStyle = mistGrad;
+      bgCtx.fillRect(0, layer.mistY - H * 0.055, W, H * 0.12);
+    }
+
+    // 4. Gentle diagonal sunbeams from top-right
+    bgCtx.save();
+    bgCtx.globalCompositeOperation = 'screen';
+    const rays = [
+      { offset: -0.02, width: 0.10, alpha: 0.11 },
+      { offset: 0.10, width: 0.065, alpha: 0.095 },
+      { offset: 0.22, width: 0.12, alpha: 0.08 },
+      { offset: 0.36, width: 0.08, alpha: 0.055 }
+    ];
+    for (const ray of rays) {
+      const startX = sunX - W * ray.offset;
+      const startY = sunY - H * 0.05;
+      const endX = startX - W * 0.52;
+      const endY = H * 0.95;
+      const rw = W * ray.width;
+
+      const rGrad = bgCtx.createLinearGradient(startX, startY, endX, endY);
+      rGrad.addColorStop(0, `rgba(255, 245, 230, ${ray.alpha})`);
+      rGrad.addColorStop(0.55, `rgba(255, 232, 228, ${ray.alpha * 0.45})`);
+      rGrad.addColorStop(1, 'rgba(255, 232, 228, 0)');
+
+      bgCtx.fillStyle = rGrad;
+      bgCtx.beginPath();
+      bgCtx.moveTo(startX - rw * 0.25, startY);
+      bgCtx.lineTo(startX + rw * 0.25, startY);
+      bgCtx.lineTo(endX + rw * 1.15, endY);
+      bgCtx.lineTo(endX - rw * 0.85, endY);
+      bgCtx.closePath();
+      bgCtx.fill();
+    }
+    bgCtx.restore();
+
+    // 5. Serene rolling foreground hill where the sakura tree stands
+    const hillTopY = H * 0.815;
+    bgCtx.beginPath();
+    bgCtx.moveTo(0, H);
+    bgCtx.lineTo(0, H * 0.875);
+    bgCtx.bezierCurveTo(
+      W * 0.26, H * 0.835,
+      W * 0.39, hillTopY,
+      W * 0.50, hillTopY
+    );
+    bgCtx.bezierCurveTo(
+      W * 0.62, hillTopY,
+      W * 0.76, H * 0.84,
+      W, H * 0.87
+    );
+    bgCtx.lineTo(W, H);
+    bgCtx.closePath();
+
+    const hillGrad = bgCtx.createLinearGradient(W * 0.65, hillTopY, W * 0.35, H);
+    hillGrad.addColorStop(0.0, '#6a556e');
+    hillGrad.addColorStop(0.32, '#513f57');
+    hillGrad.addColorStop(0.75, '#3b2d42');
+    hillGrad.addColorStop(1.0, '#2d2234');
+    bgCtx.fillStyle = hillGrad;
+    bgCtx.fill();
+
+    // Soft warm sunlight rim along the crest of the hill
+    bgCtx.save();
+    bgCtx.beginPath();
+    bgCtx.moveTo(0, H * 0.875);
+    bgCtx.bezierCurveTo(W * 0.26, H * 0.835, W * 0.39, hillTopY, W * 0.50, hillTopY);
+    bgCtx.bezierCurveTo(W * 0.62, hillTopY, W * 0.76, H * 0.84, W, H * 0.87);
+    bgCtx.strokeStyle = 'rgba(255, 215, 225, 0.34)';
+    bgCtx.lineWidth = 2.2;
+    bgCtx.stroke();
+    bgCtx.restore();
+
+    // Scattered resting fallen petals along the gentle hill
+    const petalRng = createRNG(4421);
+    for (let i = 0; i < 160; i++) {
+      const t = petalRng();
+      const px = t * W;
+      // Approximate hill crest y at t
+      const crest = hillTopY + Math.pow((t - 0.5) * 2, 2) * (H * 0.058);
+      const py = crest + 3 + Math.pow(petalRng(), 1.5) * (H - crest - 4);
+      const rx = 1.6 + petalRng() * 2.6;
+      const ry = rx * (0.42 + petalRng() * 0.22);
+      const alpha = (0.35 + petalRng() * 0.45) * (1 - (py - crest) / (H - crest) * 0.45);
+      bgCtx.save();
+      bgCtx.translate(px, py);
+      bgCtx.rotate((petalRng() - 0.5) * 0.7);
+      bgCtx.fillStyle = petalRng() > 0.4
+        ? `rgba(255, 224, 235, ${alpha.toFixed(2)})`
+        : `rgba(247, 188, 209, ${alpha.toFixed(2)})`;
+      bgCtx.beginPath();
+      bgCtx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      bgCtx.fill();
+      bgCtx.restore();
+    }
+
+    // Subtle soft ground shadow directly beneath the tree trunk
+    const shadowGrad = bgCtx.createRadialGradient(
+      W * 0.50, H * 0.822, 2,
+      W * 0.50, H * 0.822, Math.min(W, H) * 0.14
+    );
+    shadowGrad.addColorStop(0, 'rgba(30, 18, 34, 0.48)');
+    shadowGrad.addColorStop(0.55, 'rgba(30, 18, 34, 0.18)');
+    shadowGrad.addColorStop(1, 'rgba(30, 18, 34, 0)');
+    bgCtx.save();
+    bgCtx.translate(W * 0.50, H * 0.822);
+    bgCtx.scale(1.5, 0.26);
+    bgCtx.translate(-W * 0.50, -H * 0.822);
+    bgCtx.fillStyle = shadowGrad;
+    bgCtx.beginPath();
+    bgCtx.arc(W * 0.50, H * 0.822, Math.min(W, H) * 0.14, 0, Math.PI * 2);
+    bgCtx.fill();
+    bgCtx.restore();
+  }
+
+  // Draw a delicate 5-petal cherry blossom flower (used for crisp floral detail)
+  function drawMicroBlossom(g, x, y, radius, angle, fillColor, centerColor) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(angle);
+    g.fillStyle = fillColor;
+    for (let p = 0; p < 5; p++) {
+      g.rotate((Math.PI * 2) / 5);
+      g.beginPath();
+      g.ellipse(0, -radius * 0.56, radius * 0.34, radius * 0.52, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+    if (centerColor) {
+      g.fillStyle = centerColor;
+      g.beginPath();
+      g.arc(0, 0, radius * 0.2, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.restore();
+  }
+
+  // Build and render the compact, centered Japanese cherry blossom tree
+  function renderTree() {
+    treeCanvas.width = Math.round(W * DPR);
+    treeCanvas.height = Math.round(H * DPR);
+    treeCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    treeCtx.clearRect(0, 0, W, H);
+
+    const rng = createRNG(202609);
+
+    // Compact scale so the entire tree and canopy fit comfortably inside the viewport
+    const minDim = Math.min(W, H);
+    const unit = Math.min(minDim * 0.43, W * 0.35, H * 0.45);
+
+    treeAnchorX = W * 0.50;
+    treeAnchorY = H * 0.822;
+
+    const branches = []; // { x0, y0, cx, cy, x1, y1, w0, w1, depth, flareBase }
+    const blossomAnchors = []; // { x, y, r, depth }
+
+    // Recursive organic calligraphic sakura branch builder
+    function growBranch(x0, y0, angle, length, width, depth, maxDepth) {
+      // Gentle outward graceful curve (classic Japanese sakura poise)
+      const sideSign = Math.cos(angle) >= 0 ? 1 : -1;
+      const arch = sideSign * (depth === 1 ? 0.18 : 0.14) + (rng() - 0.5) * 0.26;
+      const x1 = x0 + Math.cos(angle) * length;
+      const y1 = y0 + Math.sin(angle) * length;
+      const cx = x0 + Math.cos(angle - arch * 0.65) * length * 0.54;
+      const cy = y0 + Math.sin(angle - arch * 0.65) * length * 0.54 - length * 0.06;
+      const w1 = width * (depth < 2 ? 0.65 : 0.58);
+
+      branches.push({ x0, y0, cx, cy, x1, y1, w0: width, w1, depth, flareBase: false });
+
+      if (depth >= 2) {
+        // Place distinct blossom clusters primarily near branch tips for natural airiness
+        const count = depth === maxDepth ? 3 : 1;
+        for (let i = 0; i < count; i++) {
+          const t = depth === maxDepth ? (0.52 + i * 0.24) : 0.88;
+          const inv = 1 - t;
+          const bx = inv * inv * x0 + 2 * inv * t * cx + t * t * x1;
+          const by = inv * inv * y0 + 2 * inv * t * cy + t * t * y1;
+          blossomAnchors.push({
+            x: bx + (rng() - 0.5) * unit * 0.04,
+            y: by + (rng() - 0.5) * unit * 0.03,
+            r: unit * (0.058 + rng() * 0.046) * (depth === maxDepth ? 1.05 : 0.82),
+            depth
+          });
+        }
+      }
+
+      if (depth >= maxDepth) return;
+
+      const children = depth === 1 ? 3 : 2;
+      const spreadBase = depth === 1 ? 0.78 : 0.62;
+
+      for (let i = 0; i < children; i++) {
+        const frac = children === 1 ? 0 : (i / (children - 1) - 0.5);
+        let childAngle = angle + frac * spreadBase * 1.38 + (rng() - 0.5) * 0.22;
+        // Encourage gracefully spreading horizontal/arching canopy rather than vertical spikes
+        if (childAngle > -0.06) childAngle = -0.06 - rng() * 0.14;
+        if (childAngle < -Math.PI + 0.06) childAngle = -Math.PI + 0.06 + rng() * 0.14;
+
+        const lenFactor = (depth === 1 ? 0.72 : 0.70) + (rng() - 0.5) * 0.14;
+        const startT = 0.72 + rng() * 0.28;
+        const inv = 1 - startT;
+        const sx = inv * inv * x0 + 2 * inv * startT * cx + startT * startT * x1;
+        const sy = inv * inv * y0 + 2 * inv * startT * cy + startT * startT * y1;
+
+        growBranch(sx, sy, childAngle, length * lenFactor, w1 * (0.84 + rng() * 0.14), depth + 1, maxDepth);
+      }
+    }
+
+    // Elegant S-curved main trunk (2 seamless segments, with integrated root flare on segment 1)
+    const trunkH1 = unit * 0.33;
+    const trunkH2 = unit * 0.24;
+    const trunkW0 = unit * 0.092;
+    const trunkW1 = trunkW0 * 0.64;
+    const trunkW2 = trunkW1 * 0.70;
+
+    const t1x = -unit * 0.048;
+    const t1y = -trunkH1;
+    const t1cx = -unit * 0.022;
+    const t1cy = -trunkH1 * 0.46;
+
+    const t2x = unit * 0.024;
+    const t2y = -(trunkH1 + trunkH2);
+    const t2cx = -unit * 0.032;
+    const t2cy = -trunkH1 - trunkH2 * 0.54;
+
+    branches.push({
+      x0: 0, y0: 4, cx: t1cx, cy: t1cy, x1: t1x, y1: t1y,
+      w0: trunkW0, w1: trunkW1, depth: -1, flareBase: true
+    });
+    branches.push({
+      x0: t1x, y0: t1y, cx: t2cx, cy: t2cy, x1: t2x, y1: t2y,
+      w0: trunkW1, w1: trunkW2, depth: 0, flareBase: false
+    });
+
+    // Asymmetric graceful Japanese sakura boughs:
+    // Sweeping lower-left bough
+    growBranch(
+      t1x + (t2x - t1x) * 0.28,
+      t1y + (t2y - t1y) * 0.28,
+      -Math.PI * 0.84,
+      unit * 0.36,
+      trunkW1 * 0.62,
+      1,
+      4
+    );
+    // Arching mid-right bough
+    growBranch(
+      t1x + (t2x - t1x) * 0.58,
+      t1y + (t2y - t1y) * 0.58,
+      -Math.PI * 0.17,
+      unit * 0.38,
+      trunkW1 * 0.60,
+      1,
+      4
+    );
+    // Upper crown limbs
+    growBranch(t2x, t2y, -Math.PI * 0.67, unit * 0.32, trunkW2 * 0.74, 1, 4);
+    growBranch(t2x, t2y, -Math.PI * 0.49, unit * 0.29, trunkW2 * 0.72, 1, 4);
+    growBranch(t2x, t2y, -Math.PI * 0.32, unit * 0.33, trunkW2 * 0.70, 1, 4);
+
+    // Compute exact bounding box of all branches + blossoms in local space
+    let minLX = 0, maxLX = 0, minLY = 0, maxLY = 0;
+    for (const b of branches) {
+      minLX = Math.min(minLX, b.x0, b.cx, b.x1);
+      maxLX = Math.max(maxLX, b.x0, b.cx, b.x1);
+      minLY = Math.min(minLY, b.y0, b.cy, b.y1);
+      maxLY = Math.max(maxLY, b.y0, b.cy, b.y1);
+    }
+    for (const bl of blossomAnchors) {
+      const pad = bl.r * 1.45;
+      minLX = Math.min(minLX, bl.x - pad);
+      maxLX = Math.max(maxLX, bl.x + pad);
+      minLY = Math.min(minLY, bl.y - pad);
+      maxLY = Math.max(maxLY, bl.y + pad);
+    }
+
+    // Guarantee compact fit with generous margins on all sides of the viewport!
+    const maxAllowedHalfW = W * 0.31;  // stays comfortably inside [19%, 81%] horizontally
+    const maxAllowedH = H * 0.57;      // stays well below top edge (above y = 25% H)
+    const rawHalfW = Math.max(Math.abs(minLX), Math.abs(maxLX), 1);
+    const rawH = Math.max(Math.abs(minLY), 1);
+    const fitScale = Math.min(1, maxAllowedHalfW / rawHalfW, maxAllowedH / rawH);
+
+    // Visually center the canopy above the hill crest
+    const centerShiftX = -((minLX + maxLX) * 0.5) * fitScale * 0.35;
+    treeAnchorX = W * 0.50 + centerShiftX;
+
+    const tx = (x) => treeAnchorX + x * fitScale;
+    const ty = (y) => treeAnchorY + y * fitScale;
+    const ts = (v) => v * fitScale;
+
+    canopyBounds = {
+      minX: tx(minLX),
+      maxX: tx(maxLX),
+      minY: ty(minLY),
+      maxY: ty(Math.min(0, maxLY))
+    };
+
+    // Draw a seamless tapered curved dark ink branch with integrated root flare
+    function drawBranchSegment(b) {
+      const x0 = tx(b.x0), y0 = ty(b.y0);
+      const cx = tx(b.cx), cy = ty(b.cy);
+      const x1 = tx(b.x1), y1 = ty(b.y1);
+      const w0 = Math.max(1.0, ts(b.w0));
+      const w1 = Math.max(0.7, ts(b.w1));
+
+      const steps = 14;
+      const leftPts = [];
+      const rightPts = [];
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const inv = 1 - t;
+        const px = inv * inv * x0 + 2 * inv * t * cx + t * t * x1;
+        const py = inv * inv * y0 + 2 * inv * t * cy + t * t * y1;
+        const dx = 2 * inv * (cx - x0) + 2 * t * (x1 - cx);
+        const dy = 2 * inv * (cy - y0) + 2 * t * (y1 - cy);
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+        // Seamless exponential root flare at very base of trunk
+        const flare = b.flareBase ? (1 + 1.05 * Math.pow(1 - t, 3.6)) : 1;
+        const halfW = (w0 * (1 - t) + w1 * t) * 0.5 * flare;
+        leftPts.push([px + nx * halfW, py + ny * halfW]);
+        rightPts.push([px - nx * halfW, py - ny * halfW]);
+      }
+
+      treeCtx.beginPath();
+      treeCtx.moveTo(leftPts[0][0], leftPts[0][1]);
+      for (let i = 1; i <= steps; i++) {
+        treeCtx.lineTo(leftPts[i][0], leftPts[i][1]);
+      }
+      for (let i = steps; i >= 0; i--) {
+        treeCtx.lineTo(rightPts[i][0], rightPts[i][1]);
+      }
+      treeCtx.closePath();
+
+      const bGrad = treeCtx.createLinearGradient(x0 - w0, y0, x1 + w0, y1);
+      bGrad.addColorStop(0, '#271a22');
+      bGrad.addColorStop(0.6, '#382530');
+      bGrad.addColorStop(1, '#49323f');
+      treeCtx.fillStyle = bGrad;
+      treeCtx.fill();
+
+      // Subtle warm sunlit rim highlight on right-facing edge of larger limbs
+      if (w0 > 3.0) {
+        treeCtx.beginPath();
+        treeCtx.moveTo(rightPts[0][0], rightPts[0][1]);
+        for (let i = 1; i <= steps; i++) {
+          treeCtx.lineTo(rightPts[i][0], rightPts[i][1]);
+        }
+        treeCtx.strokeStyle = 'rgba(235, 190, 205, 0.22)';
+        treeCtx.lineWidth = Math.min(1.5, w0 * 0.13);
+        treeCtx.stroke();
+      }
+    }
+
+    // Painterly organic blossom dab (crisp watercolor-like petals, NOT airbrushed halos)
+    function drawBlossomClusterLayer(bx, by, br, sunFactor, pass) {
+      const count = pass === 'shadow' ? 8 : (pass === 'mid' ? 11 : 9);
+      for (let k = 0; k < count; k++) {
+        const ang = rng() * Math.PI * 2;
+        const dist = Math.pow(rng(), 0.72) * br * (pass === 'shadow' ? 0.92 : 0.86);
+        // Shift shadows slightly lower-left, highlights upper-right toward the sun
+        const shiftX = pass === 'shadow' ? -br * 0.14 : (pass === 'light' ? br * 0.16 : 0);
+        const shiftY = pass === 'shadow' ? br * 0.16 : (pass === 'light' ? -br * 0.16 : 0);
+        const px = bx + Math.cos(ang) * dist + shiftX;
+        const py = by + Math.sin(ang) * dist + shiftY;
+        const pr = br * (pass === 'shadow' ? (0.28 + rng() * 0.22) : (0.20 + rng() * 0.18));
+
+        let color;
+        if (pass === 'shadow') {
+          color = rng() > 0.45 ? 'rgba(222, 148, 178, 0.78)' : 'rgba(208, 134, 166, 0.74)';
+        } else if (pass === 'mid') {
+          color = rng() > 0.5 ? 'rgba(248, 194, 214, 0.86)' : 'rgba(252, 212, 226, 0.84)';
+        } else {
+          const bright = rng() + sunFactor * 0.4;
+          color = bright > 0.88
+            ? 'rgba(255, 252, 253, 0.92)'
+            : bright > 0.5
+              ? 'rgba(255, 236, 243, 0.88)'
+              : 'rgba(252, 214, 228, 0.84)';
+        }
+
+        // Paint organic scalloped floral dab (3 overlapping tiny ellipses = soft flower cluster)
+        treeCtx.fillStyle = color;
+        treeCtx.beginPath();
+        treeCtx.ellipse(px, py, pr, pr * (0.76 + rng() * 0.24), rng() * Math.PI, 0, Math.PI * 2);
+        treeCtx.fill();
+      }
+    }
+
+    const canopyW = Math.max(1, canopyBounds.maxX - canopyBounds.minX);
+    const canopyH = Math.max(1, canopyBounds.maxY - canopyBounds.minY);
+    const getSunFactor = (bx, by) => {
+      const nx = (bx - canopyBounds.minX) / canopyW;
+      const ny = (by - canopyBounds.minY) / canopyH;
+      return Math.max(0, Math.min(1, nx * 0.62 + (1 - ny) * 0.58));
+    };
+
+    // --- LAYER 1: Back shadow blossom foliage (gives lush volume behind branches) ---
+    for (const bl of blossomAnchors) {
+      const bx = tx(bl.x), by = ty(bl.y), br = ts(bl.r);
+      drawBlossomClusterLayer(bx, by, br, getSunFactor(bx, by), 'shadow');
+    }
+
+    // --- LAYER 2: Elegant dark trunk & primary/secondary boughs ---
+    for (const b of branches) {
+      if (b.depth <= 2) drawBranchSegment(b);
+    }
+
+    // --- LAYER 3: Mid-canopy sakura pink blossoms ---
+    for (const bl of blossomAnchors) {
+      const bx = tx(bl.x), by = ty(bl.y), br = ts(bl.r);
+      drawBlossomClusterLayer(bx, by, br, getSunFactor(bx, by), 'mid');
+    }
+
+    // --- LAYER 4: Delicate dark outer twigs weaving naturally through blossoms ---
+    for (const b of branches) {
+      if (b.depth > 2) drawBranchSegment(b);
+    }
+
+    // --- LAYER 5: Sunlit blush-white highlights & crisp individual 5-petal sakura florets ---
+    for (const bl of blossomAnchors) {
+      const bx = tx(bl.x), by = ty(bl.y), br = ts(bl.r);
+      const sunFactor = getSunFactor(bx, by);
+      drawBlossomClusterLayer(bx, by, br, sunFactor, 'light');
+
+      const floretCount = 5 + Math.floor(rng() * 5);
+      for (let f = 0; f < floretCount; f++) {
+        const angle = rng() * Math.PI * 2;
+        const dist = Math.sqrt(rng()) * br * 0.96;
+        const fx = bx + Math.cos(angle) * dist;
+        const fy = by + Math.sin(angle) * dist;
+        const fr = Math.max(2.6, ts(unit * (0.011 + rng() * 0.011)));
+        const roll = rng() + sunFactor * 0.32;
+        const fill = roll > 0.85
+          ? 'rgba(255, 253, 254, 0.96)'
+          : roll > 0.45
+            ? 'rgba(255, 232, 241, 0.93)'
+            : 'rgba(246, 192, 212, 0.90)';
+        const center = rng() > 0.35 ? 'rgba(222, 122, 156, 0.72)' : null;
+        drawMicroBlossom(treeCtx, fx, fy, fr, rng() * Math.PI * 2, fill, center);
+      }
+    }
+  }
+
+  // --- THOUSANDS OF FALLING PETALS WITH REALISTIC PHYSICS ---
+  const PETAL_COUNT = 2600;
+  let petals = [];
+
+  function createPetal(initialSpread, index) {
+    // Distribute across 3 depth layers:
+    // 0: distant background (behind tree, 36%)
+    // 1: midground storm & canopy-shedding (46%)
+    // 2: foreground close-up (18%)
+    const r = index / PETAL_COUNT;
+    const layer = r < 0.36 ? 0 : (r < 0.82 ? 1 : 2);
+    const fromCanopy = layer === 1 && Math.random() < 0.38;
+
+    let x, y;
+    if (initialSpread) {
+      x = Math.random() * (W + 160) - 80;
+      y = Math.random() * (H + 120) - 60;
+    } else if (fromCanopy && canopyBounds.maxX > canopyBounds.minX) {
+      // Spawn gracefully inside the cherry blossom canopy
+      x = canopyBounds.minX + Math.random() * (canopyBounds.maxX - canopyBounds.minX);
+      y = canopyBounds.minY + Math.random() * (canopyBounds.maxY - canopyBounds.minY) * 0.85;
+    } else {
+      // Spawn along top and right edges so diagonal wind carries them smoothly across
+      if (Math.random() < 0.68) {
+        x = Math.random() * (W * 1.25);
+        y = -15 - Math.random() * 60;
+      } else {
+        x = W + 15 + Math.random() * 60;
+        y = Math.random() * (H * 0.85);
+      }
+    }
+
+    const sizeBase = layer === 0
+      ? (0.20 + Math.random() * 0.18)
+      : layer === 1
+        ? (0.34 + Math.random() * 0.28)
+        : (0.56 + Math.random() * 0.36);
+
+    const fallBase = layer === 0
+      ? (18 + Math.random() * 18)
+      : layer === 1
+        ? (30 + Math.random() * 28)
+        : (46 + Math.random() * 38);
+
+    return {
+      x,
+      y,
+      layer,
+      fromCanopy,
+      spriteIdx: Math.floor(Math.random() * petalSprites.length),
+      scale: sizeBase,
+      vy: fallBase,
+      vx: -(16 + Math.random() * 24) * (layer === 0 ? 0.65 : layer === 1 ? 1.0 : 1.35),
+      windSensitivity: 0.65 + Math.random() * 0.75,
+      angle: Math.random() * Math.PI * 2,
+      spinSpeed: (Math.random() - 0.5) * (layer === 2 ? 2.6 : 2.0),
+      tumblePhase: Math.random() * Math.PI * 2,
+      tumbleSpeed: 1.6 + Math.random() * 2.8,
+      flutterPhase: Math.random() * Math.PI * 2,
+      flutterFreq: 1.0 + Math.random() * 1.9,
+      flutterAmp: (8 + Math.random() * 18) * (layer === 0 ? 0.6 : 1.0),
+      alpha: layer === 0
+        ? (0.38 + Math.random() * 0.34)
+        : layer === 1
+          ? (0.62 + Math.random() * 0.32)
+          : (0.78 + Math.random() * 0.22),
+      fadeIn: fromCanopy && !initialSpread ? 0 : 1
+    };
+  }
+
+  function initPetals() {
+    petals = new Array(PETAL_COUNT);
+    for (let i = 0; i < PETAL_COUNT; i++) {
+      petals[i] = createPetal(true, i);
+    }
+  }
+
+  // Smooth organic wind field with occasional gentle gusts
+  function computeWind(timeSec) {
+    // Base gentle breeze blowing from top-right to bottom-left
+    const base = -28 - 10 * Math.sin(timeSec * 0.37) - 6 * Math.cos(timeSec * 0.21);
+
+    // Occasional smooth gusts every ~7-11 seconds
+    const g1 = Math.max(0, Math.sin(timeSec * 0.55 - 0.8));
+    const g2 = Math.max(0, Math.sin(timeSec * 0.31 + 1.4));
+    const gust = -(Math.pow(g1, 4) * 58 + Math.pow(g2, 5) * 44);
+
+    // Gentle upward/downward air current during gusts
+    const lift = Math.pow(g1, 3) * 14 * Math.sin(timeSec * 1.4);
+    return { wx: base + gust, wy: lift, gustStrength: Math.min(1, (-gust) / 70) };
+  }
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    renderBackground();
+    renderTree();
+    initPetals();
+  }
+
+  function drawPetalLayer(minLayer, maxLayer, dt, timeSec, wind) {
+    const invDPR = 1; // ctx already scaled by DPR
+    const halfSprite = SPRITE_SIZE * 0.5;
+
+    for (let i = 0; i < PETAL_COUNT; i++) {
+      const p = petals[i];
+      if (p.layer < minLayer || p.layer > maxLayer) continue;
+
+      // Update physics
+      p.flutterPhase += p.flutterFreq * dt;
+      p.tumblePhase += p.tumbleSpeed * dt;
+
+      // Spatially varying wind wave creates realistic curved petal ribbons
+      const spatialWave = Math.sin(p.y * 0.0085 + p.x * 0.004 - timeSec * 1.15);
+      const localWindX = (wind.wx + spatialWave * 22) * p.windSensitivity * (p.layer === 0 ? 0.65 : p.layer === 1 ? 1.0 : 1.3);
+      const localWindY = (wind.wy + Math.cos(p.x * 0.007 + timeSec * 0.9) * 8) * p.windSensitivity;
+
+      const flutterX = Math.sin(p.flutterPhase) * p.flutterAmp;
+      const flutterY = Math.cos(p.flutterPhase * 1.3) * (p.flutterAmp * 0.32);
+
+      p.x += (p.vx * 0.45 + localWindX + flutterX) * dt;
+      p.y += Math.max(8, p.vy - localWindY + flutterY) * dt;
+
+      // Subtle aerodynamic rotation responding to gusts and flutter
+      p.angle += (p.spinSpeed + wind.gustStrength * 1.8 * p.windSensitivity + Math.cos(p.flutterPhase) * 0.7) * dt;
+
+      if (p.fadeIn < 1) {
+        p.fadeIn = Math.min(1, p.fadeIn + dt * 1.8);
+      }
+
+      // Respawn seamlessly once petal exits viewport
+      if (p.y > H + 30 || p.x < -50) {
+        if (p.fromCanopy && canopyBounds.maxX > canopyBounds.minX) {
+          p.x = canopyBounds.minX + Math.random() * (canopyBounds.maxX - canopyBounds.minX);
+          p.y = canopyBounds.minY + Math.random() * (canopyBounds.maxY - canopyBounds.minY) * 0.85;
+          p.fadeIn = 0;
+        } else if (Math.random() < 0.65) {
+          p.x = Math.random() * (W * 1.25);
+          p.y = -18 - Math.random() * 35;
+          p.fadeIn = 1;
+        } else {
+          p.x = W + 18 + Math.random() * 45;
+          p.y = Math.random() * (H * 0.88);
+          p.fadeIn = 1;
+        }
+      }
+
+      // Skip drawing if outside visible viewport
+      if (p.x < -25 || p.x > W + 25 || p.y < -25 || p.y > H + 25) continue;
+
+      // 3D tumble foreshortening via cos/sin scaling
+      const tiltX = Math.cos(p.tumblePhase);
+      const tiltY = 0.55 + 0.45 * Math.sin(p.tumblePhase * 0.83 + 0.6);
+      const sx = p.scale * (0.28 + 0.72 * Math.abs(tiltX)) * (tiltX < 0 ? -1 : 1);
+      const sy = p.scale * tiltY;
+
+      const cosA = Math.cos(p.angle);
+      const sinA = Math.sin(p.angle);
+
+      ctx.globalAlpha = p.alpha * p.fadeIn;
+      ctx.setTransform(
+        DPR * (cosA * sx),
+        DPR * (sinA * sx),
+        DPR * (-sinA * sy),
+        DPR * (cosA * sy),
+        DPR * p.x,
+        DPR * p.y
+      );
+      ctx.drawImage(petalSprites[p.spriteIdx], -halfSprite, -halfSprite);
+    }
+
+    // Restore standard transform and alpha
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.globalAlpha = 1;
+  }
+
+  let lastTime = performance.now();
+
+  function frame(now) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+    lastTime = now;
+    const timeSec = now * 0.001;
+
+    const wind = computeWind(timeSec);
+
+    // 1. Blit pre-rendered pastel sky, sunlight, distant misty mountains & foreground hill
+    ctx.drawImage(bgCanvas, 0, 0, W, H);
+
+    // 2. Background falling petals (behind the sakura tree)
+    drawPetalLayer(0, 0, dt, timeSec, wind);
+
+    // 3. Draw the compact cherry blossom tree with a very gentle breeze sway anchored at its base
+    const swayAngle = -0.005 * Math.sin(timeSec * 0.85) - 0.011 * wind.gustStrength;
+    ctx.save();
+    ctx.translate(treeAnchorX, treeAnchorY);
+    ctx.rotate(swayAngle);
+    ctx.translate(-treeAnchorX, -treeAnchorY);
+    ctx.drawImage(treeCanvas, 0, 0, W, H);
+    ctx.restore();
+
+    // 4. Midground & foreground falling petals (sweeping in front of and out of the canopy)
+    drawPetalLayer(1, 2, dt, timeSec, wind);
+
+    // 5. Subtle warm atmospheric sunlight bloom drifting from top-right over the petals
+    const pulse = 0.06 + 0.025 * Math.sin(timeSec * 0.6);
+    const hazeGrad = ctx.createRadialGradient(
+      W * 0.86, H * 0.11, 0,
+      W * 0.86, H * 0.11, Math.max(W, H) * 0.55
+    );
+    hazeGrad.addColorStop(0, `rgba(255, 248, 235, ${pulse.toFixed(3)})`);
+    hazeGrad.addColorStop(0.5, `rgba(255, 232, 232, ${(pulse * 0.35).toFixed(3)})`);
+    hazeGrad.addColorStop(1, 'rgba(255, 232, 232, 0)');
+    ctx.fillStyle = hazeGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    requestAnimationFrame(frame);
+  }
+
+  buildPetalSprites();
+  resize();
+  window.addEventListener('resize', resize);
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

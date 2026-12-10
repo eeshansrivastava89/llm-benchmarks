@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/sakura/xiaomi-mimo-v2-6-pro-dabee5e3d8/2026-10-14T04-06-59-047Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

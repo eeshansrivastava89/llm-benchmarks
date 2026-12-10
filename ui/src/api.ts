@@ -1,21 +1,16 @@
 import { keepPreviousData, QueryClient, useQuery } from "@tanstack/react-query";
 import type { LiveRunSnapshot } from "../../server/pi-rpc-runner.ts";
-import type { PublishResult, PublishStatus } from "../../server/r2-publish.ts";
+import type { PublishResult, PublishStatus } from "../../server/publish.ts";
 import type { BenchmarkRecord, RunMetadata } from "../../src/lib/types.ts";
 
 export const IS_STATIC_MODE = import.meta.env.VITE_STATIC_MODE === "true";
-const STATIC_MANIFEST_URL =
-  import.meta.env.VITE_PUBLIC_MANIFEST_URL ||
-  (import.meta.env.VITE_PUBLIC_MEDIA_BASE_URL
-    ? `${String(import.meta.env.VITE_PUBLIC_MEDIA_BASE_URL).replace(/\/+$/, "")}/manifest.json`
-    : "./export/manifest.json");
+const STATIC_MANIFEST_URL = "./export/manifest.json";
 
 export interface EnrichedRun extends RunMetadata {
   relDir: string;
   published: boolean;
   urls: {
     preview: string | null;
-    video: string | null;
     html: string | null;
   };
 }
@@ -23,7 +18,6 @@ export interface EnrichedRun extends RunMetadata {
 export interface RunsResponse {
   runs: EnrichedRun[];
   unpublishedCount: number;
-  captureSettings?: { videoDurationMs: number };
 }
 
 export interface ProviderModel {
@@ -95,8 +89,7 @@ async function loadStaticManifest() {
         if (!res.ok) throw new Error(`Could not load manifest (${res.status})`);
         return res.json();
       })
-      .then((manifest: { benchmarks?: BenchmarkRecord[]; runs?: RunMetadata[]; mediaBaseUrl?: string }) => {
-        const base = (manifest.mediaBaseUrl || import.meta.env.VITE_PUBLIC_MEDIA_BASE_URL || ".").replace(/\/+$/, "");
+      .then((manifest: { benchmarks?: BenchmarkRecord[]; runs?: RunMetadata[] }) => {
         const benchmarks = (manifest.benchmarks ?? []).filter((b) => (b.kind ?? "visual") === "visual");
         const runs: EnrichedRun[] = (manifest.runs ?? [])
           .filter((r) => (r.kind ?? "visual") === "visual")
@@ -107,9 +100,8 @@ async function loadStaticManifest() {
               relDir: dir,
               published: true,
               urls: {
-                preview: r.assets?.preview ? `${base}/${dir}/${r.assets.preview}` : null,
-                video: r.assets?.videoMp4 ? `${base}/${dir}/${r.assets.videoMp4}` : null,
-                html: null,
+                preview: r.assets?.preview ? `./${dir}/${r.assets.preview}` : null,
+                html: r.assets?.html ? `./${dir}/${r.assets.html}` : null,
               },
             };
           });
@@ -156,11 +148,6 @@ export const api = {
     call<{ deleted: true }>("/api/runs", { method: "DELETE", body: JSON.stringify({ runDirectory }) }),
   captureRun: (runDirectory?: string, force = false) =>
     call<unknown>("/api/runs/capture", { method: "POST", body: JSON.stringify({ runDirectory, force }) }),
-  exportCompare: (runDirectories: string[]) =>
-    call<{ path: string; runCount: number; layout: string }>("/api/compare/export", {
-      method: "POST",
-      body: JSON.stringify({ runDirectories }),
-    }),
   getPublishStatus: () => call<{ publish: PublishStatus }>("/api/publish/status"),
   publish: () => call<{ result: PublishResult }>("/api/publish", { method: "POST", body: "{}" }),
   getSystem: () => call<SystemResponse>("/api/system"),

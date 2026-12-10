@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wildflower Meadow</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #1a1a2e; }
+canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="meadow"></canvas>
+<script>
+const canvas = document.getElementById('meadow');
+const ctx = canvas.getContext('2d');
+
+let W, H;
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+// --- Time ---
+let t = 0;
+
+// ============================
+// BACKGROUND: Sky + distant meadow
+// ============================
+function drawBackground() {
+  // Sky gradient
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, H * 0.6);
+  skyGrad.addColorStop(0, '#4FC3F7');
+  skyGrad.addColorStop(0.4, '#81D4FA');
+  skyGrad.addColorStop(0.7, '#B3E5FC');
+  skyGrad.addColorStop(1, '#E1F5FE');
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, W, H * 0.6);
+
+  // Sun glow
+  const sunX = W * 0.78, sunY = H * 0.12;
+  const sunGrad = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, H * 0.25);
+  sunGrad.addColorStop(0, 'rgba(255,245,157,0.9)');
+  sunGrad.addColorStop(0.3, 'rgba(255,236,179,0.5)');
+  sunGrad.addColorStop(0.7, 'rgba(255,224,178,0.15)');
+  sunGrad.addColorStop(1, 'rgba(255,224,178,0)');
+  ctx.fillStyle = sunGrad;
+  ctx.fillRect(0, 0, W, H * 0.6);
+
+  // Distant meadow (blurred layer)
+  ctx.save();
+  ctx.filter = 'blur(4px)';
+  const meadowGrad = ctx.createLinearGradient(0, H * 0.35, 0, H);
+  meadowGrad.addColorStop(0, '#A5D6A7');
+  meadowGrad.addColorStop(0.3, '#66BB6A');
+  meadowGrad.addColorStop(0.7, '#4CAF50');
+  meadowGrad.addColorStop(1, '#2E7D32');
+  ctx.fillStyle = meadowGrad;
+  ctx.fillRect(0, H * 0.35, W, H * 0.65);
+
+  // Distant flower dots (blurred)
+  const distantFlowers = [
+    { x: 0.08, y: 0.42, r: 8, c: '#FF8A80' },
+    { x: 0.15, y: 0.48, r: 6, c: '#CE93D8' },
+    { x: 0.25, y: 0.44, r: 10, c: '#FFF176' },
+    { x: 0.35, y: 0.50, r: 7, c: '#FF8A65' },
+    { x: 0.55, y: 0.42, r: 9, c: '#F48FB1' },
+    { x: 0.65, y: 0.46, r: 6, c: '#CE93D8' },
+    { x: 0.75, y: 0.43, r: 10, c: '#FFD54F' },
+    { x: 0.85, y: 0.49, r: 7, c: '#FF8A80' },
+    { x: 0.92, y: 0.44, r: 8, c: '#FFF176' },
+    { x: 0.45, y: 0.52, r: 6, c: '#F48FB1' },
+    { x: 0.12, y: 0.55, r: 5, c: '#FFD54F' },
+    { x: 0.78, y: 0.53, r: 7, c: '#CE93D8' },
+  ];
+  for (const f of distantFlowers) {
+    ctx.beginPath();
+    ctx.arc(W * f.x, H * f.y, f.r, 0, Math.PI * 2);
+    ctx.fillStyle = f.c;
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Foreground meadow base
+  const fgMeadow = ctx.createLinearGradient(0, H * 0.55, 0, H);
+  fgMeadow.addColorStop(0, '#81C784');
+  fgMeadow.addColorStop(0.3, '#4CAF50');
+  fgMeadow.addColorStop(0.6, '#388E3C');
+  fgMeadow.addColorStop(1, '#1B5E20');
+  ctx.fillStyle = fgMeadow;
+  ctx.fillRect(0, H * 0.55, W, H * 0.45);
+
+  // Grass tufts
+  for (let i = 0; i < 60; i++) {
+    const gx = (Math.sin(i * 7.3 + 1.2) * 0.5 + 0.5) * W;
+    const gy = H * 0.6 + (Math.sin(i * 3.7 + 0.5) * 0.5 + 0.5) * H * 0.35;
+    const gh = 15 + Math.sin(i * 2.1) * 8;
+    const sway = Math.sin(t * 1.5 + i * 0.8) * 3;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    ctx.quadraticCurveTo(gx + sway, gy - gh * 0.6, gx + sway * 1.5, gy - gh);
+    ctx.strokeStyle = `hsl(${120 + Math.sin(i) * 15}, ${60 + Math.sin(i * 3) * 20}%, ${30 + Math.sin(i * 2) * 10}%)`;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+}
+
+// ============================
+// FOREGROUND FLOWERS
+// ============================
+function drawPetal(cx, cy, petalLen, petalWid, angle, color, glowColor, windSway) {
+  const sway = Math.sin(t * 2.0 + cx * 0.01 + cy * 0.01) * windSway;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle + sway * 0.03);
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(petalWid * 0.8, -petalLen * 0.2, petalWid, -petalLen * 0.6, 0, -petalLen);
+  ctx.bezierCurveTo(-petalWid, -petalLen * 0.6, -petalWid * 0.8, -petalLen * 0.2, 0, 0);
+  ctx.fillStyle = color;
+  ctx.fill();
+  // Petal highlight
+  ctx.beginPath();
+  ctx.moveTo(0, -petalLen * 0.15);
+  ctx.bezierCurveTo(petalWid * 0.3, -petalLen * 0.3, petalWid * 0.4, -petalLen * 0.6, 0, -petalLen * 0.85);
+  ctx.bezierCurveTo(-petalWid * 0.2, -petalLen * 0.6, -petalWid * 0.1, -petalLen * 0.3, 0, -petalLen * 0.15);
+  ctx.fillStyle = glowColor || 'rgba(255,255,255,0.25)';
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawFlowerCenter(cx, cy, r, color, pollenColor) {
+  // Center
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  const cGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+  cGrad.addColorStop(0, pollenColor || '#FFF176');
+  cGrad.addColorStop(0.6, color || '#FFB300');
+  cGrad.addColorStop(1, '#E65100');
+  ctx.fillStyle = cGrad;
+  ctx.fill();
+  // Pollen dots
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const pr = r * 0.5;
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(a) * pr, cy + Math.sin(a) * pr, 1.2, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,200,0.7)';
+    ctx.fill();
+  }
+}
+
+function drawLeaf(x, y, size, angle, color, windSway) {
+  const sway = Math.sin(t * 1.8 + x * 0.02) * windSway;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle + sway * 0.04);
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(size * 0.3, -size * 0.15, size * 0.7, -size * 0.2, size, 0);
+  ctx.bezierCurveTo(size * 0.7, size * 0.15, size * 0.3, size * 0.1, 0, 0);
+  ctx.fillStyle = color;
+  ctx.fill();
+  // Leaf vein
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(size * 0.5, -size * 0.02, size * 0.9, 0);
+  ctx.strokeStyle = 'rgba(0,80,0,0.3)';
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawStem(baseX, baseY, topX, topY, thickness, color, windSway) {
+  const sway = Math.sin(t * 1.5 + baseX * 0.015) * windSway;
+  const midX = (baseX + topX) / 2 + sway * 0.5;
+  const midY = (baseY + topY) / 2;
+  ctx.beginPath();
+  ctx.moveTo(baseX, baseY);
+  ctx.quadraticCurveTo(midX, midY, topX + sway, topY);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = thickness;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+}
+
+// Flower definitions
+const flowers = [
+  { // Large pink flower - bottom left
+    x: 0.15, y: 0.78, scale: 1.2, petalColor: '#F48FB1', petalGlow: '#FCE4EC',
+    centerColor: '#FFB300', pollenColor: '#FFF9C4', petals: 8, petalLen: 45, petalWid: 18,
+    stemLen: 180, swayAmt: 8
+  },
+  { // Yellow sunflower-like - bottom center
+    x: 0.42, y: 0.82, scale: 1.4, petalColor: '#FFD54F', petalGlow: '#FFF9C4',
+    centerColor: '#795548', pollenColor: '#FFCC80', petals: 12, petalLen: 38, petalWid: 14,
+    stemLen: 200, swayAmt: 6
+  },
+  { // Purple flower - center right
+    x: 0.68, y: 0.75, scale: 1.1, petalColor: '#CE93D8', petalGlow: '#F3E5F5',
+    centerColor: '#FFB300', pollenColor: '#FFF176', petals: 7, petalLen: 42, petalWid: 16,
+    stemLen: 170, swayAmt: 10
+  },
+  { // Orange flower - far right
+    x: 0.88, y: 0.80, scale: 1.0, petalColor: '#FF8A65', petalGlow: '#FFCCBC',
+    centerColor: '#FFC107', pollenColor: '#FFF59D', petals: 6, petalLen: 40, petalWid: 17,
+    stemLen: 190, swayAmt: 7
+  },
+  { // Red flower - left center
+    x: 0.28, y: 0.68, scale: 0.9, petalColor: '#EF5350', petalGlow: '#FFCDD2',
+    centerColor: '#FFB300', pollenColor: '#FFF9C4', petals: 5, petalLen: 36, petalWid: 15,
+    stemLen: 150, swayAmt: 9
+  },
+  { // Blue flower - mid left
+    x: 0.55, y: 0.65, scale: 0.85, petalColor: '#64B5F6', petalGlow: '#BBDEFB',
+    centerColor: '#FFB300', pollenColor: '#FFF176', petals: 8, petalLen: 34, petalWid: 13,
+    stemLen: 140, swayAmt: 11
+  },
+  { // Coral flower - bottom right
+    x: 0.78, y: 0.88, scale: 1.0, petalColor: '#FF8A80', petalGlow: '#FFCDD2',
+    centerColor: '#FFD54F', pollenColor: '#FFF9C4', petals: 6, petalLen: 38, petalWid: 16,
+    stemLen: 210, swayAmt: 5
+  },
+];
+
+function drawFlowers() {
+  for (const f of flowers) {
+    const fx = W * f.x;
+    const fy = H * f.y;
+    const s = f.scale * Math.min(W, H) * 0.004;
+    const sway = Math.sin(t * 1.5 + fx * 0.015) * f.swayAmt;
+    const stemTopX = fx + sway;
+    const stemTopY = fy - f.stemLen * s * 0.5;
+
+    // Stem
+    drawStem(fx, fy, stemTopX, stemTopY, 3 * s, '#2E7D32', f.swayAmt);
+    drawStem(fx, fy, stemTopX, stemTopY, 2 * s, '#4CAF50', f.swayAmt);
+
+    // Leaves on stem
+    const leafY1 = fy - f.stemLen * s * 0.2;
+    const leafX1 = fx + sway * 0.4;
+    drawLeaf(leafX1, leafY1, 30 * s, 0.5, '#388E3C', f.swayAmt * 0.5);
+
+    const leafY2 = fy - f.stemLen * s * 0.45;
+    const leafX2 = fx + sway * 0.7;
+    drawLeaf(leafX2, leafY2, 25 * s, -0.8, '#43A047', f.swayAmt * 0.7);
+
+    // Extra leaf
+    const leafY3 = fy - f.stemLen * s * 0.65;
+    const leafX3 = fx + sway * 0.9;
+    drawLeaf(leafX3, leafY3, 20 * s, 1.2, '#66BB6A', f.swayAmt * 0.9);
+
+    // Petals
+    for (let i = 0; i < f.petals; i++) {
+      const angle = (i / f.petals) * Math.PI * 2 + Math.sin(t * 0.5 + i) * 0.05;
+      drawPetal(stemTopX, stemTopY, f.petalLen * s, f.petalWid * s, angle, f.petalColor, f.petalGlow, f.swayAmt);
+    }
+
+    // Flower center
+    drawFlowerCenter(stemTopX, stemTopY, 10 * s, f.centerColor, f.pollenColor);
+  }
+}
+
+// ============================
+// BUTTERFLIES
+// ============================
+const butterflies = [
+  {
+    pathOffset: 0, speed: 0.0003, scale: 1.0,
+    wingColor1: '#FF6F91', wingColor2: '#C44569', wingColor3: '#F8B500',
+    bodyColor: '#2C3E50',
+    cx: 0.35, cy: 0.22, rx: 0.18, ry: 0.08,
+    phase: 0
+  },
+  {
+    pathOffset: 2.5, speed: 0.0004, scale: 0.8,
+    wingColor1: '#6C5CE7', wingColor2: '#A29BFE', wingColor3: '#FDCB6E',
+    bodyColor: '#2D3436',
+    cx: 0.65, cy: 0.18, rx: 0.15, ry: 0.09,
+    phase: 1.5
+  },
+  {
+    pathOffset: 5.0, speed: 0.00025, scale: 0.9,
+    wingColor1: '#00CEC9', wingColor2: '#81ECEC', wingColor3: '#FFEAA7',
+    bodyColor: '#2D3436',
+    cx: 0.5, cy: 0.28, rx: 0.2, ry: 0.06,
+    phase: 3.0
+  },
+];
+
+function drawButterfly(bx, by, size, angle, wingAngle, b) {
+  ctx.save();
+  ctx.translate(bx, by);
+  ctx.rotate(angle);
+  ctx.scale(size, size);
+
+  const wingFlap = Math.sin(t * 12 + b.phase) * 0.6;
+
+  // Left wing
+  ctx.save();
+  ctx.scale(1, Math.cos(wingFlap));
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(-25, -20, -40, -10, -35, 5);
+  ctx.bezierCurveTo(-30, 15, -15, 10, 0, 5);
+  ctx.fillStyle = b.wingColor1;
+  ctx.fill();
+  // Wing pattern
+  ctx.beginPath();
+  ctx.arc(-20, -5, 6, 0, Math.PI * 2);
+  ctx.fillStyle = b.wingColor3;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(-28, 3, 4, 0, Math.PI * 2);
+  ctx.fillStyle = b.wingColor2;
+  ctx.fill();
+  // Wing edge
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(-25, -20, -40, -10, -35, 5);
+  ctx.bezierCurveTo(-30, 15, -15, 10, 0, 5);
+  ctx.strokeStyle = b.wingColor2;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+
+  // Right wing
+  ctx.save();
+  ctx.scale(1, Math.cos(wingFlap));
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(25, -20, 40, -10, 35, 5);
+  ctx.bezierCurveTo(30, 15, 15, 10, 0, 5);
+  ctx.fillStyle = b.wingColor1;
+  ctx.fill();
+  // Wing pattern
+  ctx.beginPath();
+  ctx.arc(20, -5, 6, 0, Math.PI * 2);
+  ctx.fillStyle = b.wingColor3;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(28, 3, 4, 0, Math.PI * 2);
+  ctx.fillStyle = b.wingColor2;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(25, -20, 40, -10, 35, 5);
+  ctx.bezierCurveTo(30, 15, 15, 10, 0, 5);
+  ctx.strokeStyle = b.wingColor2;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+
+  // Body
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 3, 10, 0, 0, Math.PI * 2);
+  ctx.fillStyle = b.bodyColor;
+  ctx.fill();
+
+  // Antennae
+  ctx.beginPath();
+  ctx.moveTo(-1, -8);
+  ctx.quadraticCurveTo(-8, -18, -5, -22);
+  ctx.strokeStyle = b.bodyColor;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(-5, -22, 1.5, 0, Math.PI * 2);
+  ctx.fillStyle = b.bodyColor;
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(1, -8);
+  ctx.quadraticCurveTo(8, -18, 5, -22);
+  ctx.strokeStyle = b.bodyColor;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(5, -22, 1.5, 0, Math.PI * 2);
+  ctx.fillStyle = b.bodyColor;
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawButterflies() {
+  for (const b of butterflies) {
+    const time = t * b.speed * 1000 + b.pathOffset;
+    // Curved flight path
+    const px = b.cx + Math.sin(time * 1.5) * b.rx + Math.sin(time * 0.7) * 0.05;
+    const py = b.cy + Math.cos(time * 1.2) * b.ry + Math.sin(time * 0.5) * 0.03;
+    // Wind effect
+    const windX = Math.sin(t * 0.8 + b.phase) * 0.02;
+    const windY = Math.cos(t * 0.6 + b.phase) * 0.01;
+    const bx = W * (px + windX);
+    const by = H * (py + windY);
+
+    // Direction angle
+    const dx = Math.cos(time * 1.5) * b.rx * 1.5;
+    const dy = -Math.sin(time * 1.2) * b.ry * 1.2;
+    const angle = Math.atan2(dy, dx) * 0.3 + Math.PI * 0.15;
+    const wingAngle = Math.sin(t * 12 + b.phase);
+
+    drawButterfly(bx, by, 5.5 * b.scale, angle, wingAngle, b);
+  }
+}
+
+// ============================
+// BEES
+// ============================
+const bees = [
+  { cx: 0.25, cy: 0.42, rx: 0.12, ry: 0.08, speed: 0.0005, phase: 0, size: 0.7 },
+  { cx: 0.72, cy: 0.38, rx: 0.1, ry: 0.09, speed: 0.0006, phase: 2.0, size: 0.6 },
+];
+
+function drawBee(bx, by, size, angle, bee) {
+  ctx.save();
+  ctx.translate(bx, by);
+  ctx.rotate(angle);
+  ctx.scale(size, size);
+
+  const wingFlap = Math.sin(t * 30 + bee.phase) * 0.4;
+
+  // Wings (semi-transparent)
+  ctx.save();
+  ctx.scale(1, Math.cos(wingFlap));
+  ctx.beginPath();
+  ctx.ellipse(-3, -8, 10, 7, -0.3, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(200,230,255,0.5)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(150,200,255,0.4)';
+  ctx.lineWidth = 0.5;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(3, -8, 10, 7, 0.3, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(200,230,255,0.5)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(150,200,255,0.4)';
+  ctx.stroke();
+  ctx.restore();
+
+  // Body
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 6, 10, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#F9CA24';
+  ctx.fill();
+
+  // Stripes
+  for (let i = -1; i <= 1; i++) {
+    ctx.beginPath();
+    ctx.ellipse(0, i * 4, 5.5, 2.5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#2D3436';
+    ctx.fill();
+  }
+
+  // Head
+  ctx.beginPath();
+  ctx.arc(0, -10, 4, 0, Math.PI * 2);
+  ctx.fillStyle = '#2D3436';
+  ctx.fill();
+
+  // Eyes
+  ctx.beginPath();
+  ctx.arc(-2, -11, 1.2, 0, Math.PI * 2);
+  ctx.arc(2, -11, 1.2, 0, Math.PI * 2);
+  ctx.fillStyle = '#FFF';
+  ctx.fill();
+
+  // Antennae
+  ctx.beginPath();
+  ctx.moveTo(-1, -14);
+  ctx.quadraticCurveTo(-5, -20, -3, -22);
+  ctx.strokeStyle = '#2D3436';
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(1, -14);
+  ctx.quadraticCurveTo(5, -20, 3, -22);
+  ctx.stroke();
+
+  // Stinger
+  ctx.beginPath();
+  ctx.moveTo(0, 10);
+  ctx.lineTo(0, 13);
+  ctx.strokeStyle = '#2D3436';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawBees() {
+  for (const bee of bees) {
+    const time = t * bee.speed * 1000 + bee.phase;
+    // Erratic flight path
+    const px = bee.cx + Math.sin(time * 2.0) * bee.rx + Math.cos(time * 3.1) * 0.03;
+    const py = bee.cy + Math.cos(time * 1.7) * bee.ry + Math.sin(time * 2.3) * 0.02;
+    // Wind effect
+    const windX = Math.sin(t * 0.9 + bee.phase) * 0.015;
+    const windY = Math.cos(t * 0.7 + bee.phase) * 0.008;
+    const bx = W * (px + windX);
+    const by = H * (py + windY);
+
+    const dx = Math.cos(time * 2.0) * bee.rx * 2;
+    const dy = -Math.sin(time * 1.7) * bee.ry * 1.7;
+    const angle = Math.atan2(dy, dx) * 0.4 + Math.PI * 0.2;
+
+    drawBee(bx, by, 5 * bee.size, angle, bee);
+  }
+}
+
+// ============================
+// FLOATING POLLEN / SPARKLES
+// ============================
+function drawPollenParticles() {
+  for (let i = 0; i < 25; i++) {
+    const seed = i * 137.508;
+    const px = (Math.sin(seed + t * 0.3) * 0.5 + 0.5) * W + Math.sin(t * 0.5 + i) * 20;
+    const py = (Math.cos(seed * 0.7 + t * 0.2) * 0.5 + 0.5) * H + Math.cos(t * 0.4 + i * 2) * 15;
+    const alpha = 0.3 + Math.sin(t * 2 + i) * 0.2;
+    const r = 1.5 + Math.sin(i * 3) * 0.5;
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255,255,200,${alpha})`;
+    ctx.fill();
+  }
+}
+
+// ============================
+// LIGHT RAYS
+// ============================
+function drawLightRays() {
+  ctx.save();
+  ctx.globalAlpha = 0.04;
+  const sunX = W * 0.78, sunY = H * 0.12;
+  for (let i = 0; i < 5; i++) {
+    const angle = -0.3 + i * 0.15 + Math.sin(t * 0.2 + i) * 0.02;
+    const len = H * 0.8;
+    ctx.beginPath();
+    ctx.moveTo(sunX, sunY);
+    ctx.lineTo(sunX + Math.cos(angle) * len, sunY + Math.sin(angle) * len);
+    ctx.lineTo(sunX + Math.cos(angle) * len + 30, sunY + Math.sin(angle) * len + 30);
+    ctx.lineTo(sunX, sunY);
+    ctx.fillStyle = '#FFFDE7';
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// ============================
+// MAIN RENDER LOOP
+// ============================
+function render() {
+  t += 0.016;
+  ctx.clearRect(0, 0, W, H);
+
+  drawBackground();
+  drawLightRays();
+  drawFlowers();
+  drawPollenParticles();
+  drawButterflies();
+  drawBees();
+
+  // Vignette
+  const vigGrad = ctx.createRadialGradient(W / 2, H / 2, W * 0.2, W / 2, H / 2, W * 0.75);
+  vigGrad.addColorStop(0, 'rgba(0,0,0,0)');
+  vigGrad.addColorStop(1, 'rgba(0,0,0,0.25)');
+  ctx.fillStyle = vigGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  requestAnimationFrame(render);
+}
+
+render();
+</script>
+</body>
+</html>

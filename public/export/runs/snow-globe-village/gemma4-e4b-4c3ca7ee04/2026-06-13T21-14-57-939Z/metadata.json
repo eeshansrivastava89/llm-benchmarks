@@ -21,8 +21,8 @@
   "runDirectory": "export/runs/snow-globe-village/gemma4-e4b-4c3ca7ee04/2026-06-13T21-14-57-939Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

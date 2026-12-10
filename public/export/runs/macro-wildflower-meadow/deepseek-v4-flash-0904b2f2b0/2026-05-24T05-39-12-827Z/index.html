@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wildflower Meadow</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #1a2a3a; }
+  svg { display: block; width: 100%; height: 100%; }
+
+  /* Wind sway animations */
+  @keyframes sway-slow {
+    0%, 100% { transform: rotate(0deg); }
+    25% { transform: rotate(1.2deg); }
+    50% { transform: rotate(-0.8deg); }
+    75% { transform: rotate(1.5deg); }
+  }
+  @keyframes sway-med {
+    0%, 100% { transform: rotate(0deg); }
+    30% { transform: rotate(2deg); }
+    60% { transform: rotate(-1.5deg); }
+    85% { transform: rotate(1.8deg); }
+  }
+  @keyframes sway-fast {
+    0%, 100% { transform: rotate(0deg); }
+    20% { transform: rotate(2.5deg); }
+    45% { transform: rotate(-2deg); }
+    70% { transform: rotate(3deg); }
+    90% { transform: rotate(-1deg); }
+  }
+  @keyframes flutter {
+    0%, 100% { transform: rotate(0deg) scale(1,1); }
+    25% { transform: rotate(3deg) scale(1,0.85); }
+    50% { transform: rotate(-2deg) scale(1,1); }
+    75% { transform: rotate(4deg) scale(1,0.9); }
+  }
+  @keyframes leaf-sway {
+    0%, 100% { transform: rotate(0deg); }
+    33% { transform: rotate(4deg); }
+    66% { transform: rotate(-3deg); }
+  }
+  @keyframes tilt-light {
+    0%, 100% { transform: rotate(0deg); }
+    50% { transform: rotate(2deg); }
+  }
+  @keyframes float-glow {
+    0%, 100% { opacity: 0.3; }
+    50% { opacity: 0.7; }
+  }
+
+  .sway-slow { animation: sway-slow 4.5s ease-in-out infinite; transform-origin: bottom center; }
+  .sway-med  { animation: sway-med  3.8s ease-in-out infinite; transform-origin: bottom center; }
+  .sway-fast { animation: sway-fast 3.0s ease-in-out infinite; transform-origin: bottom center; }
+  .flutter   { animation: flutter   2.2s ease-in-out infinite; transform-origin: center; }
+  .leaf      { animation: leaf-sway 3.5s ease-in-out infinite; transform-origin: bottom; }
+  .tilt      { animation: tilt-light 2.8s ease-in-out infinite; transform-origin: center; }
+  .glow      { animation: float-glow 3s ease-in-out infinite; }
+</style>
+</head>
+<body>
+<svg viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <!-- Sky gradient -->
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7ec8e3"/>
+      <stop offset="40%" stop-color="#b5dff5"/>
+      <stop offset="70%" stop-color="#d4ecf7"/>
+      <stop offset="100%" stop-color="#e8f4e8"/>
+    </linearGradient>
+
+    <!-- Sun glow -->
+    <radialGradient id="sun" cx="0.82" cy="0.12" r="0.15">
+      <stop offset="0%" stop-color="#fffbe6" stop-opacity="0.9"/>
+      <stop offset="40%" stop-color="#ffe066" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="#ffe066" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Background blur filter -->
+    <filter id="bg-blur">
+      <feGaussianBlur stdDeviation="4.5"/>
+    </filter>
+    <filter id="bg-blur-deep">
+      <feGaussianBlur stdDeviation="8"/>
+    </filter>
+
+    <!-- Soft shadow -->
+    <filter id="soft-shadow">
+      <feDropShadow dx="0" dy="1" stdDeviation="1.5" flood-color="#00000030"/>
+    </filter>
+
+    <!-- Butterfly 1 (Monarch-style) -->
+    <g id="butterfly1">
+      <!-- Left upper wing -->
+      <path d="M0,0 Q-18,-20 -28,-12 Q-32,-8 -26,-2 Q-20,4 -8,6 Z" fill="#ff6633" stroke="#cc4422" stroke-width="0.5"/>
+      <path d="M-10,-2 Q-22,-16 -26,-10 Q-18,-6 -10,-2 Z" fill="#ffcc33"/>
+      <path d="M-8,2 Q-14,-4 -18,-2 Q-14,2 -8,2 Z" fill="#222"/>
+      <!-- Left lower wing -->
+      <path d="M0,0 Q-14,8 -22,16 Q-24,20 -18,20 Q-10,18 -4,10 Z" fill="#ff6633" stroke="#cc4422" stroke-width="0.5"/>
+      <path d="M-4,8 Q-12,14 -16,16 Q-10,14 -4,8 Z" fill="#ffcc33"/>
+      <!-- Right upper wing -->
+      <path d="M0,0 Q18,-20 28,-12 Q32,-8 26,-2 Q20,4 8,6 Z" fill="#ff6633" stroke="#cc4422" stroke-width="0.5"/>
+      <path d="M10,-2 Q22,-16 26,-10 Q18,-6 10,-2 Z" fill="#ffcc33"/>
+      <path d="M8,2 Q14,-4 18,-2 Q14,2 8,2 Z" fill="#222"/>
+      <!-- Right lower wing -->
+      <path d="M0,0 Q14,8 22,16 Q24,20 18,20 Q10,18 4,10 Z" fill="#ff6633" stroke="#cc4422" stroke-width="0.5"/>
+      <path d="M4,8 Q12,14 16,16 Q10,14 4,8 Z" fill="#ffcc33"/>
+      <!-- Body -->
+      <ellipse cx="0" cy="2" rx="2" ry="10" fill="#2a1a0a"/>
+      <circle cx="0" cy="-6" r="3" fill="#1a0a00"/>
+      <!-- Antennae -->
+      <path d="M0,-9 Q-4,-16 -6,-18" stroke="#2a1a0a" stroke-width="0.7" fill="none"/>
+      <circle cx="-6" cy="-18" r="0.8" fill="#2a1a0a"/>
+      <path d="M0,-9 Q4,-16 6,-18" stroke="#2a1a0a" stroke-width="0.7" fill="none"/>
+      <circle cx="6" cy="-18" r="0.8" fill="#2a1a0a"/>
+    </g>
+
+    <!-- Butterfly 2 (Blue morpho-style) -->
+    <g id="butterfly2">
+      <!-- Left upper wing -->
+      <path d="M0,0 Q-20,-22 -30,-14 Q-34,-8 -28,-2 Q-22,4 -10,6 Z" fill="#3388ff" stroke="#2266cc" stroke-width="0.5"/>
+      <path d="M-12,-2 Q-24,-18 -28,-10 Q-20,-6 -12,-2 Z" fill="#66bbff" opacity="0.6"/>
+      <circle cx="-18" cy="-6" r="2" fill="#fff" opacity="0.4"/>
+      <!-- Left lower wing -->
+      <path d="M0,0 Q-16,8 -24,18 Q-26,22 -20,22 Q-12,20 -6,10 Z" fill="#3388ff" stroke="#2266cc" stroke-width="0.5"/>
+      <path d="M-6,8 Q-14,14 -18,16 Q-12,14 -6,8 Z" fill="#66bbff" opacity="0.5"/>
+      <!-- Right upper wing -->
+      <path d="M0,0 Q20,-22 30,-14 Q34,-8 28,-2 Q22,4 10,6 Z" fill="#3388ff" stroke="#2266cc" stroke-width="0.5"/>
+      <path d="M12,-2 Q24,-18 28,-10 Q20,-6 12,-2 Z" fill="#66bbff" opacity="0.6"/>
+      <circle cx="18" cy="-6" r="2" fill="#fff" opacity="0.4"/>
+      <!-- Right lower wing -->
+      <path d="M0,0 Q16,8 24,18 Q26,22 20,22 Q12,20 6,10 Z" fill="#3388ff" stroke="#2266cc" stroke-width="0.5"/>
+      <path d="M6,8 Q14,14 18,16 Q12,14 6,8 Z" fill="#66bbff" opacity="0.5"/>
+      <!-- Body -->
+      <ellipse cx="0" cy="2" rx="2" ry="10" fill="#1a2a3a"/>
+      <circle cx="0" cy="-6" r="3" fill="#0a1a2a"/>
+      <!-- Antennae -->
+      <path d="M0,-9 Q-5,-17 -7,-20" stroke="#1a2a3a" stroke-width="0.7" fill="none"/>
+      <circle cx="-7" cy="-20" r="0.8" fill="#1a2a3a"/>
+      <path d="M0,-9 Q5,-17 7,-20" stroke="#1a2a3a" stroke-width="0.7" fill="none"/>
+      <circle cx="7" cy="-20" r="0.8" fill="#1a2a3a"/>
+    </g>
+
+    <!-- Butterfly 3 (Yellow swallowtail-style) -->
+    <g id="butterfly3">
+      <!-- Left upper wing -->
+      <path d="M0,0 Q-22,-18 -32,-8 Q-34,-2 -26,4 Q-18,8 -8,8 Z" fill="#ffdd33" stroke="#ccaa22" stroke-width="0.5"/>
+      <path d="M-10,0 Q-22,-12 -28,-4 Q-20,0 -10,0 Z" fill="#ffcc00" opacity="0.5"/>
+      <path d="M-16,-2 L-14,0 L-12,-2" stroke="#222" stroke-width="0.5" fill="none"/>
+      <!-- Left lower wing (swallowtail tail) -->
+      <path d="M0,0 Q-14,10 -22,20 Q-24,26 -18,28 Q-10,26 -4,14 Z" fill="#ffdd33" stroke="#ccaa22" stroke-width="0.5"/>
+      <path d="M-18,24 L-20,32 L-16,28" fill="#ffdd33" stroke="#ccaa22" stroke-width="0.5"/>
+      <circle cx="-18" cy="31" r="1" fill="#ccaa22"/>
+      <path d="M-5,12 Q-11,18 -16,20 Q-10,18 -5,12 Z" fill="#ffcc00" opacity="0.4"/>
+      <!-- Right upper wing -->
+      <path d="M0,0 Q22,-18 32,-8 Q34,-2 26,4 Q18,8 8,8 Z" fill="#ffdd33" stroke="#ccaa22" stroke-width="0.5"/>
+      <path d="M10,0 Q22,-12 28,-4 Q20,0 10,0 Z" fill="#ffcc00" opacity="0.5"/>
+      <path d="M16,-2 L14,0 L12,-2" stroke="#222" stroke-width="0.5" fill="none"/>
+      <!-- Right lower wing (swallowtail tail) -->
+      <path d="M0,0 Q14,10 22,20 Q24,26 18,28 Q10,26 4,14 Z" fill="#ffdd33" stroke="#ccaa22" stroke-width="0.5"/>
+      <path d="M18,24 L20,32 L16,28" fill="#ffdd33" stroke="#ccaa22" stroke-width="0.5"/>
+      <circle cx="18" cy="31" r="1" fill="#ccaa22"/>
+      <path d="M5,12 Q11,18 16,20 Q10,18 5,12 Z" fill="#ffcc00" opacity="0.4"/>
+      <!-- Body -->
+      <ellipse cx="0" cy="2" rx="2" ry="9" fill="#2a2a0a"/>
+      <circle cx="0" cy="-6" r="2.5" fill="#1a1a00"/>
+      <!-- Antennae -->
+      <path d="M0,-8 Q-5,-15 -8,-17" stroke="#2a2a0a" stroke-width="0.7" fill="none"/>
+      <circle cx="-8" cy="-17" r="0.8" fill="#2a2a0a"/>
+      <path d="M0,-8 Q5,-15 8,-17" stroke="#2a2a0a" stroke-width="0.7" fill="none"/>
+      <circle cx="8" cy="-17" r="0.8" fill="#2a2a0a"/>
+    </g>
+
+    <!-- Bee -->
+    <g id="bee">
+      <!-- Left wing -->
+      <ellipse cx="-4" cy="-8" rx="8" ry="4" fill="#cceeff" opacity="0.7" transform="rotate(-15 -4 -8)"/>
+      <ellipse cx="-4" cy="-8" rx="6" ry="3" fill="#ddeeff" opacity="0.5" transform="rotate(-15 -4 -8)"/>
+      <!-- Right wing -->
+      <ellipse cx="4" cy="-8" rx="8" ry="4" fill="#cceeff" opacity="0.7" transform="rotate(15 4 -8)"/>
+      <ellipse cx="4" cy="-8" rx="6" ry="3" fill="#ddeeff" opacity="0.5" transform="rotate(15 4 -8)"/>
+      <!-- Body (abdomen + thorax) -->
+      <ellipse cx="0" cy="2" rx="4" ry="7" fill="#3a2a0a"/>
+      <!-- Stripes -->
+      <ellipse cx="0" cy="-1" rx="4" ry="1.5" fill="#ffcc00" opacity="0.9"/>
+      <ellipse cx="0" cy="2.5" rx="4" ry="1.5" fill="#ffcc00" opacity="0.9"/>
+      <ellipse cx="0" cy="6" rx="3.5" ry="1.2" fill="#ffcc00" opacity="0.9"/>
+      <!-- Head -->
+      <circle cx="0" cy="-6" r="3" fill="#2a1a00"/>
+      <!-- Eyes -->
+      <circle cx="-1.5" cy="-6.5" r="1" fill="#111"/>
+      <circle cx="1.5" cy="-6.5" r="1" fill="#111"/>
+      <!-- Antennae -->
+      <path d="M-1,-9 Q-3,-13 -5,-14" stroke="#1a0a00" stroke-width="0.6" fill="none"/>
+      <path d="M1,-9 Q3,-13 5,-14" stroke="#1a0a00" stroke-width="0.6" fill="none"/>
+      <!-- Pollen baskets -->
+      <circle cx="3.5" cy="4" r="1.5" fill="#ffaa33" opacity="0.7"/>
+      <circle cx="-3.5" cy="4" r="1.5" fill="#ffaa33" opacity="0.7"/>
+    </g>
+
+    <!-- Bee 2 (slightly smaller, different pose) -->
+    <g id="bee2">
+      <ellipse cx="-3" cy="-6" rx="6" ry="3" fill="#cceeff" opacity="0.7" transform="rotate(-20 -3 -6)"/>
+      <ellipse cx="3" cy="-6" rx="6" ry="3" fill="#cceeff" opacity="0.7" transform="rotate(20 3 -6)"/>
+      <ellipse cx="0" cy="1" rx="3" ry="5.5" fill="#3a2a0a"/>
+      <ellipse cx="0" cy="-1" rx="3" ry="1.2" fill="#ffcc00" opacity="0.9"/>
+      <ellipse cx="0" cy="2" rx="3" ry="1.2" fill="#ffcc00" opacity="0.9"/>
+      <ellipse cx="0" cy="5" rx="2.5" ry="1" fill="#ffcc00" opacity="0.9"/>
+      <circle cx="0" cy="-5" r="2.5" fill="#2a1a00"/>
+      <circle cx="-1" cy="-5.5" r="0.8" fill="#111"/>
+      <circle cx="1" cy="-5.5" r="0.8" fill="#111"/>
+      <path d="M-0.5,-7.5 Q-2.5,-11 -4,-12" stroke="#1a0a00" stroke-width="0.5" fill="none"/>
+      <path d="M0.5,-7.5 Q2.5,-11 4,-12" stroke="#1a0a00" stroke-width="0.5" fill="none"/>
+    </g>
+  </defs>
+
+  <!-- Sky -->
+  <rect width="1200" height="800" fill="url(#sky)"/>
+
+  <!-- Sun glow -->
+  <rect width="1200" height="800" fill="url(#sun)"/>
+
+  <!-- Distant clouds -->
+  <g opacity="0.3">
+    <ellipse cx="200" cy="80" rx="120" ry="25" fill="#fff"/>
+    <ellipse cx="320" cy="75" rx="80" ry="20" fill="#fff"/>
+    <ellipse cx="900" cy="100" rx="140" ry="22" fill="#fff"/>
+    <ellipse cx="1050" cy="95" rx="90" ry="18" fill="#fff"/>
+  </g>
+
+  <!-- Background layer: distant blurred meadow -->
+  <g filter="url(#bg-blur-deep)" opacity="0.5">
+    <!-- Background flower stems -->
+    <g class="tilt">
+      <line x1="150" y1="500" x2="148" y2="380" stroke="#5a7a4a" stroke-width="2"/>
+      <circle cx="148" cy="375" r="6" fill="#e8a0c0"/>
+      <line x1="350" y1="520" x2="355" y2="400" stroke="#5a7a4a" stroke-width="2"/>
+      <circle cx="355" cy="395" r="5" fill="#f0d060"/>
+      <line x1="550" y1="510" x2="548" y2="390" stroke="#5a7a4a" stroke-width="2"/>
+      <circle cx="548" cy="385" r="7" fill="#c8a0e0"/>
+      <line x1="750" y1="500" x2="752" y2="385" stroke="#5a7a4a" stroke-width="2"/>
+      <circle cx="752" cy="380" r="6" fill="#f0a070"/>
+      <line x1="950" y1="515" x2="948" y2="395" stroke="#5a7a4a" stroke-width="2"/>
+      <circle cx="948" cy="390" r="5" fill="#e0c060"/>
+      <line x1="1100" y1="505" x2="1102" y2="390" stroke="#5a7a4a" stroke-width="2"/>
+      <circle cx="1102" cy="385" r="6" fill="#d080b0"/>
+    </g>
+  </g>
+
+  <!-- Mid background: slightly more defined flowers -->
+  <g filter="url(#bg-blur)" opacity="0.6">
+    <g class="sway-slow">
+      <line x1="100" y1="520" x2="95" y2="350" stroke="#6a8a5a" stroke-width="2.5"/>
+      <g class="flutter">
+        <circle cx="93" cy="345" r="8" fill="#ffb0d0"/>
+        <circle cx="93" cy="345" r="3" fill="#ffd0e0"/>
+      </g>
+      <line x1="250" y1="530" x2="255" y2="360" stroke="#6a8a5a" stroke-width="2.5"/>
+      <circle cx="257" cy="355" r="8" fill="#ffe080"/>
+      <line x1="450" y1="525" x2="448" y2="355" stroke="#6a8a5a" stroke-width="2.5"/>
+      <circle cx="446" cy="350" r="9" fill="#b0d0ff"/>
+      <line x1="650" y1="530" x2="655" y2="360" stroke="#6a8a5a" stroke-width="2.5"/>
+      <circle cx="657" cy="355" r="8" fill="#ffc080"/>
+      <line x1="850" y1="520" x2="845" y2="350" stroke="#6a8a5a" stroke-width="2.5"/>
+      <circle cx="843" cy="345" r="8" fill="#ff90a0"/>
+      <line x1="1050" y1="530" x2="1055" y2="360" stroke="#6a8a5a" stroke-width="2.5"/>
+      <circle cx="1057" cy="355" r="8" fill="#d0ff90"/>
+    </g>
+  </g>
+
+  <!-- Ground / grass layer -->
+  <ellipse cx="600" cy="780" rx="700" ry="200" fill="#4a7a3a" opacity="0.7"/>
+  <ellipse cx="600" cy="800" rx="800" ry="120" fill="#3a6a2a" opacity="0.5"/>
+
+  <!-- ========== FOREGROUND FLOWERS ========== -->
+
+  <!-- Flower 1: Tall pink daisy, left side -->
+  <g class="sway-med" style="transform-origin: 180px 720px;">
+    <!-- Stem -->
+    <path d="M180 720 Q175 620 170 520 Q168 480 172 440" stroke="#4a8a3a" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <!-- Leaves -->
+    <g class="leaf" style="transform-origin: 170px 580px;">
+      <path d="M170 580 Q140 560 130 540 Q145 555 170 565" fill="#5a9a4a" stroke="#4a8a3a" stroke-width="1.5"/>
+    </g>
+    <g class="leaf" style="transform-origin: 175px 640px;">
+      <path d="M175 640 Q210 620 220 600 Q205 615 175 625" fill="#5a9a4a" stroke="#4a8a3a" stroke-width="1.5"/>
+    </g>
+    <!-- Petals (pink daisy) -->
+    <g class="flutter" style="transform-origin: 170px 430px;">
+      <!-- Outer petals -->
+      <ellipse cx="170" cy="410" rx="8" ry="28" fill="#ff8ab5" transform="rotate(0 170 430)"/>
+      <ellipse cx="170" cy="410" rx="8" ry="28" fill="#ff7aad" transform="rotate(30 170 430)"/>
+      <ellipse cx="170" cy="410" rx="8" ry="28" fill="#ff8ab5" transform="rotate(60 170 430)"/>
+      <ellipse cx="170" cy="410" rx="8" ry="28" fill="#ff7aad" transform="rotate(90 170 430)"/>
+      <ellipse cx="170" cy="410" rx="8" ry="28" fill="#ff8ab5" transform="rotate(120 170 430)"/>
+      <ellipse cx="170" cy="410" rx="8" ry="28" fill="#ff7aad" transform="rotate(150 170 430)"/>
+      <ellipse cx="170" cy="410" rx="8" ry="28" fill="#ff8ab5" transform="rotate(180 170 430)"/>
+      <ellipse cx="170" cy="410" rx="8" ry="28" fill="#ff7aad" transform="rotate(210 170 430)"/>
+      <ellipse cx="170" cy="410" rx="8" ry="28" fill="#ff8ab5" transform="rotate(240 170 430)"/>
+      <ellipse cx="170" cy="410" rx="8" ry="28" fill="#ff7aad" transform="rotate(270 170 430)"/>
+      <ellipse cx="170" cy="410" rx="8" ry="28" fill="#ff8ab5" transform="rotate(300 170 430)"/>
+      <ellipse cx="170" cy="410" rx="8" ry="28" fill="#ff7aad" transform="rotate(330 170 430)"/>
+      <!-- Inner petals -->
+      <ellipse cx="170" cy="415" rx="6" ry="22" fill="#ff9ac5" transform="rotate(15 170 430)"/>
+      <ellipse cx="170" cy="415" rx="6" ry="22" fill="#ff9ac5" transform="rotate(45 170 430)"/>
+      <ellipse cx="170" cy="415" rx="6" ry="22" fill="#ff9ac5" transform="rotate(75 170 430)"/>
+      <ellipse cx="170" cy="415" rx="6" ry="22" fill="#ff9ac5" transform="rotate(105 170 430)"/>
+      <ellipse cx="170" cy="415" rx="6" ry="22" fill="#ff9ac5" transform="rotate(135 170 430)"/>
+      <ellipse cx="170" cy="415" rx="6" ry="22" fill="#ff9ac5" transform="rotate(165 170 430)"/>
+      <ellipse cx="170" cy="415" rx="6" ry="22" fill="#ff9ac5" transform="rotate(195 170 430)"/>
+      <ellipse cx="170" cy="415" rx="6" ry="22" fill="#ff9ac5" transform="rotate(225 170 430)"/>
+      <ellipse cx="170" cy="415" rx="6" ry="22" fill="#ff9ac5" transform="rotate(255 170 430)"/>
+      <ellipse cx="170" cy="415" rx="6" ry="22" fill="#ff9ac5" transform="rotate(285 170 430)"/>
+      <ellipse cx="170" cy="415" rx="6" ry="22" fill="#ff9ac5" transform="rotate(315 170 430)"/>
+      <ellipse cx="170" cy="415" rx="6" ry="22" fill="#ff9ac5" transform="rotate(345 170 430)"/>
+      <!-- Pollen center -->
+      <circle cx="170" cy="430" r="16" fill="#ffe066"/>
+      <circle cx="170" cy="430" r="12" fill="#ffd040"/>
+      <circle cx="165" cy="426" r="2" fill="#ffb800"/>
+      <circle cx="175" cy="428" r="2" fill="#ffb800"/>
+      <circle cx="168" cy="434" r="2" fill="#ffb800"/>
+      <circle cx="174" cy="432" r="1.5" fill="#ffb800"/>
+      <circle cx="170" cy="425" r="1.5" fill="#ffb800"/>
+    </g>
+  </g>
+
+  <!-- Flower 2: Golden sunflower, center-left -->
+  <g class="sway-fast" style="transform-origin: 380px 750px;">
+    <!-- Stem -->
+    <path d="M380 750 Q385 650 390 550 Q392 510 388 470" stroke="#3a7a2a" stroke-width="6" fill="none" stroke-linecap="round"/>
+    <!-- Leaves -->
+    <g class="leaf" style="transform-origin: 388px 620px;">
+      <path d="M388 620 Q350 600 340 580 Q360 595 388 605" fill="#4a8a3a" stroke="#3a7a2a" stroke-width="1.5"/>
+    </g>
+    <g class="leaf" style="transform-origin: 385px 670px;">
+      <path d="M385 670 Q420 650 430 630 Q415 645 385 655" fill="#4a8a3a" stroke="#3a7a2a" stroke-width="1.5"/>
+    </g>
+    <g class="leaf" style="transform-origin: 390px 560px;">
+      <path d="M390 560 Q360 540 350 520 Q370 535 390 548" fill="#5a9a4a" stroke="#3a7a2a" stroke-width="1.5"/>
+    </g>
+    <!-- Petals (sunflower) -->
+    <g class="flutter" style="transform-origin: 388px 458px;">
+      <ellipse cx="388" cy="438" rx="9" ry="32" fill="#ffcc33" transform="rotate(0 388 458)"/>
+      <ellipse cx="388" cy="438" rx="9" ry="32" fill="#ffbb22" transform="rotate(24 388 458)"/>
+      <ellipse cx="388" cy="438" rx="9" ry="32" fill="#ffcc33" transform="rotate(48 388 458)"/>
+      <ellipse cx="388" cy="438" rx="9" ry="32" fill="#ffbb22" transform="rotate(72 388 458)"/>
+      <ellipse cx="388" cy="438" rx="9" ry="32" fill="#ffcc33" transform="rotate(96 388 458)"/>
+      <ellipse cx="388" cy="438" rx="9" ry="32" fill="#ffbb22" transform="rotate(120 388 458)"/>
+      <ellipse cx="388" cy="438" rx="9" ry="32" fill="#ffcc33" transform="rotate(144 388 458)"/>
+      <ellipse cx="388" cy="438" rx="9" ry="32" fill="#ffbb22" transform="rotate(168 388 458)"/>
+      <ellipse cx="388" cy="438" rx="9" ry="32" fill="#ffcc33" transform="rotate(192 388 458)"/>
+      <ellipse cx="388" cy="438" rx="9" ry="32" fill="#ffbb22" transform="rotate(216 388 458)"/>
+      <ellipse cx="388" cy="438" rx="9" ry="32" fill="#ffcc33" transform="rotate(240 388 458)"/>
+      <ellipse cx="388" cy="438" rx="9" ry="32" fill="#ffbb22" transform="rotate(264 388 458)"/>
+      <ellipse cx="388" cy="438" rx="9" ry="32" fill="#ffcc33" transform="rotate(288 388 458)"/>
+      <ellipse cx="388" cy="438" rx="9" ry="32" fill="#ffbb22" transform="rotate(312 388 458)"/>
+      <ellipse cx="388" cy="438" rx="9" ry="32" fill="#ffcc33" transform="rotate(336 388 458)"/>
+      <!-- Inner petals -->
+      <ellipse cx="388" cy="442" rx="7" ry="24" fill="#ffdd44" transform="rotate(12 388 458)"/>
+      <ellipse cx="388" cy="442" rx="7" ry="24" fill="#ffdd44" transform="rotate(36 388 458)"/>
+      <ellipse cx="388" cy="442" rx="7" ry="24" fill="#ffdd44" transform="rotate(60 388 458)"/>
+      <ellipse cx="388" cy="442" rx="7" ry="24" fill="#ffdd44" transform="rotate(84 388 458)"/>
+      <ellipse cx="388" cy="442" rx="7" ry="24" fill="#ffdd44" transform="rotate(108 388 458)"/>
+      <ellipse cx="388" cy="442" rx="7" ry="24" fill="#ffdd44" transform="rotate(132 388 458)"/>
+      <ellipse cx="388" cy="442" rx="7" ry="24" fill="#ffdd44" transform="rotate(156 388 458)"/>
+      <ellipse cx="388" cy="442" rx="7" ry="24" fill="#ffdd44" transform="rotate(180 388 458)"/>
+      <ellipse cx="388" cy="442" rx="7" ry="24" fill="#ffdd44" transform="rotate(204 388 458)"/>
+      <ellipse cx="388" cy="442" rx="7" ry="24" fill="#ffdd44" transform="rotate(228 388 458)"/>
+      <ellipse cx="388" cy="442" rx="7" ry="24" fill="#ffdd44" transform="rotate(252 388 458)"/>
+      <ellipse cx="388" cy="442" rx="7" ry="24" fill="#ffdd44" transform="rotate(276 388 458)"/>
+      <ellipse cx="388" cy="442" rx="7" ry="24" fill="#ffdd44" transform="rotate(300 388 458)"/>
+      <ellipse cx="388" cy="442" rx="7" ry="24" fill="#ffdd44" transform="rotate(324 388 458)"/>
+      <ellipse cx="388" cy="442" rx="7" ry="24" fill="#ffdd44" transform="rotate(348 388 458)"/>
+      <!-- Center -->
+      <ellipse cx="388" cy="458" rx="20" ry="18" fill="#5a3a1a"/>
+      <ellipse cx="388" cy="458" rx="17" ry="15" fill="#6a4a2a"/>
+      <circle cx="382" cy="454" r="2" fill="#8a6a3a"/>
+      <circle cx="392" cy="452" r="2" fill="#8a6a3a"/>
+      <circle cx="386" cy="462" r="2" fill="#8a6a3a"/>
+      <circle cx="394" cy="460" r="1.5" fill="#8a6a3a"/>
+      <circle cx="378" cy="458" r="1.5" fill="#8a6a3a"/>
+      <circle cx="390" cy="466" r="1.5" fill="#8a6a3a"/>
+    </g>
+  </g>
+
+  <!-- Flower 3: Blue cornflower, center -->
+  <g class="sway-slow" style="transform-origin: 580px 760px;">
+    <!-- Stem -->
+    <path d="M580 760 Q575 650 570 540 Q568 500 572 460" stroke="#4a7a3a" stroke-width="4.5" fill="none" stroke-linecap="round"/>
+    <!-- Leaves -->
+    <g class="leaf" style="transform-origin: 572px 600px;">
+      <path d="M572 600 Q535 580 525 560 Q545 575 572 585" fill="#5a8a4a" stroke="#4a7a3a" stroke-width="1.5"/>
+    </g>
+    <g class="leaf" style="transform-origin: 578px 660px;">
+      <path d="M578 660 Q615 640 625 620 Q605 635 578 645" fill="#5a8a4a" stroke="#4a7a3a" stroke-width="1.5"/>
+    </g>
+    <!-- Petals (blue cornflower) -->
+    <g class="flutter" style="transform-origin: 572px 448px;">
+      <ellipse cx="572" cy="426" rx="7" ry="32" fill="#4488dd" transform="rotate(0 572 448)"/>
+      <ellipse cx="572" cy="426" rx="7" ry="32" fill="#3377cc" transform="rotate(30 572 448)"/>
+      <ellipse cx="572" cy="426" rx="7" ry="32" fill="#4488dd" transform="rotate(60 572 448)"/>
+      <ellipse cx="572" cy="426" rx="7" ry="32" fill="#3377cc" transform="rotate(90 572 448)"/>
+      <ellipse cx="572" cy="426" rx="7" ry="32" fill="#4488dd" transform="rotate(120 572 448)"/>
+      <ellipse cx="572" cy="426" rx="7" ry="32" fill="#3377cc" transform="rotate(150 572 448)"/>
+      <ellipse cx="572" cy="426" rx="7" ry="32" fill="#4488dd" transform="rotate(180 572 448)"/>
+      <ellipse cx="572" cy="426" rx="7" ry="32" fill="#3377cc" transform="rotate(210 572 448)"/>
+      <ellipse cx="572" cy="426" rx="7" ry="32" fill="#4488dd" transform="rotate(240 572 448)"/>
+      <ellipse cx="572" cy="426" rx="7" ry="32" fill="#3377cc" transform="rotate(270 572 448)"/>
+      <ellipse cx="572" cy="426" rx="7" ry="32" fill="#4488dd" transform="rotate(300 572 448)"/>
+      <ellipse cx="572" cy="426" rx="7" ry="32" fill="#3377cc" transform="rotate(330 572 448)"/>
+      <!-- Inner petals -->
+      <ellipse cx="572" cy="432" rx="5" ry="24" fill="#5599ee" transform="rotate(15 572 448)"/>
+      <ellipse cx="572" cy="432" rx="5" ry="24" fill="#5599ee" transform="rotate(45 572 448)"/>
+      <ellipse cx="572" cy="432" rx="5" ry="24" fill="#5599ee" transform="rotate(75 572 448)"/>
+      <ellipse cx="572" cy="432" rx="5" ry="24" fill="#5599ee" transform="rotate(105 572 448)"/>
+      <ellipse cx="572" cy="432" rx="5" ry="24" fill="#5599ee" transform="rotate(135 572 448)"/>
+      <ellipse cx="572" cy="432" rx="5" ry="24" fill="#5599ee" transform="rotate(165 572 448)"/>
+      <ellipse cx="572" cy="432" rx="5" ry="24" fill="#5599ee" transform="rotate(195 572 448)"/>
+      <ellipse cx="572" cy="432" rx="5" ry="24" fill="#5599ee" transform="rotate(225 572 448)"/>
+      <ellipse cx="572" cy="432" rx="5" ry="24" fill="#5599ee" transform="rotate(255 572 448)"/>
+      <ellipse cx="572" cy="432" rx="5" ry="24" fill="#5599ee" transform="rotate(285 572 448)"/>
+      <ellipse cx="572" cy="432" rx="5" ry="24" fill="#5599ee" transform="rotate(315 572 448)"/>
+      <ellipse cx="572" cy="432" rx="5" ry="24" fill="#5599ee" transform="rotate(345 572 448)"/>
+      <!-- Center -->
+      <circle cx="572" cy="448" r="12" fill="#6633aa"/>
+      <circle cx="572" cy="448" r="8" fill="#7744bb"/>
+      <circle cx="568" cy="444" r="1.5" fill="#9955dd"/>
+      <circle cx="576" cy="446" r="1.5" fill="#9955dd"/>
+      <circle cx="570" cy="452" r="1.5" fill="#9955dd"/>
+    </g>
+  </g>
+
+  <!-- Flower 4: Red poppy, center-right -->
+  <g class="sway-med" style="transform-origin: 780px 740px;">
+    <!-- Stem (slightly fuzzy/hairy) -->
+    <path d="M780 740 Q775 640 770 540 Q768 500 772 460" stroke="#5a8a4a" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <!-- Leaves (lobed) -->
+    <g class="leaf" style="transform-origin: 772px 610px;">
+      <path d="M772 610 Q740 590 730 570 Q745 580 760 575 Q750 565 740 550 Q760 565 772 598" fill="#4a8a3a" stroke="#5a8a4a" stroke-width="1"/>
+    </g>
+    <g class="leaf" style="transform-origin: 775px 660px;">
+      <path d="M775 660 Q810 640 820 620 Q805 635 790 628 Q800 618 810 600 Q790 618 775 648" fill="#4a8a3a" stroke="#5a8a4a" stroke-width="1"/>
+    </g>
+    <!-- Petals (poppy - large, overlapping, crinkly) -->
+    <g class="flutter" style="transform-origin: 772px 448px;">
+      <path d="M772 448 Q740 400 750 380 Q760 370 772 420 Q784 370 794 380 Q804 400 772 448Z" fill="#ee3344" opacity="0.9"/>
+      <path d="M772 448 Q730 430 730 410 Q735 395 760 430 Q775 395 785 405 Q800 425 772 448Z" fill="#dd2233" opacity="0.85"/>
+      <path d="M772 448 Q755 470 745 490 Q755 500 772 465 Q789 500 799 490 Q789 470 772 448Z" fill="#ee3344" opacity="0.85"/>
+      <path d="M772 448 Q790 430 805 420 Q810 435 790 455 Q810 468 805 478 Q795 485 772 448Z" fill="#ff4455" opacity="0.8"/>
+      <path d="M772 448 Q750 440 740 455 Q745 465 765 450 Q748 470 758 478 Q770 475 772 448Z" fill="#ff5566" opacity="0.75"/>
+      <!-- Center -->
+      <circle cx="772" cy="448" r="14" fill="#2a2a1a"/>
+      <circle cx="772" cy="448" r="10" fill="#3a3a2a"/>
+      <circle cx="768" cy="444" r="2" fill="#6a6a3a"/>
+      <circle cx="776" cy="445" r="2" fill="#6a6a3a"/>
+      <circle cx="770" cy="452" r="2" fill="#6a6a3a"/>
+      <circle cx="775" cy="450" r="1.5" fill="#7a7a4a"/>
+    </g>
+  </g>
+
+  <!-- Flower 5: Purple coneflower, right side -->
+  <g class="sway-fast" style="transform-origin: 960px 730px;">
+    <!-- Stem -->
+    <path d="M960 730 Q965 630 970 530 Q972 490 968 450" stroke="#3a7a2a" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <!-- Leaves -->
+    <g class="leaf" style="transform-origin: 968px 600px;">
+      <path d="M968 600 Q935 580 925 560 Q945 575 968 585" fill="#4a8a3a" stroke="#3a7a2a" stroke-width="1.5"/>
+    </g>
+    <g class="leaf" style="transform-origin: 965px 660px;">
+      <path d="M965 660 Q1000 640 1010 620 Q990 635 965 645" fill="#4a8a3a" stroke="#3a7a2a" stroke-width="1.5"/>
+    </g>
+    <!-- Petals (purple coneflower - drooping) -->
+    <g class="flutter" style="transform-origin: 968px 438px;">
+      <path d="M968 438 Q950 405 940 395 Q950 400 962 430Z" fill="#aa55cc" opacity="0.8"/>
+      <path d="M968 438 Q955 460 950 475 Q960 465 966 445Z" fill="#bb66dd" opacity="0.8"/>
+      <path d="M968 438 Q985 405 995 395 Q985 400 973 430Z" fill="#9944bb" opacity="0.8"/>
+      <path d="M968 438 Q980 460 985 475 Q976 465 970 445Z" fill="#aa55cc" opacity="0.8"/>
+      <path d="M968 438 Q965 400 960 388 Q968 395 970 425Z" fill="#cc77ee" opacity="0.7"/>
+      <path d="M968 438 Q972 400 978 388 Q970 395 966 425Z" fill="#bb66dd" opacity="0.7"/>
+      <path d="M968 438 Q945 435 930 440 Q945 445 962 440Z" fill="#aa55cc" opacity="0.75"/>
+      <path d="M968 438 Q990 435 1005 440 Q990 445 974 440Z" fill="#9944bb" opacity="0.75"/>
+      <!-- Cone -->
+      <ellipse cx="968" cy="438" rx="12" ry="16" fill="#8a5a2a"/>
+      <ellipse cx="968" cy="435" rx="10" ry="12" fill="#9a6a3a"/>
+      <ellipse cx="968" cy="432" rx="7" ry="8" fill="#aa7a4a"/>
+      <circle cx="964" cy="430" r="1.5" fill="#cc9a5a"/>
+      <circle cx="972" cy="431" r="1.5" fill="#cc9a5a"/>
+      <circle cx="966" cy="436" r="1.5" fill="#bb8a4a"/>
+      <circle cx="970" cy="438" r="1" fill="#bb8a4a"/>
+    </g>
+  </g>
+
+  <!-- Flower 6: Orange marigold, far right -->
+  <g class="sway-slow" style="transform-origin: 1100px 750px;">
+    <!-- Stem -->
+    <path d="M1100 750 Q1095 660 1090 560 Q1088 520 1092 480" stroke="#4a7a3a" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <!-- Leaves -->
+    <g class="leaf" style="transform-origin: 1092px 630px;">
+      <path d="M1092 630 Q1065 615 1058 598 Q1075 610 1092 618" fill="#5a8a4a" stroke="#4a7a3a" stroke-width="1"/>
+    </g>
+    <g class="leaf" style="transform-origin: 1095px 680px;">
+      <path d="M1095 680 Q1125 665 1132 648 Q1118 658 1095 668" fill="#5a8a4a" stroke="#4a7a3a" stroke-width="1"/>
+    </g>
+    <!-- Petals (marigold - ruffled, dense) -->
+    <g class="flutter" style="transform-origin: 1092px 468px;">
+      <ellipse cx="1092" cy="452" rx="7" ry="24" fill="#ff8800" transform="rotate(0 1092 468)"/>
+      <ellipse cx="1092" cy="452" rx="7" ry="24" fill="#ff7700" transform="rotate(20 1092 468)"/>
+      <ellipse cx="1092" cy="452" rx="7" ry="24" fill="#ff8800" transform="rotate(40 1092 468)"/>
+      <ellipse cx="1092" cy="452" rx="7" ry="24" fill="#ff7700" transform="rotate(60 1092 468)"/>
+      <ellipse cx="1092" cy="452" rx="7" ry="24" fill="#ff8800" transform="rotate(80 1092 468)"/>
+      <ellipse cx="1092" cy="452" rx="7" ry="24" fill="#ff7700" transform="rotate(100 1092 468)"/>
+      <ellipse cx="1092" cy="452" rx="7" ry="24" fill="#ff8800" transform="rotate(120 1092 468)"/>
+      <ellipse cx="1092" cy="452" rx="7" ry="24" fill="#ff7700" transform="rotate(140 1092 468)"/>
+      <ellipse cx="1092" cy="452" rx="7" ry="24" fill="#ff8800" transform="rotate(160 1092 468)"/>
+      <ellipse cx="1092" cy="452" rx="7" ry="24" fill="#ff7700" transform="rotate(180 1092 468)"/>
+      <ellipse cx="1092" cy="452" rx="7" ry="24" fill="#ff8800" transform="rotate(200 1092 468)"/>
+      <ellipse cx="1092" cy="452" rx="7" ry="24" fill="#ff7700" transform="rotate(220 1092 468)"/>
+      <ellipse cx="1092" cy="452" rx="7" ry="24" fill="#ff8800" transform="rotate(240 1092 468)"/>
+      <ellipse cx="1092" cy="452" rx="7" ry="24" fill="#ff7700" transform="rotate(260 1092 468)"/>
+      <ellipse cx="1092" cy="452" rx="7" ry="24" fill="#ff8800" transform="rotate(280 1092 468)"/>
+      <ellipse cx="1092" cy="452" rx="7" ry="24" fill="#ff7700" transform="rotate(300 1092 468)"/>
+      <ellipse cx="1092" cy="452" rx="7" ry="24" fill="#ff8800" transform="rotate(320 1092 468)"/>
+      <ellipse cx="1092" cy="452" rx="7" ry="24" fill="#ff7700" transform="rotate(340 1092 468)"/>
+      <!-- Inner ruffled petals -->
+      <ellipse cx="1092" cy="456" rx="5" ry="18" fill="#ffaa33" transform="rotate(10 1092 468)"/>
+      <ellipse cx="1092" cy="456" rx="5" ry="18" fill="#ffaa33" transform="rotate(30 1092 468)"/>
+      <ellipse cx="1092" cy="456" rx="5" ry="18" fill="#ffaa33" transform="rotate(50 1092 468)"/>
+      <ellipse cx="1092" cy="456" rx="5" ry="18" fill="#ffaa33" transform="rotate(70 1092 468)"/>
+      <ellipse cx="1092" cy="456" rx="5" ry="18" fill="#ffaa33" transform="rotate(90 1092 468)"/>
+      <ellipse cx="1092" cy="456" rx="5" ry="18" fill="#ffaa33" transform="rotate(110 1092 468)"/>
+      <ellipse cx="1092" cy="456" rx="5" ry="18" fill="#ffaa33" transform="rotate(130 1092 468)"/>
+      <ellipse cx="1092" cy="456" rx="5" ry="18" fill="#ffaa33" transform="rotate(150 1092 468)"/>
+      <ellipse cx="1092" cy="456" rx="5" ry="18" fill="#ffaa33" transform="rotate(170 1092 468)"/>
+      <ellipse cx="1092" cy="456" rx="5" ry="18" fill="#ffaa33" transform="rotate(190 1092 468)"/>
+      <ellipse cx="1092" cy="456" rx="5" ry="18" fill="#ffaa33" transform="rotate(210 1092 468)"/>
+      <ellipse cx="1092" cy="456" rx="5" ry="18" fill="#ffaa33" transform="rotate(230 1092 468)"/>
+      <ellipse cx="1092" cy="456" rx="5" ry="18" fill="#ffaa33" transform="rotate(250 1092 468)"/>
+      <ellipse cx="1092" cy="456" rx="5" ry="18" fill="#ffaa33" transform="rotate(270 1092 468)"/>
+      <ellipse cx="1092" cy="456" rx="5" ry="18" fill="#ffaa33" transform="rotate(290 1092 468)"/>
+      <ellipse cx="1092" cy="456" rx="5" ry="18" fill="#ffaa33" transform="rotate(310 1092 468)"/>
+      <ellipse cx="1092" cy="456" rx="5" ry="18" fill="#ffaa33" transform="rotate(330 1092 468)"/>
+      <!-- Center -->
+      <circle cx="1092" cy="468" r="12" fill="#885511"/>
+      <circle cx="1092" cy="468" r="9" fill="#996622"/>
+      <circle cx="1088" cy="465" r="1.5" fill="#bb8844"/>
+      <circle cx="1096" cy="466" r="1.5" fill="#bb8844"/>
+      <circle cx="1090" cy="472" r="1.5" fill="#aa7733"/>
+    </g>
+  </g>
+
+  <!-- Flower 7: White daisy, far left (partially visible) -->
+  <g class="sway-med" style="transform-origin: 60px 740px;">
+    <!-- Stem -->
+    <path d="M60 740 Q55 650 50 550 Q48 510 52 470" stroke="#4a8a3a" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <!-- Leaves -->
+    <g class="leaf" style="transform-origin: 52px 620px;">
+      <path d="M52 620 Q25 605 18 590 Q35 600 52 608" fill="#5a9a4a" stroke="#4a8a3a" stroke-width="1"/>
+    </g>
+    <!-- Petals (white daisy) -->
+    <g class="flutter" style="transform-origin: 52px 458px;">
+      <ellipse cx="52" cy="438" rx="6" ry="26" fill="#ffffff" transform="rotate(0 52 458)"/>
+      <ellipse cx="52" cy="438" rx="6" ry="26" fill="#f0f0f0" transform="rotate(30 52 458)"/>
+      <ellipse cx="52" cy="438" rx="6" ry="26" fill="#ffffff" transform="rotate(60 52 458)"/>
+      <ellipse cx="52" cy="438" rx="6" ry="26" fill="#f0f0f0" transform="rotate(90 52 458)"/>
+      <ellipse cx="52" cy="438" rx="6" ry="26" fill="#ffffff" transform="rotate(120 52 458)"/>
+      <ellipse cx="52" cy="438" rx="6" ry="26" fill="#f0f0f0" transform="rotate(150 52 458)"/>
+      <ellipse cx="52" cy="438" rx="6" ry="26" fill="#ffffff" transform="rotate(180 52 458)"/>
+      <ellipse cx="52" cy="438" rx="6" ry="26" fill="#f0f0f0" transform="rotate(210 52 458)"/>
+      <ellipse cx="52" cy="438" rx="6" ry="26" fill="#ffffff" transform="rotate(240 52 458)"/>
+      <ellipse cx="52" cy="438" rx="6" ry="26" fill="#f0f0f0" transform="rotate(270 52 458)"/>
+      <ellipse cx="52" cy="438" rx="6" ry="26" fill="#ffffff" transform="rotate(300 52 458)"/>
+      <ellipse cx="52" cy="438" rx="6" ry="26" fill="#f0f0f0" transform="rotate(330 52 458)"/>
+      <!-- Center -->
+      <circle cx="52" cy="458" r="10" fill="#ffdd44"/>
+      <circle cx="52" cy="458" r="7" fill="#ffcc33"/>
+      <circle cx="49" cy="455" r="1.5" fill="#ffbb22"/>
+      <circle cx="55" cy="456" r="1.5" fill="#ffbb22"/>
+    </g>
+  </g>
+
+  <!-- ========== FOREGROUND GRASS ========== -->
+  <g class="sway-fast" style="transform-origin: 100px 800px;">
+    <path d="M100 800 Q95 740 88 700" stroke="#4a8a3a" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M105 800 Q110 750 118 710" stroke="#5a9a4a" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <path d="M95 800 Q85 760 75 730" stroke="#3a7a2a" stroke-width="2" fill="none" stroke-linecap="round"/>
+  </g>
+  <g class="sway-med" style="transform-origin: 300px 800px;">
+    <path d="M300 800 Q295 750 288 715" stroke="#4a8a3a" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M305 800 Q310 755 318 720" stroke="#5a9a4a" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+  </g>
+  <g class="sway-slow" style="transform-origin: 500px 800px;">
+    <path d="M500 800 Q495 745 490 705" stroke="#3a7a2a" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+    <path d="M505 800 Q512 760 520 725" stroke="#5a9a4a" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <path d="M495 800 Q485 765 475 740" stroke="#4a8a3a" stroke-width="2" fill="none" stroke-linecap="round"/>
+  </g>
+  <g class="sway-fast" style="transform-origin: 700px 800px;">
+    <path d="M700 800 Q695 740 690 700" stroke="#5a9a4a" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M705 800 Q712 755 720 715" stroke="#4a8a3a" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+  </g>
+  <g class="sway-med" style="transform-origin: 900px 800px;">
+    <path d="M900 800 Q895 745 888 708" stroke="#4a8a3a" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M905 800 Q910 750 918 712" stroke="#5a9a4a" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+  </g>
+  <g class="sway-fast" style="transform-origin: 1100px 800px;">
+    <path d="M1100 800 Q1095 740 1090 698" stroke="#3a7a2a" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M1105 800 Q1110 755 1118 720" stroke="#5a9a4a" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+  </g>
+
+  <!-- ========== FLOATING POLLEN / PARTICLES ========== -->
+  <g id="particles-layer"></g>
+
+  <!-- ========== SUNLIGHT RAYS ========== -->
+  <g opacity="0.06">
+    <polygon points="1000,100 600,800 700,800" fill="#ffdd66"/>
+    <polygon points="1000,100 750,800 850,800" fill="#ffdd66"/>
+    <polygon points="1000,100 900,800 1000,800" fill="#ffee88"/>
+    <polygon points="1000,100 1050,800 1150,800" fill="#ffdd66"/>
+  </g>
+
+</svg>
+
+<script>
+(function() {
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const svg = document.querySelector('svg');
+  const W = 1200, H = 800;
+
+  // ---- Insect instances ----
+  const insects = [];
+
+  // Flight path: sinusoidal curve with waypoints
+  function createFlightPath(startX, startY, waypoints, speed, startPhase) {
+    // waypoints: [{x,y,radius?,pause?}] - radius for random drift around waypoint
+    // speed: units per second
+    let t = startPhase || 0;
+    const totalLen = waypoints.length;
+
+    // Calculate segment lengths
+    const segLens = [];
+    let totalDist = 0;
+    for (let i = 0; i < totalLen; i++) {
+      const a = waypoints[i];
+      const b = waypoints[(i + 1) % totalLen];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len = Math.sqrt(dx * dx + dy * dy);
+      segLens.push(len);
+      totalDist += len;
+    }
+
+    return {
+      t,
+      waypoints,
+      segLens,
+      totalDist,
+      speed: speed || 60,
+      // Wind influence
+      windOffsetX: 0,
+      windOffsetY: 0,
+      // Get current position with smooth interpolation and wind
+      getPosition(time, windGust, windAngle) {
+        this.t = (this.t + this.speed * 0.016) % this.totalDist;
+        if (this.t < 0) this.t += this.totalDist;
+
+        // Find which segment and where
+        let accum = 0;
+        let segIdx = 0;
+        for (let i = 0; i < this.segLens.length; i++) {
+          const next = accum + this.segLens[i];
+          if (this.t >= accum && this.t < next) {
+            segIdx = i;
+            break;
+          }
+          accum = next;
+        }
+
+        const segLen = this.segLens[segIdx];
+        const segProgress = segLen > 0 ? (this.t - accum) / segLen : 0;
+
+        const a = this.waypoints[segIdx];
+        const b = this.waypoints[(segIdx + 1) % this.waypoints.length];
+
+        let x = a.x + (b.x - a.x) * segProgress;
+        let y = a.y + (b.y - a.y) * segProgress;
+
+        // Add smooth sinusoidal drift
+        const driftAmp = 15;
+        const driftFreq = 1.5;
+        x += Math.sin(time * driftFreq + segIdx) * driftAmp;
+        y += Math.cos(time * driftFreq * 0.7 + segIdx * 1.3) * driftAmp * 0.7;
+
+        // Wind gust influence
+        const windStrength = windGust * 20;
+        this.windOffsetX += (Math.cos(windAngle) * windStrength - this.windOffsetX) * 0.02;
+        this.windOffsetY += (Math.sin(windAngle) * windStrength - this.windOffsetY) * 0.02;
+        x += this.windOffsetX;
+        y += this.windOffsetY;
+
+        return { x, y };
+      }
+    };
+  }
+
+  // ---- Create an insect DOM element ----
+  function createInsect(typeId) {
+    const g = document.createElementNS(SVG_NS, 'g');
+    const use = document.createElementNS(SVG_NS, 'use');
+    use.setAttributeNS('http://www.w3.org/1999/xlink', 'href', '#' + typeId);
+    g.appendChild(use);
+    svg.appendChild(g);
+    return g;
+  }
+
+  // ---- Define insects ----
+
+  // Butterfly 1: Monarch - circles around center-left
+  insects.push({
+    el: createInsect('butterfly1'),
+    scale: 1,
+    path: createFlightPath(0, 0, [
+      { x: 280, y: 380 },
+      { x: 350, y: 300 },
+      { x: 450, y: 280 },
+      { x: 500, y: 350 },
+      { x: 440, y: 420 },
+      { x: 320, y: 400 }
+    ], 45, 0),
+    wingPhase: 0,
+    wingSpeed: 0.12,
+    bodyWobbleAmp: 0.03
+  });
+
+  // Butterfly 2: Blue Morpho - right side
+  insects.push({
+    el: createInsect('butterfly2'),
+    scale: 0.9,
+    path: createFlightPath(0, 0, [
+      { x: 750, y: 320 },
+      { x: 820, y: 270 },
+      { x: 900, y: 290 },
+      { x: 940, y: 360 },
+      { x: 880, y: 420 },
+      { x: 780, y: 390 },
+      { x: 710, y: 350 }
+    ], 55, 1.2),
+    wingPhase: 0,
+    wingSpeed: 0.1,
+    bodyWobbleAmp: 0.04
+  });
+
+  // Butterfly 3: Yellow Swallowtail - swoops across the middle
+  insects.push({
+    el: createInsect('butterfly3'),
+    scale: 1.1,
+    path: createFlightPath(0, 0, [
+      { x: 100, y: 280 },
+      { x: 250, y: 240 },
+      { x: 400, y: 260 },
+      { x: 550, y: 220 },
+      { x: 700, y: 250 },
+      { x: 850, y: 230 },
+      { x: 1000, y: 270 },
+      { x: 1100, y: 320 },
+      { x: 1000, y: 370 },
+      { x: 850, y: 340 },
+      { x: 700, y: 360 },
+      { x: 550, y: 330 },
+      { x: 400, y: 370 },
+      { x: 250, y: 340 },
+      { x: 100, y: 310 }
+    ], 70, 2.8),
+    wingPhase: 0,
+    wingSpeed: 0.14,
+    bodyWobbleAmp: 0.05
+  });
+
+  // Bee 1: visits flowers on left
+  insects.push({
+    el: createInsect('bee'),
+    scale: 0.85,
+    path: createFlightPath(0, 0, [
+      { x: 170, y: 430 },
+      { x: 130, y: 360 },
+      { x: 200, y: 320 },
+      { x: 280, y: 340 },
+      { x: 320, y: 400 },
+      { x: 260, y: 460 },
+      { x: 170, y: 440 }
+    ], 50, 0.5),
+    wingPhase: 0,
+    wingSpeed: 0.2,
+    bodyWobbleAmp: 0.02
+  });
+
+  // Bee 2: visits flowers on right
+  insects.push({
+    el: createInsect('bee2'),
+    scale: 0.75,
+    path: createFlightPath(0, 0, [
+      { x: 780, y: 448 },
+      { x: 720, y: 380 },
+      { x: 800, y: 340 },
+      { x: 900, y: 360 },
+      { x: 960, y: 420 },
+      { x: 900, y: 480 },
+      { x: 780, y: 460 }
+    ], 42, 1.8),
+    wingPhase: 0,
+    wingSpeed: 0.22,
+    bodyWobbleAmp: 0.025
+  });
+
+  // ---- Wind system ----
+  let windGust = 0;
+  let windAngle = 0;
+  let windTime = 0;
+
+  // ---- Floating pollen / particles ----
+  function createParticles(count) {
+    const layer = document.getElementById('particles-layer');
+    const colors = ['#ffdd66', '#ffee88', '#ffcc44', '#ffffff', '#ffdd99'];
+    for (let i = 0; i < count; i++) {
+      const circle = document.createElementNS(SVG_NS, 'circle');
+      const r = 1 + Math.random() * 2.5;
+      circle.setAttribute('cx', Math.random() * W);
+      circle.setAttribute('cy', 100 + Math.random() * 500);
+      circle.setAttribute('r', r);
+      circle.setAttribute('fill', colors[i % colors.length]);
+      circle.setAttribute('opacity', 0.15 + Math.random() * 0.35);
+      // Store particle state as data attributes
+      circle.dataset.vx = (Math.random() - 0.5) * 0.3;
+      circle.dataset.vy = -0.1 - Math.random() * 0.3;
+      circle.dataset.phase = Math.random() * Math.PI * 2;
+      layer.appendChild(circle);
+    }
+    return layer.querySelectorAll('circle');
+  }
+
+  const particles = createParticles(40);
+
+  // ---- Animation loop ----
+  let lastTime = performance.now();
+
+  function animate(time) {
+    const dt = Math.min((time - lastTime) / 1000, 0.05);
+    lastTime = time;
+
+    // Evolve wind (smooth gusts)
+    windTime += dt;
+    windGust = Math.sin(windTime * 0.3) * 0.4 +
+               Math.sin(windTime * 0.7 + 1.5) * 0.3 +
+               Math.sin(windTime * 1.1 + 3.2) * 0.2;
+    windAngle = 0.3 + Math.sin(windTime * 0.15) * 0.2;
+
+    // Animate each insect
+    for (const insect of insects) {
+      const pos = insect.path.getPosition(time, windGust, windAngle);
+
+      // Wing flap - use scaleX for wing opening (1=open, smaller=closed/folded up)
+      insect.wingPhase += insect.wingSpeed * dt * Math.PI * 2;
+      const rawFlap = Math.sin(insect.wingPhase);
+      // Map so we get a nice flutter: goes from 0.35 (folded) to 1.0 (full spread)
+      const wingSpread = 0.35 + (1 - Math.abs(rawFlap)) * 0.65;
+
+      // Body wobble - slight tilt and bob
+      const wobbleTilt = Math.sin(time * 2.5 + pos.x * 0.01) * 0.08;
+      const wobbleBob = Math.sin(time * 3.0 + pos.y * 0.01) * 2;
+
+      // Update transform: position, scale, rotation
+      const g = insect.el;
+      g.setAttribute('transform',
+        `translate(${pos.x},${pos.y + wobbleBob}) scale(${insect.scale}) rotate(${wobbleTilt * 180 / Math.PI})`);
+
+      // Wing animation via scaleX on the use element - compresses wings together
+      const useEl = g.querySelector('use');
+      if (useEl) {
+        useEl.setAttribute('transform', `scale(${wingSpread}, 1)`);
+      }
+
+      // For bees, wings are small ellipses that need different treatment
+      // Actually for bees the scaleX makes wings get narrower too - looks like fast buzzing
+    }
+
+    // ---- Animate particles ----
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      let x = parseFloat(p.getAttribute('cx'));
+      let y = parseFloat(p.getAttribute('cy'));
+      const vx = parseFloat(p.dataset.vx);
+      const vy = parseFloat(p.dataset.vy);
+      const phase = parseFloat(p.dataset.phase);
+
+      // Wind drift
+      const windDrift = windGust * 0.5;
+      // Gentle sine-wave motion
+      const wave = Math.sin(time * 0.001 + phase) * 0.15;
+
+      x += vx + windDrift + wave;
+      y += vy;
+
+      // Loop around
+      if (y < 50) { y = 650 + Math.random() * 100; x = Math.random() * W; }
+      if (x < -20) x = W + 10;
+      if (x > W + 20) x = -10;
+
+      p.setAttribute('cx', x);
+      p.setAttribute('cy', y);
+
+      // Subtle twinkle
+      const twinkle = 0.15 + Math.abs(Math.sin(time * 0.002 + phase)) * 0.35;
+      p.setAttribute('opacity', twinkle);
+    }
+
+    requestAnimationFrame(animate);
+  }
+
+  // ---- Viewport adaptation ----
+  function resize() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const aspect = W / H;
+    let viewW, viewH;
+    if (w / h > aspect) {
+      viewH = H;
+      viewW = w / h * H;
+    } else {
+      viewW = W;
+      viewH = h / w * W;
+    }
+    // Keep centered - preserveAspectRatio handles this
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Start animation
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>

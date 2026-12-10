@@ -20,8 +20,8 @@
   "runDirectory": "export/runs/sunset-ocean-study/google-gemma-4-26b-a4b-166a091ef8/2026-05-09T07-33-28-507Z",
   "assets": {
     "metadata": "metadata.json",
-    "preview": "preview.png",
-    "videoMp4": "preview.mp4"
+    "preview": "preview.webp",
+    "html": "index.html"
   },
   "runner": {
     "mode": "external",

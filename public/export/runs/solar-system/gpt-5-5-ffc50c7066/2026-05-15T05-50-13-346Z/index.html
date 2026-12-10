@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Solar System Orrery</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: #f4f0df;
+      --muted: rgba(244, 240, 223, 0.68);
+      --panel: rgba(5, 10, 22, 0.56);
+      --panel-border: rgba(255, 214, 126, 0.18);
+      --amber: #ffd16c;
+      --cyan: #9ddcff;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #02040a;
+      font-family: Optima, Candara, "Avenir Next", "Trebuchet MS", sans-serif;
+      color: var(--ink);
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(circle at 50% 50%, rgba(255, 195, 88, 0.09), transparent 13rem),
+        radial-gradient(circle at 15% 20%, rgba(70, 108, 180, 0.20), transparent 23rem),
+        radial-gradient(circle at 82% 78%, rgba(184, 92, 145, 0.13), transparent 20rem),
+        linear-gradient(145deg, #02030a 0%, #030713 50%, #05040a 100%);
+    }
+
+    body::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.28;
+      mix-blend-mode: screen;
+      background-image:
+        repeating-linear-gradient(0deg, rgba(255,255,255,0.018) 0 1px, transparent 1px 3px),
+        repeating-linear-gradient(90deg, rgba(255,255,255,0.014) 0 1px, transparent 1px 4px);
+    }
+
+    #space {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+    }
+
+    .hud {
+      position: fixed;
+      left: clamp(16px, 3vw, 34px);
+      top: clamp(14px, 3vw, 30px);
+      max-width: min(430px, calc(100vw - 32px));
+      padding: 14px 16px 13px;
+      border: 1px solid var(--panel-border);
+      border-radius: 18px;
+      background: linear-gradient(135deg, rgba(4, 8, 19, 0.74), rgba(11, 20, 41, 0.38));
+      box-shadow: 0 18px 80px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255,255,255,0.08);
+      backdrop-filter: blur(10px);
+      user-select: none;
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-family: Georgia, "Times New Roman", serif;
+      font-weight: 500;
+      font-size: clamp(21px, 3.1vw, 42px);
+      letter-spacing: -0.04em;
+      line-height: 0.98;
+      text-shadow: 0 0 24px rgba(255, 177, 61, 0.22);
+    }
+
+    .hud p {
+      margin: 0;
+      color: var(--muted);
+      font-size: clamp(11px, 1.3vw, 14px);
+      line-height: 1.45;
+    }
+
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 10px;
+    }
+
+    .badge {
+      padding: 5px 8px;
+      border: 1px solid rgba(157, 220, 255, 0.18);
+      border-radius: 999px;
+      background: rgba(157, 220, 255, 0.07);
+      color: rgba(232, 246, 255, 0.82);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .vignette {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      box-shadow: inset 0 0 120px rgba(0, 0, 0, 0.76), inset 0 0 16px rgba(255, 204, 122, 0.04);
+    }
+
+    .hint {
+      position: fixed;
+      right: clamp(14px, 2.3vw, 28px);
+      bottom: clamp(12px, 2vw, 24px);
+      padding: 8px 11px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.34);
+      color: rgba(244, 240, 223, 0.62);
+      font-size: 12px;
+      backdrop-filter: blur(7px);
+      user-select: none;
+    }
+
+    @media (max-width: 700px) {
+      .hud { padding: 11px 12px; }
+      .hud p { display: none; }
+      .badge { font-size: 9px; padding: 4px 6px; }
+      .hint { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="space" aria-label="Animated thirty degree view of the solar system with the Sun and all eight planets"></canvas>
+  <aside class="hud" aria-hidden="true">
+    <h1>Solar System Orrery</h1>
+    <p>Elliptical, eccentric orbits are shown from a low thirty-degree viewing angle. Planet diameters and AU spacing are compressed so Mercury through Neptune remain visible in one viewport.</p>
+    <div class="badges">
+      <span class="badge">Sun at orbital focus</span>
+      <span class="badge">Eccentric paths</span>
+      <span class="badge">Visible rings</span>
+      <span class="badge">Smooth time-lapse</span>
+    </div>
+  </aside>
+  <div class="hint" aria-hidden="true">Click to pause / resume</div>
+  <div class="vignette" aria-hidden="true"></div>
+  <script>
+    (() => {
+      'use strict';
+
+      const canvas = document.getElementById('space');
+      const ctx = canvas.getContext('2d', { alpha: false });
+      const TAU = Math.PI * 2;
+      const VIEW_ANGLE = 30 * Math.PI / 180;
+      const VIEW_SIN = Math.sin(VIEW_ANGLE);
+      const VIEW_COS = Math.cos(VIEW_ANGLE);
+      const ORBIT_TINT = 'rgba(180, 205, 230,';
+
+      const planets = [
+        { name: 'Mercury', au: 0.387, e: 0.2056, period: 0.241, radius: 0.383, color: ['#f0dfbf', '#8f8171', '#342f2e'], omega: 29, incl: 7.00, phase: 1.4, label: [12, -16] },
+        { name: 'Venus', au: 0.723, e: 0.0068, period: 0.615, radius: 0.949, color: ['#fff0b0', '#c99549', '#4b3325'], omega: 76, incl: 3.39, phase: 4.9, label: [13, 20] },
+        { name: 'Earth', au: 1.000, e: 0.0167, period: 1.000, radius: 1.000, color: ['#b7f5ff', '#2269ad', '#071a2f'], omega: 103, incl: 0.00, phase: 2.5, label: [16, -18] },
+        { name: 'Mars', au: 1.524, e: 0.0934, period: 1.881, radius: 0.532, color: ['#ffd0a3', '#b54d2f', '#321915'], omega: 336, incl: 1.85, phase: 5.7, label: [16, 18] },
+        { name: 'Jupiter', au: 5.203, e: 0.0489, period: 11.86, radius: 11.21, color: ['#fff1cd', '#c08d62', '#402818'], omega: 14, incl: 1.30, phase: 0.8, label: [19, -22] },
+        { name: 'Saturn', au: 9.537, e: 0.0565, period: 29.45, radius: 9.45, color: ['#fff0bc', '#c9a265', '#4a321f'], omega: 93, incl: 2.49, phase: 3.5, rings: 'saturn', label: [24, 26] },
+        { name: 'Uranus', au: 19.191, e: 0.0472, period: 84.02, radius: 4.01, color: ['#d2ffff', '#69c6d3', '#143743'], omega: 173, incl: 0.77, phase: 1.9, rings: 'uranus', label: [18, -20] },
+        { name: 'Neptune', au: 30.07, e: 0.0086, period: 164.8, radius: 3.88, color: ['#bad4ff', '#315fd5', '#081d5a'], omega: 49, incl: 1.77, phase: 4.2, label: [18, 17] }
+      ];
+
+      let W = 0, H = 0, DPR = 1, cx = 0, cy = 0, sunR = 18, minOrbit = 46, maxOrbit = 500;
+      let stars = [], dust = [], asteroids = [], kuiper = [];
+      let paused = false;
+      let pauseStarted = 0;
+      let pausedTotal = 0;
+
+      function clamp(value, min, max) { return Math.max(min, Math.min(max, value)); }
+      function lerp(a, b, t) { return a + (b - a) * t; }
+      function rad(deg) { return deg * Math.PI / 180; }
+
+      function mulberry32(seed) {
+        return function random() {
+          let t = seed += 0x6D2B79F5;
+          t = Math.imul(t ^ t >>> 15, t | 1);
+          t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+          return ((t ^ t >>> 14) >>> 0) / 4294967296;
+        };
+      }
+
+      function seedFields() {
+        const rnd = mulberry32(49272);
+        const count = clamp(Math.floor((W * H) / 2600), 180, 620);
+        stars = Array.from({ length: count }, () => ({
+          x: rnd(), y: rnd(), r: lerp(0.35, 1.55, rnd() ** 2),
+          a: lerp(0.22, 0.96, rnd()), tw: lerp(0.8, 2.5, rnd()),
+          hue: rnd() < 0.72 ? 210 : (rnd() < 0.5 ? 42 : 310)
+        }));
+        dust = Array.from({ length: 72 }, () => ({
+          x: rnd(), y: rnd(), r: lerp(18, 92, rnd()),
+          a: lerp(0.012, 0.045, rnd()), hue: rnd() < 0.5 ? 210 : 32
+        }));
+        asteroids = Array.from({ length: 520 }, () => ({
+          m: lerp(0.33, 0.54, rnd()), theta: rnd() * TAU, e: lerp(0.03, 0.18, rnd()),
+          size: lerp(0.35, 1.15, rnd() ** 2), speed: lerp(0.016, 0.036, rnd())
+        }));
+        kuiper = Array.from({ length: 260 }, () => ({
+          m: lerp(0.955, 1.035, rnd()), theta: rnd() * TAU,
+          size: lerp(0.3, 0.9, rnd()), speed: lerp(0.003, 0.009, rnd())
+        }));
+      }
+
+      function resize() {
+        DPR = clamp(window.devicePixelRatio || 1, 1, 2);
+        W = Math.max(320, window.innerWidth);
+        H = Math.max(320, window.innerHeight);
+        canvas.width = Math.round(W * DPR);
+        canvas.height = Math.round(H * DPR);
+        canvas.style.width = W + 'px';
+        canvas.style.height = H + 'px';
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+        cx = W * 0.5;
+        cy = H * (W < 720 ? 0.55 : 0.535);
+        sunR = clamp(Math.min(W, H) * 0.027, 12, 24);
+        minOrbit = Math.max(sunR + 28, Math.min(W, H) * 0.072);
+        maxOrbit = Math.min(W * 0.452, H * 0.86);
+        maxOrbit = Math.max(minOrbit + 88, maxOrbit - 18);
+
+        const minRoot = Math.sqrt(planets[0].au);
+        const maxRoot = Math.sqrt(planets[planets.length - 1].au);
+        planets.forEach(p => {
+          const t = (Math.sqrt(p.au) - minRoot) / (maxRoot - minRoot);
+          p.aPx = lerp(minOrbit, maxOrbit, t);
+          p.bPx = p.aPx * Math.sqrt(1 - p.e * p.e);
+          p.omegaRad = rad(p.omega);
+          p.inclRad = rad(p.incl);
+          p.drawR = clamp(2.3 + Math.sqrt(p.radius) * Math.min(W, H) * 0.0062, 3.2, Math.min(W, H) * 0.026);
+          if (p.name === 'Mercury') p.drawR = Math.max(3.2, p.drawR);
+        });
+        seedFields();
+      }
+
+      function solveKepler(meanAnomaly, e) {
+        let E = meanAnomaly;
+        for (let i = 0; i < 5; i++) {
+          E -= (E - e * Math.sin(E) - meanAnomaly) / (1 - e * Math.cos(E));
+        }
+        return E;
+      }
+
+      function projectRaw(x, y, p) {
+        const co = Math.cos(p.omegaRad || 0), so = Math.sin(p.omegaRad || 0);
+        const xi = x * co - y * so;
+        const yi = x * so + y * co;
+        const ci = Math.cos(p.inclRad || 0), si = Math.sin(p.inclRad || 0);
+        const yp = yi * ci;
+        const zp = yi * si;
+        return {
+          x: cx + xi,
+          y: cy + yp * VIEW_SIN - zp * VIEW_COS,
+          depth: yp * VIEW_COS + zp * VIEW_SIN
+        };
+      }
+
+      function planetPosition(p, elapsed) {
+        const compressedSpeed = 0.13 / Math.pow(p.period, 0.56);
+        const M = (p.phase + elapsed * compressedSpeed) % TAU;
+        const E = solveKepler(M, p.e);
+        const x = p.aPx * (Math.cos(E) - p.e);
+        const y = p.bPx * Math.sin(E);
+        return projectRaw(x, y, p);
+      }
+
+      function clearBackground(t) {
+        const g = ctx.createLinearGradient(0, 0, W, H);
+        g.addColorStop(0, '#02040b');
+        g.addColorStop(0.46, '#040817');
+        g.addColorStop(1, '#05030a');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
+
+        dust.forEach(d => {
+          const x = d.x * W, y = d.y * H;
+          const rg = ctx.createRadialGradient(x, y, 0, x, y, d.r);
+          rg.addColorStop(0, `hsla(${d.hue}, 70%, 62%, ${d.a})`);
+          rg.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = rg;
+          ctx.beginPath();
+          ctx.arc(x, y, d.r, 0, TAU);
+          ctx.fill();
+        });
+
+        stars.forEach(s => {
+          const pulse = 0.72 + 0.28 * Math.sin(t * 0.001 * s.tw + s.x * 19);
+          ctx.fillStyle = `hsla(${s.hue}, 80%, 88%, ${s.a * pulse})`;
+          ctx.beginPath();
+          ctx.arc(s.x * W, s.y * H, s.r, 0, TAU);
+          ctx.fill();
+        });
+      }
+
+      function drawOrbit(p) {
+        ctx.beginPath();
+        for (let i = 0; i <= 220; i++) {
+          const E = i / 220 * TAU;
+          const x = p.aPx * (Math.cos(E) - p.e);
+          const y = p.bPx * Math.sin(E);
+          const pt = projectRaw(x, y, p);
+          if (i === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        }
+        const alpha = p.au < 2 ? 0.31 : 0.22;
+        ctx.strokeStyle = `${ORBIT_TINT}${alpha})`;
+        ctx.lineWidth = p.au < 2 ? 1.05 : 0.9;
+        ctx.setLineDash(p.name === 'Mercury' ? [3, 4] : []);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      function drawPlaneGlow() {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(1, VIEW_SIN);
+        const r = maxOrbit * 1.04;
+        const g = ctx.createRadialGradient(0, 0, sunR, 0, 0, r);
+        g.addColorStop(0, 'rgba(255, 199, 92, 0.11)');
+        g.addColorStop(0.32, 'rgba(94, 145, 220, 0.035)');
+        g.addColorStop(1, 'rgba(94, 145, 220, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawBelt(t, particles, inner, outer, alphaBase) {
+        ctx.save();
+        particles.forEach((a, idx) => {
+          const r = lerp(inner, outer, a.m);
+          const e = a.e || 0.02;
+          const E = a.theta + t * 0.001 * a.speed;
+          const fake = { omegaRad: rad(28 + idx % 49), inclRad: rad((idx % 11 - 5) * 0.16), e };
+          const pt = projectRaw(r * (Math.cos(E) - e), r * Math.sin(E) * Math.sqrt(1 - e * e), fake);
+          const shimmer = 0.65 + 0.35 * Math.sin(t * 0.002 + idx);
+          ctx.fillStyle = `rgba(204, 187, 152, ${alphaBase * shimmer})`;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, a.size, 0, TAU);
+          ctx.fill();
+        });
+        ctx.restore();
+      }
+
+      function drawSun(t) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        const pulse = 1 + Math.sin(t * 0.0018) * 0.035;
+        const corona = ctx.createRadialGradient(0, 0, sunR * 0.2, 0, 0, sunR * 5.7 * pulse);
+        corona.addColorStop(0, 'rgba(255, 250, 190, 0.95)');
+        corona.addColorStop(0.12, 'rgba(255, 194, 55, 0.72)');
+        corona.addColorStop(0.28, 'rgba(255, 116, 34, 0.26)');
+        corona.addColorStop(1, 'rgba(255, 116, 34, 0)');
+        ctx.fillStyle = corona;
+        ctx.beginPath();
+        ctx.arc(0, 0, sunR * 5.7 * pulse, 0, TAU);
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(255, 197, 76, 0.18)';
+        ctx.lineWidth = 1;
+        for (let i = 0; i < 9; i++) {
+          const a = i / 9 * TAU + t * 0.00022;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * sunR * 1.2, Math.sin(a) * sunR * 1.2);
+          ctx.quadraticCurveTo(Math.cos(a + 0.18) * sunR * 2.7, Math.sin(a + 0.18) * sunR * 2.7, Math.cos(a + 0.08) * sunR * 3.7, Math.sin(a + 0.08) * sunR * 3.7);
+          ctx.stroke();
+        }
+
+        const core = ctx.createRadialGradient(-sunR * 0.35, -sunR * 0.38, 0, 0, 0, sunR);
+        core.addColorStop(0, '#fffbe8');
+        core.addColorStop(0.37, '#ffd35c');
+        core.addColorStop(0.78, '#ff8a24');
+        core.addColorStop(1, '#b84214');
+        ctx.fillStyle = core;
+        ctx.shadowColor = 'rgba(255, 169, 51, 0.88)';
+        ctx.shadowBlur = sunR * 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, sunR, 0, TAU);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.restore();
+      }
+
+      function drawRing(pos, r, kind, frontOnly = false) {
+        ctx.save();
+        ctx.translate(pos.x, pos.y);
+        ctx.rotate(kind === 'uranus' ? -1.1 : -0.32);
+        ctx.scale(1, kind === 'uranus' ? 0.22 : 0.34);
+        const outer = r * (kind === 'uranus' ? 2.05 : 2.75);
+        const inner = r * (kind === 'uranus' ? 1.42 : 1.62);
+        const start = frontOnly ? 0 : Math.PI;
+        const end = frontOnly ? Math.PI : TAU;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = kind === 'uranus' ? 'rgba(188, 242, 255, 0.28)' : 'rgba(232, 205, 154, 0.42)';
+        ctx.lineWidth = Math.max(1, r * 0.34);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, outer, outer, 0, start, end);
+        ctx.stroke();
+        ctx.strokeStyle = kind === 'uranus' ? 'rgba(226, 255, 255, 0.18)' : 'rgba(130, 99, 72, 0.40)';
+        ctx.lineWidth = Math.max(0.8, r * 0.18);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, inner, inner, 0, start, end);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function sphereGradient(pos, r, colors) {
+        const lx = cx - pos.x;
+        const ly = cy - pos.y;
+        const len = Math.hypot(lx, ly) || 1;
+        const ux = lx / len, uy = ly / len;
+        const g = ctx.createRadialGradient(pos.x + ux * r * 0.48, pos.y + uy * r * 0.48, r * 0.08, pos.x, pos.y, r * 1.18);
+        g.addColorStop(0, colors[0]);
+        g.addColorStop(0.45, colors[1]);
+        g.addColorStop(1, colors[2]);
+        return g;
+      }
+
+      function clipSphere(pos, r) {
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, r, 0, TAU);
+        ctx.clip();
+      }
+
+      function drawPlanetBody(p, pos, t) {
+        const r = p.drawR;
+        if (p.rings) drawRing(pos, r, p.rings, false);
+
+        ctx.save();
+        ctx.fillStyle = sphereGradient(pos, r, p.color);
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+        ctx.shadowBlur = 9;
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, r, 0, TAU);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+
+        ctx.save();
+        clipSphere(pos, r);
+        if (p.name === 'Earth') {
+          ctx.fillStyle = 'rgba(49, 143, 91, 0.86)';
+          for (let i = 0; i < 5; i++) {
+            const a = i * 1.7 + t * 0.00022;
+            ctx.beginPath();
+            ctx.ellipse(pos.x + Math.cos(a) * r * 0.28, pos.y + Math.sin(a * 1.3) * r * 0.24, r * 0.26, r * 0.11, a, 0, TAU);
+            ctx.fill();
+          }
+          ctx.strokeStyle = 'rgba(255,255,255,0.52)';
+          ctx.lineWidth = Math.max(0.7, r * 0.13);
+          ctx.beginPath();
+          ctx.ellipse(pos.x + r * 0.05, pos.y - r * 0.15, r * 0.72, r * 0.22, -0.28, 0, TAU);
+          ctx.stroke();
+        } else if (p.name === 'Jupiter' || p.name === 'Saturn') {
+          const bands = p.name === 'Jupiter' ? ['rgba(105,63,38,0.35)', 'rgba(255,237,198,0.30)', 'rgba(160,92,53,0.34)'] : ['rgba(120,84,42,0.20)', 'rgba(255,238,177,0.22)'];
+          for (let y = -r; y <= r; y += r * 0.32) {
+            ctx.fillStyle = bands[Math.abs(Math.round(y * 10)) % bands.length];
+            ctx.fillRect(pos.x - r, pos.y + y, r * 2, r * 0.13);
+          }
+          if (p.name === 'Jupiter') {
+            ctx.fillStyle = 'rgba(178, 74, 48, 0.72)';
+            ctx.beginPath();
+            ctx.ellipse(pos.x + r * 0.34, pos.y + r * 0.22, r * 0.22, r * 0.12, -0.18, 0, TAU);
+            ctx.fill();
+          }
+        } else if (p.name === 'Mars') {
+          ctx.fillStyle = 'rgba(80, 31, 25, 0.28)';
+          ctx.beginPath();
+          ctx.ellipse(pos.x - r * 0.22, pos.y + r * 0.1, r * 0.34, r * 0.16, 0.4, 0, TAU);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255, 226, 190, 0.42)';
+          ctx.beginPath();
+          ctx.arc(pos.x + r * 0.15, pos.y - r * 0.55, r * 0.18, 0, TAU);
+          ctx.fill();
+        } else if (p.name === 'Neptune') {
+          ctx.strokeStyle = 'rgba(205, 230, 255, 0.30)';
+          ctx.lineWidth = Math.max(0.8, r * 0.13);
+          ctx.beginPath();
+          ctx.ellipse(pos.x, pos.y - r * 0.12, r * 0.7, r * 0.14, -0.16, 0, TAU);
+          ctx.stroke();
+        } else if (p.name === 'Venus') {
+          ctx.strokeStyle = 'rgba(255, 247, 207, 0.28)';
+          ctx.lineWidth = Math.max(0.8, r * 0.14);
+          ctx.beginPath();
+          ctx.ellipse(pos.x, pos.y, r * 0.78, r * 0.24, -0.48, 0, TAU);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, r + 0.35, 0, TAU);
+        ctx.stroke();
+        ctx.restore();
+
+        if (p.rings) drawRing(pos, r, p.rings, true);
+      }
+
+      function drawLabel(p, pos) {
+        const off = p.label;
+        const x = pos.x + off[0];
+        const y = pos.y + off[1];
+        if (x < 8 || x > W - 8 || y < 8 || y > H - 8) return;
+        ctx.save();
+        ctx.font = `${clamp(Math.min(W, H) * 0.014, 9.5, 12)}px Optima, Candara, sans-serif`;
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(244, 240, 223, 0.76)';
+        ctx.strokeStyle = 'rgba(2,4,10,0.82)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(pos.x, pos.y);
+        ctx.lineTo(x - Math.sign(off[0]) * 5, y);
+        ctx.strokeStyle = 'rgba(244, 240, 223, 0.18)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(2,4,10,0.88)';
+        ctx.strokeText(p.name, x, y);
+        ctx.fillText(p.name, x, y);
+        ctx.restore();
+      }
+
+      function drawScaleNote() {
+        const note = 'Distance map: AU order and eccentricity preserved; spacing and planet diameters compressed for visibility.';
+        ctx.save();
+        ctx.font = `${clamp(Math.min(W, H) * 0.013, 9, 12)}px Optima, Candara, sans-serif`;
+        ctx.fillStyle = 'rgba(244,240,223,0.45)';
+        ctx.textAlign = 'center';
+        ctx.fillText(note, W / 2, H - 18);
+        ctx.restore();
+      }
+
+      function draw(t) {
+        const elapsed = (t - pausedTotal) * 0.001;
+        clearBackground(t);
+        drawPlaneGlow();
+
+        planets.forEach(drawOrbit);
+        drawBelt(t, asteroids, planets[3].aPx, planets[4].aPx, 0.24);
+        drawBelt(t, kuiper, planets[7].aPx * 0.965, planets[7].aPx * 1.04, 0.105);
+
+        const positioned = planets.map(p => ({ p, pos: planetPosition(p, elapsed) }));
+        positioned.sort((a, b) => a.pos.depth - b.pos.depth);
+        const front = [];
+        positioned.forEach(item => {
+          if (item.pos.depth < -sunR * 0.4) drawPlanetBody(item.p, item.pos, t);
+          else front.push(item);
+        });
+        drawSun(t);
+        front.forEach(item => drawPlanetBody(item.p, item.pos, t));
+        positioned.forEach(item => drawLabel(item.p, item.pos));
+        drawScaleNote();
+
+        if (!paused) requestAnimationFrame(draw);
+      }
+
+      canvas.addEventListener('click', () => {
+        paused = !paused;
+        if (paused) {
+          pauseStarted = performance.now();
+        } else {
+          pausedTotal += performance.now() - pauseStarted;
+          requestAnimationFrame(draw);
+        }
+      });
+
+      window.addEventListener('resize', resize, { passive: true });
+      resize();
+      requestAnimationFrame(draw);
+    })();
+  </script>
+</body>
+</html>

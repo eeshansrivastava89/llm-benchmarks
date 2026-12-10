@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cherry Blossom Storm</title>
+<style>
+* { margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #f0d8e8; }
+canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(function(){
+"use strict";
+var canvas = document.getElementById("c");
+var ctx = canvas.getContext("2d");
+
+var W, H, dpr;
+function resize(){
+  dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  buildTree();
+  buildMountains();
+  if(petalCanvas){petalCanvas.width=W;petalCanvas.height=H;}
+}
+window.addEventListener("resize", resize);
+
+var C = {sT:"#f8d0e0",sB:"#e0d0f0",m1:"#d8c8e0",m2:"#c8b8d8",m3:"#b8a8c8",
+  g:"#e8d8c8",gD:"#d0c0b0",tr:"#2a1a1a",br:"#3a2a2a",
+  b1:"#ffb7d5",b2:"#ffd0e0",b3:"#ffe8f0",b4:"#fff",b5:"#f0a0c0"};
+
+var branches=[], blossoms=[], groundPetals=[], sunSpots=[], mpaths=[];
+var petalCanvas, petalCtx;
+
+function buildTree(){
+  branches=[];blossoms=[];
+  var cx=W/2,by=H*0.88,th=H*0.38;
+  function grow(x,y,a,len,d,t){
+    if(d>7||len<2) return;
+    var ex=x+Math.cos(a)*len,ey=y+Math.sin(a)*len;
+    branches.push({x1:x,y1:y,x2:ex,y2:ey,d:d,t:t});
+    var sp=0.45+d*0.03,sh=0.68+d*0.015;
+    grow(ex,ey,a-sp,len*sh,d+1,t*0.62);
+    grow(ex,ey,a+sp,len*sh*(0.85+Math.random()*0.15),d+1,t*0.62);
+    if(Math.random()>0.5&&d>1) grow(ex,ey,a+(Math.random()-0.5)*0.6,len*sh*0.7,d+1,t*0.5);
+    if(d>=5){
+      var bx=ex,by2=ey,n=2+Math.floor(Math.random()*4);
+      for(var i=0;i<n;i++){
+        blossoms.push({x:bx+(Math.random()-0.5)*28,y:by2+(Math.random()-0.5)*22,
+          r:8+Math.random()*14,color:[C.b1,C.b2,C.b3,C.b4,C.b5][Math.floor(Math.random()*5)]});
+      }
+    }
+  }
+  grow(cx,by,-Math.PI/2,th,0,9);
+  grow(cx,by,-Math.PI/2-0.15,th*0.85,0,7);
+  grow(cx,by,-Math.PI/2+0.15,th*0.85,0,7);
+}
+
+function buildMountains(){
+  function mk(bY,amp,seg,off){
+    var p=[];
+    for(var i=0;i<=seg;i++){
+      var x=(i/seg)*W*1.2-W*0.1;
+      var y=bY-Math.abs(Math.sin(i/seg*Math.PI*3+off))*amp-Math.sin(i/seg*Math.PI*7)*amp*0.3;
+      p.push([x,y]);
+    }
+    return p;
+  }
+  mpaths=[];
+  mpaths.push({pts:mk(H*0.72,H*0.12,100,1.2),c:C.m1});
+  mpaths.push({pts:mk(H*0.74,H*0.09,80,3.5),c:C.m2});
+  mpaths.push({pts:mk(H*0.76,H*0.06,60,5.8),c:C.m3});
+}
+
+var PN=600,petals=[],gT=0,gS=0;
+function mkP(){
+  return {x:Math.random()*W*1.4-W*0.2,y:-15-Math.random()*H,
+    r:2.5+Math.random()*3.5,rot:Math.random()*Math.PI*2,
+    rs:(Math.random()-0.5)*0.05,vy:0.5+Math.random()*1.5,
+    vx:(Math.random()-0.5)*0.4,wp:Math.random()*Math.PI*2,
+    wa:0.8+Math.random()*2,wf:1+Math.random()*2.5,
+    op:0.45+Math.random()*0.5,
+    color:[C.b1,C.b2,C.b3,C.b4,C.b5][Math.floor(Math.random()*5)]};
+}
+function initPetals(){
+  petals=[];
+  for(var i=0;i<PN;i++){var p=mkP();p.y=Math.random()*H;petals.push(p);}
+}
+
+function buildGround(){
+  groundPetals=[];
+  var bY=H*0.88;
+  for(var i=0;i<80;i++){
+    groundPetals.push({x:Math.random()*W,y:bY+Math.random()*(H-bY)+3,
+      r:2+Math.random()*3,rot:Math.random()*Math.PI,
+      color:[C.b1,C.b2,C.b4][Math.floor(Math.random()*3)],
+      op:0.4+Math.random()*0.4});
+  }
+}
+
+function buildSunSpots(){
+  sunSpots=[];
+  var bY=H*0.88;
+  for(var i=0;i<15;i++){
+    sunSpots.push({x:Math.random()*W,y:bY+Math.random()*(H-bY)-5,
+      r:2+Math.random()*5,phase:Math.random()*Math.PI*2});
+  }
+}
+
+function initPetalCanvas(){
+  petalCanvas=document.createElement('canvas');
+  petalCanvas.width=W;petalCanvas.height=H;
+  petalCtx=petalCanvas.getContext('2d');
+}
+
+function drawScene(t,dt){
+  /* Sky */
+  var g=ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,C.sT);g.addColorStop(0.7,C.sB);g.addColorStop(1,'#e0d0c8');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+
+  /* Sun */
+  var sx=W*0.82,sy=H*0.12;
+  var g2=ctx.createRadialGradient(sx,sy,0,sx,sy,H*0.18);
+  g2.addColorStop(0,'rgba(255,248,220,0.85)');
+  g2.addColorStop(0.4,'rgba(255,240,200,0.3)');
+  g2.addColorStop(1,'rgba(255,240,200,0)');
+  ctx.fillStyle=g2;ctx.fillRect(sx-H*0.18,sy-H*0.18,H*0.36,H*0.36);
+  ctx.beginPath();ctx.arc(sx,sy,H*0.025,0,Math.PI*2);
+  ctx.fillStyle='rgba(255,250,230,0.95)';ctx.fill();
+
+  /* Mountains */
+  for(var mi=0;mi<mpaths.length;mi++){
+    var mp=mpaths[mi];
+    ctx.beginPath();ctx.moveTo(-10,H);
+    for(var j=0;j<mp.pts.length;j++) ctx.lineTo(mp.pts[j][0],mp.pts[j][1]);
+    ctx.lineTo(W+10,H);ctx.closePath();ctx.fillStyle=mp.c;ctx.fill();
+  }
+
+  /* Ground */
+  var gY=H*0.88;
+  var gg=ctx.createLinearGradient(0,gY,0,H);
+  gg.addColorStop(0,C.g);gg.addColorStop(1,C.gD);
+  ctx.fillStyle=gg;
+  ctx.beginPath();ctx.moveTo(0,gY);
+  for(var gx=0;gx<=W;gx+=20) ctx.lineTo(gx,gY+Math.sin(gx*0.015)*3+Math.sin(gx*0.04)*1.5);
+  ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.closePath();ctx.fill();
+
+  /* Ground petals - batch by color, use rects */
+  var gc=[C.b1,C.b2,C.b4];
+  for(var ci=0;ci<3;ci++){
+    ctx.fillStyle=gc[ci];
+    for(var i=0;i<groundPetals.length;i++){
+      if(groundPetals[i].color===gc[ci]){
+        var gp=groundPetals[i];
+        ctx.globalAlpha=gp.op*0.7;
+        ctx.fillRect(gp.x-gp.r,gp.y-gp.r,gp.r*2,gp.r*2);
+      }
+    }
+  }
+  ctx.globalAlpha=1;
+
+  /* Tree branches */
+  for(var i=0;i<branches.length;i++){
+    var b=branches[i];
+    var sw=Math.sin(t*0.0008+b.d*0.8)*0.003*b.d;
+    var ex=b.x1+(b.x2-b.x1)+Math.cos(b.y2-Math.PI/2)*sw*20;
+    var ey=b.y2;
+    ctx.beginPath();ctx.moveTo(b.x1,b.y1);ctx.lineTo(ex,ey);
+    ctx.strokeStyle=b.d<2?C.tr:C.br;
+    ctx.lineWidth=b.t;ctx.lineCap='round';ctx.stroke();
+  }
+
+  /* Blossom clusters - batch by color, use rects for speed */
+  var bc=[C.b1,C.b2,C.b3,C.b4,C.b5];
+  for(var ci=0;ci<5;ci++){
+    ctx.fillStyle=bc[ci];
+    for(var i=0;i<blossoms.length;i++){
+      if(blossoms[i].color===bc[ci]){
+        var bl=blossoms[i];
+        /* glow */
+        ctx.globalAlpha=0.15;
+        var gr=bl.r*1.8;
+        ctx.fillRect(bl.x-gr,bl.y-gr,gr*2,gr*2);
+        /* main */
+        ctx.globalAlpha=0.65;
+        ctx.fillRect(bl.x-bl.r,bl.y-bl.r,bl.r*2,bl.r*2);
+      }
+    }
+  }
+  /* Highlights */
+  ctx.globalAlpha=0.45;ctx.fillStyle=C.b4;
+  for(var i=0;i<blossoms.length;i++){
+    var bl=blossoms[i];
+    var hr=bl.r*0.4;
+    ctx.fillRect(bl.x-bl.r*0.2-hr,bl.y-bl.r*0.25-hr,hr*2,hr*2);
+  }
+  ctx.globalAlpha=1;
+
+  /* Sun spots */
+  for(var i=0;i<sunSpots.length;i++){
+    var ss=sunSpots[i];
+    var pulse=0.3+0.3*Math.sin(t*0.001+ss.phase);
+    ctx.globalAlpha=pulse;
+    ctx.fillStyle='rgba(255,248,220,1)';
+    ctx.fillRect(ss.x-ss.r,ss.y-ss.r,ss.r*2,ss.r*2);
+  }
+  ctx.globalAlpha=1;
+
+  /* Update petals */
+  var wind=gS*0.35;
+  for(var i=0;i<petals.length;i++){
+    var p=petals[i];
+    p.rs+=(Math.random()-0.5)*0.002;p.rs*=0.98;
+    p.rot+=p.rs*dt*60;
+    p.wp+=p.wf*dt;
+    var wobble=Math.sin(p.wp)*p.wa;
+    p.vy+=0.01*dt*60;
+    p.x+=(p.vx+wobble+wind)*dt*60;
+    p.y+=p.vy*dt*60;
+    if(p.y>H+30||p.x<-60||p.x>W+60) petals[i]=mkP();
+  }
+
+  /* Draw petals on offscreen canvas, batched by color using rects (faster) */
+  petalCtx.clearRect(0,0,W,H);
+  for(var ci=0;ci<5;ci++){
+    var pc=[C.b1,C.b2,C.b3,C.b4,C.b5][ci];
+    petalCtx.fillStyle=pc;
+    for(var i=0;i<petals.length;i++){
+      if(petals[i].color===pc){
+        var p=petals[i];
+        var a=p.op*(0.45+0.55*Math.sin(p.wp+Math.PI*0.25));
+        var pr=p.r*(0.9+0.1*Math.sin(p.wp*1.3));
+        petalCtx.globalAlpha=a*0.75;
+        petalCtx.fillRect(p.x-pr,p.y-pr,pr*2,pr*2);
+      }
+    }
+  }
+  ctx.globalAlpha=1;
+  ctx.drawImage(petalCanvas,0,0);
+
+  /* Mist */
+  var mB=H*0.72;
+  for(var i=0;i<3;i++){
+    var mx=W*0.2+Math.sin(t*0.0003+i*1.7)*W*0.3;
+    var my=mB+i*12+Math.sin(t*0.0004+i)*5;
+    var mr=50+Math.sin(t*0.0002+i*2)*15;
+    var mg=ctx.createRadialGradient(mx,my,0,mx,my,mr);
+    mg.addColorStop(0,'rgba(255,240,250,0.1)');
+    mg.addColorStop(1,'rgba(255,240,250,0)');
+    ctx.fillStyle=mg;ctx.fillRect(mx-mr,my-mr,mr*2,mr*2);
+  }
+
+  /* Vignette */
+  var vg=ctx.createRadialGradient(W/2,H/2,W*0.25,W/2,H/2,W*0.75);
+  vg.addColorStop(0,'rgba(0,0,0,0)');
+  vg.addColorStop(1,'rgba(30,10,20,0.12)');
+  ctx.fillStyle=vg;ctx.fillRect(0,0,W,H);
+}
+
+/* Init */
+resize();
+initPetals();
+buildGround();
+buildSunSpots();
+initPetalCanvas();
+window.addEventListener('resize', function(){
+  if(petalCanvas){petalCanvas.width=W;petalCanvas.height=H;
+    petalCtx=petalCanvas.getContext('2d');}
+});
+
+/* Animation */
+var lastT=0,fc=0,lft=0,fps=0;
+function animate(time){
+  fc++;
+  if(time-lft>=1000){fps=fc;fc=0;lft=time;}
+  var dt=(time-lastT)/1000;
+  lastT=time;
+  if(dt>0.1) dt=0.016;
+
+  /* gusts */
+  gT-=dt;
+  if(gT<=0){gS=(Math.random()-0.5)*3.5;gT=2+Math.random()*8;}
+
+  drawScene(time,dt);
+  requestAnimationFrame(animate);
+}
+
+requestAnimationFrame(animate);
+window._blossomFps=function(){return fps;};
+})();
+</script>
+</body>
+</html>

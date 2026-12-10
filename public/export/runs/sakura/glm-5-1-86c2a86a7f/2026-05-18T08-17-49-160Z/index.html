@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sakura — Cherry Blossom Dream</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#1a0a1a}
+canvas{display:block;width:100%;height:100%}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H, CX, GROUND_Y, S;
+
+// Offscreen canvas for static tree (branches + blossoms)
+let treeCanvas, treeCtx, treeDirty = true;
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  CX = W / 2; GROUND_Y = H * 0.92;
+  S = Math.min(W * 0.8, H * 0.82) / 750;
+  // Rebuild offscreen tree canvas
+  treeCanvas = document.createElement('canvas');
+  treeCanvas.width = W * dpr; treeCanvas.height = H * dpr;
+  treeCtx = treeCanvas.getContext('2d');
+  treeCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  treeDirty = true;
+  rebuildTree();
+}
+window.addEventListener('resize', resize);
+
+let _seed = 42;
+function srand(s) { _seed = s; }
+function rand() { _seed = (_seed * 16807) % 2147483647; return (_seed - 1) / 2147483646; }
+
+// ── Background (drawn to tree canvas since it's also static) ──
+function drawSky(c) {
+  const g = c.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#f8e0f0'); g.addColorStop(0.3, '#f2d4ea');
+  g.addColorStop(0.65, '#e8c8e0'); g.addColorStop(1, '#d8b8d0');
+  c.fillStyle = g; c.fillRect(0, 0, W, H);
+}
+function drawSunlight(c) {
+  const g = c.createRadialGradient(W * 0.82, H * 0.06, 0, W * 0.82, H * 0.06, W * 0.55);
+  g.addColorStop(0, 'rgba(255,248,235,0.28)');
+  g.addColorStop(0.35, 'rgba(255,240,220,0.12)');
+  g.addColorStop(1, 'rgba(255,240,220,0)');
+  c.fillStyle = g; c.fillRect(0, 0, W, H);
+}
+function drawMountains(c) {
+  const layers = [
+    {y:H*0.72,h:H*0.12,c:'rgba(180,160,190,0.2)',p:5},
+    {y:H*0.76,h:H*0.1,c:'rgba(165,145,175,0.16)',p:4},
+    {y:H*0.80,h:H*0.08,c:'rgba(145,125,160,0.12)',p:6}
+  ];
+  for (const l of layers) {
+    c.beginPath(); c.moveTo(0, l.y + l.h);
+    const sw = W / l.p;
+    for (let i = 0; i <= l.p; i++) {
+      if (i === 0) c.lineTo(0, l.y);
+      c.lineTo(i * sw, l.y - l.h * (0.4 + 0.6 * Math.sin(i * 1.7 + 0.3)));
+      c.lineTo(i * sw + sw * 0.5, l.y + l.h * 0.3);
+    }
+    c.lineTo(W, l.y + l.h); c.closePath(); c.fillStyle = l.c; c.fill();
+  }
+  const mg = c.createLinearGradient(0, H * 0.65, 0, H * 0.88);
+  mg.addColorStop(0, 'rgba(220,200,220,0)');
+  mg.addColorStop(0.5, 'rgba(220,200,220,0.1)');
+  mg.addColorStop(1, 'rgba(220,200,220,0)');
+  c.fillStyle = mg; c.fillRect(0, H * 0.65, W, H * 0.23);
+}
+function drawGround(c) {
+  const g = c.createLinearGradient(0, GROUND_Y - H * 0.04, 0, H);
+  g.addColorStop(0, 'rgba(160,140,120,0)');
+  g.addColorStop(0.3, 'rgba(140,120,100,0.1)');
+  g.addColorStop(1, 'rgba(120,100,80,0.2)');
+  c.fillStyle = g; c.fillRect(0, GROUND_Y - H * 0.04, W, H - GROUND_Y + H * 0.04);
+}
+
+// ── Tree ──
+let branches = [];
+let blossomClusters = [];
+
+function rebuildTree() {
+  srand(42);
+  branches = []; blossomClusters = [];
+  addBranch(CX, GROUND_Y, -Math.PI / 2 + 0.02, 280 * S, 18 * S, 0, 7);
+  treeDirty = true;
+}
+
+function addBranch(x, y, angle, length, width, depth, maxDepth) {
+  if (depth >= maxDepth || length < 2 || width < 0.5) return;
+  const endX = x + Math.cos(angle) * length;
+  const endY = y + Math.sin(angle) * length;
+  const bend = (rand() - 0.5) * 0.28;
+  const cx1 = x + Math.cos(angle + bend) * length * 0.33;
+  const cy1 = y + Math.sin(angle + bend) * length * 0.33;
+  const cx2 = x + Math.cos(angle + bend * 0.5) * length * 0.66;
+  const cy2 = y + Math.sin(angle + bend * 0.5) * length * 0.66;
+  branches.push({x1:x, y1:y, cx1, cy1, cx2, cy2, x2:endX, y2:endY, width, depth});
+
+  if (depth >= maxDepth - 2) {
+    const numB = 4 + Math.floor(rand() * 8);
+    const sp = 16 * S + rand() * 12 * S;
+    for (let i = 0; i < numB; i++) {
+      blossomClusters.push({
+        x: endX + (rand() - 0.5) * sp * 2,
+        y: endY + (rand() - 0.5) * sp * 2,
+        r: (3 + rand() * 6) * S,
+        phase: rand() * Math.PI * 2
+      });
+    }
+  }
+
+  const numChildren = depth === 0 ? 4 : depth < 2 ? 3 + Math.floor(rand() * 2) : rand() > 0.3 ? 2 : 1;
+  const spread = 0.55 + depth * 0.05;
+  for (let i = 0; i < numChildren; i++) {
+    let ca = angle + (i - (numChildren - 1) / 2) * spread + (rand() - 0.5) * 0.22;
+    if (ca > -0.05) ca = -0.05 - rand() * 0.2;
+    if (ca < -Math.PI + 0.05) ca = -Math.PI + 0.05 + rand() * 0.2;
+    addBranch(endX, endY, ca, length * (0.62 + rand() * 0.15), width * (0.52 + rand() * 0.1), depth + 1, maxDepth);
+  }
+}
+
+// Render the static scene (bg + tree) to the offscreen canvas
+function renderStaticScene(time) {
+  const c = treeCtx;
+  c.clearRect(0, 0, W, H);
+  drawSky(c); drawSunlight(c); drawMountains(c); drawGround(c);
+
+  // Soft pink glow behind entire crown
+  const glowCXR = CX, glowCYR = GROUND_Y - 280 * S;
+  const glowRX = 250 * S, glowRY = 220 * S;
+  const glow = c.createRadialGradient(glowCXR, glowCYR, 0, glowCXR, glowCYR, Math.max(glowRX, glowRY));
+  glow.addColorStop(0, 'rgba(255,195,215,0.12)');
+  glow.addColorStop(0.6, 'rgba(255,190,210,0.04)');
+  glow.addColorStop(1, 'rgba(255,190,210,0)');
+  c.fillStyle = glow;
+  c.save(); c.translate(glowCXR, glowCYR); c.scale(1, glowRY / glowRX);
+  c.beginPath(); c.arc(0, 0, glowRX, 0, Math.PI * 2); c.fill();
+  c.restore();
+
+  // Branches
+  for (const b of branches) {
+    c.beginPath();
+    c.moveTo(b.x1, b.y1);
+    c.bezierCurveTo(b.cx1, b.cy1, b.cx2, b.cy2, b.x2, b.y2);
+    c.lineWidth = b.width;
+    c.lineCap = 'round';
+    const d = 25 + b.depth * 8;
+    c.strokeStyle = `rgb(${d},${Math.max(0,d-10)},${Math.max(0,d-16)})`;
+    c.stroke();
+  }
+  // Blossom clusters (static with subtle sway from time)
+  for (const bc of blossomClusters) {
+    drawBlossomCluster(bc.x, bc.y, bc.r, bc.phase, time || 0, c);
+  }
+}
+
+function drawBlossomCluster(x, y, r, phase, time, c) {
+  c = c || ctx;
+  const glow = c.createRadialGradient(x, y, 0, x, y, r * 2.5);
+  glow.addColorStop(0, 'rgba(255,182,200,0.22)');
+  glow.addColorStop(1, 'rgba(255,182,200,0)');
+  c.fillStyle = glow;
+  c.beginPath(); c.arc(x, y, r * 2.5, 0, Math.PI * 2); c.fill();
+
+  const sway = Math.sin(time * 0.0008 + phase) * 0.06;
+  for (let p = 0; p < 5; p++) {
+    const a = (p / 5) * Math.PI * 2 + phase + sway;
+    c.beginPath();
+    c.ellipse(x + Math.cos(a) * r * 0.45, y + Math.sin(a) * r * 0.45, r * 0.5, r * 0.32, a, 0, Math.PI * 2);
+    const pk = 190 + Math.floor(Math.sin(phase + p) * 40);
+    c.fillStyle = `rgba(255,${pk - 35},${pk},0.82)`;
+    c.fill();
+  }
+  c.beginPath(); c.arc(x, y, r * 0.14, 0, Math.PI * 2);
+  c.fillStyle = 'rgba(255,230,210,0.9)'; c.fill();
+}
+
+// ── Falling petals ──
+const MAX_PETALS = 2000;
+let petals = [];
+
+function spawnPetal() {
+  const crownW = 300 * S;
+  const crownTop = GROUND_Y - 500 * S;
+  const crownBot = GROUND_Y - 100 * S;
+  // Randomly spawn from tree area or already falling from above
+  const fromTree = Math.random() > 0.15;
+  const size = 1.5 + Math.random() * 5;
+  return {
+    x: fromTree ? CX + (Math.random() - 0.5) * crownW * 1.5 : Math.random() * W,
+    y: fromTree ? crownTop + Math.random() * (crownBot - crownTop) : -10 - Math.random() * 50,
+    vx: (Math.random() - 0.5) * 0.3,
+    vy: 0.15 + Math.random() * 0.6,
+    rotation: Math.random() * Math.PI * 2,
+    rotSpeed: (Math.random() - 0.5) * 0.05,
+    size,
+    wobblePhase: Math.random() * Math.PI * 2,
+    wobbleSpeed: 0.008 + Math.random() * 0.025,
+    wobbleAmp: 0.2 + Math.random() * 0.8,
+    opacity: 0.4 + Math.random() * 0.6,
+    pink: Math.random() > 0.25,
+    // Shape variety: 0=normal, 1=thin, 2=round
+    shape: Math.random() < 0.6 ? 0 : Math.random() < 0.5 ? 1 : 2,
+    // Depth layer: affects parallax with wind and brightness
+    depth: Math.random(),
+  };
+}
+
+// ── Wind ──
+let windGustTimer = 0, windGustStrength = 0, windGustTarget = 0;
+function updateWind(dt) {
+  windGustTimer -= dt;
+  if (windGustTimer <= 0) {
+    // Occasional strong gusts
+    if (Math.random() > 0.4) {
+      windGustTarget = (1 + Math.random() * 3) * (Math.random() > 0.5 ? 1 : -1);
+    } else {
+      windGustTarget = (Math.random() - 0.5) * 0.8; // gentle drift
+    }
+    windGustTimer = 1500 + Math.random() * 4000;
+  }
+  const lerp = 0.0015 * (dt / 16);
+  windGustStrength += (windGustTarget - windGustStrength) * lerp;
+}
+
+// ── Ground petals ──
+let groundPetals = [];
+const MAX_GROUND = 200;
+function addGroundPetal(x, y, size, pink) {
+  if (groundPetals.length >= MAX_GROUND) groundPetals.shift();
+  groundPetals.push({x, y, size: size * 0.65, rotation: Math.random() * Math.PI * 2, pink, opacity: 0.3 + Math.random() * 0.35,
+    shape: Math.random() < 0.6 ? 0 : Math.random() < 0.5 ? 1 : 2});
+}
+function drawGroundPetals() {
+  for (const gp of groundPetals) {
+    ctx.save(); ctx.translate(gp.x, gp.y); ctx.rotate(gp.rotation);
+    ctx.beginPath();
+    if (gp.shape === 0) ctx.ellipse(0, 0, gp.size, gp.size * 0.42, 0, 0, Math.PI * 2);
+    else if (gp.shape === 1) ctx.ellipse(0, 0, gp.size * 0.7, gp.size * 0.28, 0, 0, Math.PI * 2);
+    else ctx.ellipse(0, 0, gp.size * 0.5, gp.size * 0.5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = gp.pink ? `rgba(255,180,195,${gp.opacity})` : `rgba(255,240,245,${gp.opacity})`;
+    ctx.fill(); ctx.restore();
+  }
+}
+
+// ── Main loop ──
+let lastTime = 0, staticTime = 0;
+function animate(timestamp) {
+  if (!lastTime) lastTime = timestamp;
+  const dt = Math.min(timestamp - lastTime, 50);
+  lastTime = timestamp;
+
+  // Rebuild static scene periodically (for subtle blossom sway)
+  if (treeDirty || timestamp - staticTime > 120) {
+    renderStaticScene(timestamp);
+    treeDirty = false;
+    staticTime = timestamp;
+  }
+
+  // Draw cached static scene — explicit size to handle DPR correctly
+  ctx.drawImage(treeCanvas, 0, 0, W, H);
+
+  updateWind(dt);
+
+  // Spawn petals — more during gusts
+  const baseRate = 5;
+  const gustBonus = Math.abs(windGustStrength) * 3;
+  const rate = baseRate + gustBonus;
+  for (let i = 0; i < rate; i++) {
+    if (petals.length < MAX_PETALS) petals.push(spawnPetal());
+  }
+
+  // Update & draw falling petals
+  const f = dt / 16;
+  for (let i = petals.length - 1; i >= 0; i--) {
+    const p = petals[i];
+    p.wobblePhase += p.wobbleSpeed * f;
+    const depthFactor = 0.5 + p.depth * 0.5;
+    p.vx += (Math.sin(p.wobblePhase) * p.wobbleAmp * 0.01 + windGustStrength * 0.003 * depthFactor);
+    p.vy += 0.0018 * f;
+    p.vx *= 0.997; p.vy = Math.min(p.vy, 2 + p.depth);
+    p.x += p.vx * f; p.y += p.vy * f;
+    p.rotation += (p.rotSpeed + p.vx * 0.012) * f;
+
+    // Draw
+    const alpha = p.opacity * (0.7 + p.depth * 0.3);
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rotation);
+    ctx.beginPath();
+    if (p.shape === 0) ctx.ellipse(0, 0, p.size, p.size * 0.42, 0, 0, Math.PI * 2);
+    else if (p.shape === 1) ctx.ellipse(0, 0, p.size * 0.7, p.size * 0.28, 0, 0, Math.PI * 2);
+    else ctx.ellipse(0, 0, p.size * 0.5, p.size * 0.5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = p.pink ? `rgba(255,182,200,${alpha})` : `rgba(255,242,248,${alpha})`;
+    ctx.fill(); ctx.restore();
+
+    if (p.y > GROUND_Y - 2) {
+      addGroundPetal(p.x, GROUND_Y - 2, p.size, p.pink);
+      petals[i] = petals[petals.length - 1]; petals.pop();
+    } else if (p.x < -60 || p.x > W + 60 || p.y < -60) {
+      petals[i] = petals[petals.length - 1]; petals.pop();
+    }
+  }
+
+  drawGroundPetals();
+
+  // Very subtle ambient warmth pulse
+  const aa = 0.02 + Math.sin(timestamp * 0.0003) * 0.01;
+  ctx.fillStyle = `rgba(255,210,225,${aa})`; ctx.fillRect(0, 0, W, H);
+
+  requestAnimationFrame(animate);
+}
+
+resize(); requestAnimationFrame(animate);
+</script>
+</body>
+</html>

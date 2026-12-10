@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Snow Globe Village</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#0b1020}
+canvas{display:block;width:100%;height:100%}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas=document.getElementById('c');
+const ctx=canvas.getContext('2d');
+let W,H;
+function resize(){W=window.innerWidth;H=window.innerHeight;canvas.width=W*devicePixelRatio;canvas.height=H*devicePixelRatio;ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0)}
+resize();addEventListener('resize',resize);
+
+const bokeh=[];
+for(let i=0;i<40;i++){
+  bokeh.push({x:Math.random()*W,y:Math.random()*H,r:2+Math.random()*6,hue:Math.random()<0.5?30:Math.random()<0.5?200:45,drift:Math.random()*0.3+0.1,phase:Math.random()*Math.PI*2});
+}
+const SNOW=2200;
+const flakes=[];
+function resetFlake(f,init){
+  f.x=Math.random()*2-1;
+  f.y=init?Math.random()*2-1:-1.1;
+  f.z=Math.random();
+  f.r=0.5+Math.random()*1.8;
+  f.speed=0.0003+Math.random()*0.0012;
+  f.angle=Math.random()*Math.PI*2;
+  f.depthLayer=Math.random();
+}
+for(let i=0;i<SNOW;i++){const f={};resetFlake(f,true);flakes.push(f)}
+
+let t=0;
+function frame(now){
+  t=now*0.001;
+  ctx.fillStyle='#0b1020';
+  ctx.fillRect(0,0,W,H);
+
+  for(const b of bokeh){
+    const yy=(b.y+Math.sin(t*b.drift+b.phase)*20)%H;
+    const xx=b.x+Math.cos(t*b.drift*0.7+b.phase)*15;
+    const grad=ctx.createRadialGradient(xx,yy,0,xx,yy,b.r*4);
+    const hue=b.hue;
+    grad.addColorStop(0,`hsla(${hue},80%,70%,0.6)`);
+    grad.addColorStop(1,`hsla(${hue},80%,70%,0)`);
+    ctx.fillStyle=grad;
+    ctx.fillRect(xx-b.r*4,yy-b.r*4,b.r*8,b.r*8);
+  }
+
+  const cx=W/2,cy=H/2;
+  const radius=Math.min(W,H)*0.38;
+
+  const sky=ctx.createRadialGradient(cx,cy-radius*0.3,0,cx,cy,radius);
+  sky.addColorStop(0,'#8fb6d9');
+  sky.addColorStop(0.6,'#4a6fa5');
+  sky.addColorStop(1,'#1f3a6b');
+  ctx.fillStyle=sky;
+  ctx.beginPath();
+  ctx.arc(cx,cy,radius,0,Math.PI*2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx,cy,radius-4,0,Math.PI*2);
+  ctx.clip();
+
+  ctx.fillStyle='#e8f0fa';
+  ctx.beginPath();
+  ctx.ellipse(cx,cy+radius*0.55,radius*0.95,radius*0.35,0,0,Math.PI*2);
+  ctx.fill();
+  ctx.fillStyle='#d0e2f3';
+  ctx.beginPath();
+  ctx.ellipse(cx-radius*0.3,cy+radius*0.45,radius*0.45,radius*0.22,0,0,Math.PI*2);
+  ctx.fill();
+  ctx.fillStyle='#f2f7fd';
+  ctx.beginPath();
+  ctx.ellipse(cx+radius*0.25,cy+radius*0.5,radius*0.4,radius*0.18,0,0,Math.PI*2);
+  ctx.fill();
+
+  function house(hx,hy,scale,color){
+    const s=scale;
+    ctx.fillStyle=color;
+    ctx.fillRect(hx-s*0.6,hy-s*0.5,s*1.2,s*0.9);
+    ctx.fillStyle='#8b3a2a';
+    ctx.beginPath();
+    ctx.moveTo(hx-s*0.7,hy-s*0.5);
+    ctx.lineTo(hx,hy-s*1.0);
+    ctx.lineTo(hx+s*0.7,hy-s*0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle='#fff';
+    ctx.beginPath();
+    ctx.moveTo(hx-s*0.7,hy-s*0.5);
+    ctx.lineTo(hx,hy-s*1.0);
+    ctx.lineTo(hx+s*0.7,hy-s*0.5);
+    ctx.quadraticCurveTo(hx,hy-s*0.45,hx-s*0.7,hy-s*0.5);
+    ctx.fill();
+    ctx.fillStyle='#ffd27a';
+    for(let w=0;w<2;w++){
+      const wx=hx-s*0.35+w*s*0.5;
+      const wy=hy-s*0.25;
+      ctx.fillRect(wx,wy,s*0.2,s*0.2);
+      const g=ctx.createRadialGradient(wx+s*0.1,wy+s*0.1,0,wx+s*0.1,wy+s*0.1,s*0.35);
+      g.addColorStop(0,'rgba(255,200,120,0.6)');
+      g.addColorStop(1,'rgba(255,200,120,0)');
+      ctx.fillStyle=g;
+      ctx.fillRect(wx-s*0.15,wy-s*0.15,s*0.5,s*0.5);
+      ctx.fillStyle='#ffd27a';
+    }
+  }
+  const hs=[
+    {x:cx-radius*0.45,y:cy+radius*0.35,s:radius*0.18,c:'#c44a3a'},
+    {x:cx-radius*0.05,y:cy+radius*0.42,s:radius*0.22,c:'#d87a4a'},
+    {x:cx+radius*0.3,y:cy+radius*0.32,s:radius*0.16,c:'#b04030'},
+    {x:cx+radius*0.0,y:cy+radius*0.55,s:radius*0.14,c:'#e0a060'}
+  ];
+  for(const h of hs) house(h.x,h.y,h.s,h.c);
+
+  function tree(tx,ty,s){
+    ctx.fillStyle='#4a2a15';
+    ctx.fillRect(tx-s*0.08,ty,s*0.16,s*0.35);
+    for(let i=0;i<3;i++){
+      ctx.fillStyle=i===0?'#1f5a36':'#2a7046';
+      const y=ty-s*0.15*i;
+      const w=s*(0.7-i*0.15);
+      ctx.beginPath();
+      ctx.moveTo(tx, y-s*0.55);
+      ctx.lineTo(tx-w/2, y);
+      ctx.lineTo(tx+w/2, y);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillStyle='#fff';
+    for(let i=0;i<3;i++){
+      const y=ty-s*0.15*i-s*0.45;
+      ctx.beginPath();ctx.arc(tx,y,s*0.05,0,Math.PI*2);ctx.fill();
+    }
+  }
+  const trees=[
+    {x:cx-radius*0.6,y:cy+radius*0.3,s:radius*0.2},
+    {x:cx-radius*0.25,y:cy+radius*0.28,s:radius*0.14},
+    {x:cx+radius*0.5,y:cy+radius*0.33,s:radius*0.18},
+    {x:cx+radius*0.15,y:cy+radius*0.5,s:radius*0.12},
+    {x:cx-radius*0.7,y:cy+radius*0.45,s:radius*0.13},
+  ];
+  for(const tr of trees) tree(tr.x,tr.y,tr.s);
+
+  for(const f of flakes){
+    f.angle += (0.4 + f.depthLayer*0.6)*0.01 + (1-f.z)*0.005;
+    const rad = Math.sqrt(f.x*f.x+f.y*f.y);
+    if(rad>0.98){f.x*=0.9;f.y*=0.9}
+    f.x += Math.cos(f.angle+f.depthLayer*6)*f.speed*60*0.05 + Math.sin(t*0.5+f.depthLayer)*0.0004;
+    f.y += Math.sin(f.angle+f.depthLayer*6)*f.speed*60*0.05 + 0.0005 + (1-f.z)*0.0003;
+    f.y += f.speed*0.5;
+    if(f.y>1.05 || f.x>1.2 || f.x<-1.2){resetFlake(f,false); f.y=-1.1; f.x=Math.random()*2-1}
+    const px=cx+f.x*radius*0.92;
+    const py=cy+f.y*radius*0.92;
+    if((px-cx)**2+(py-cy)**2 > (radius-2)**2) continue;
+    const alpha=0.4+ (1-f.z)*0.5;
+    const r=f.r*(0.6+f.z*0.8);
+    ctx.fillStyle=`rgba(255,255,255,${alpha})`;
+    ctx.beginPath();ctx.arc(px,py,r,0,Math.PI*2);ctx.fill();
+  }
+
+  ctx.restore();
+
+  ctx.strokeStyle='rgba(255,255,255,0.35)';
+  ctx.lineWidth=3;
+  ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2);ctx.stroke();
+  const spec=ctx.createRadialGradient(cx-radius*0.35,cy-radius*0.4,0,cx-radius*0.35,cy-radius*0.4,radius*0.5);
+  spec.addColorStop(0,'rgba(255,255,255,0.55)');
+  spec.addColorStop(0.4,'rgba(255,255,255,0.12)');
+  spec.addColorStop(1,'rgba(255,255,255,0)');
+  ctx.fillStyle=spec;
+  ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle='rgba(255,255,255,0.25)';
+  ctx.lineWidth=2;
+  ctx.beginPath();
+  ctx.ellipse(cx,cy-radius*0.5,radius*0.55,radius*0.12,-0.3,0,Math.PI*2);
+  ctx.stroke();
+  const base=ctx.createLinearGradient(cx,cy+radius,cx,cy+radius*1.25);
+  base.addColorStop(0,'#8a6a4a');
+  base.addColorStop(1,'#4a3220');
+  ctx.fillStyle=base;
+  ctx.beginPath();
+  ctx.ellipse(cx,cy+radius*1.05,radius*0.75,radius*0.18,0,0,Math.PI*2);
+  ctx.fill();
+  ctx.fillStyle='#6b4a30';
+  ctx.fillRect(cx-radius*0.75,cy+radius,radius*1.5,radius*0.12);
+
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

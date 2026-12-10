@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sunset Ocean Study</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #1a1030;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+  }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<script>
+(function () {
+  "use strict";
+
+  const canvas = document.getElementById("scene");
+  const ctx = canvas.getContext("2d");
+
+  let W = 0, H = 0, DPR = 1;
+
+  const reduceMotion = window.matchMedia &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.max(1, Math.floor(window.innerWidth * DPR));
+    H = Math.max(1, Math.floor(window.innerHeight * DPR));
+    canvas.width = W;
+    canvas.height = H;
+    canvas.style.width = window.innerWidth + "px";
+    canvas.style.height = window.innerHeight + "px";
+  }
+
+  window.addEventListener("resize", resize, { passive: true });
+  resize();
+
+  // ---------------------------------------------------------------------------
+  // Helpers
+  // ---------------------------------------------------------------------------
+
+  // Deterministic pseudo-random, seeded, loops cleanly.
+  function rand(seed) {
+    const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+    return x - Math.floor(x);
+  }
+
+  // Smooth 0..1 periodic noise via sum of sines (loops if frequencies are integer multiples of base).
+  function waveY(t, depth, seed) {
+    // depth 0 = far (small amplitude), 1 = near (large)
+    const a = 1 + depth;
+    return (
+      Math.sin(t * 1.0 + seed * 6.28) * 0.55 +
+      Math.sin(t * 2.3 + seed * 12.6) * 0.28 +
+      Math.sin(t * 4.1 + seed * 19.3) * 0.17
+    ) * a;
+  }
+
+  function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+
+  // Color helpers
+  function mix(c1, c2, t) {
+    return [
+      Math.round(lerp(c1[0], c2[0], t)),
+      Math.round(lerp(c1[1], c2[1], t)),
+      Math.round(lerp(c1[2], c2[2], t)),
+    ];
+  }
+  function rgba(c, a) { return "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + a + ")"; }
+
+  // Palette
+  const LAVENDER_DEEP = [52, 34, 84];      // upper sky / near night
+  const LAVENDER_MID  = [108, 76, 140];    // mid sky
+  const CORAL         = [255, 128, 112];   // near horizon coral
+  const PEACH         = [255, 176, 122];   // near sun peach
+  const AMBER         = [255, 196, 88];    // sun band amber
+  const CREAM         = [255, 232, 184];   // sun core
+
+  const SEA_FAR       = [78, 58, 108];     // dark lavender near horizon
+  const SEA_MID       = [168, 92, 118];    // coral-tinged
+  const SEA_NEAR      = [232, 128, 92];    // warm amber coral
+  const SEA_HILITE    = [255, 226, 156];   // shimmer highlight
+
+  const CLOUD_GLOW    = [255, 208, 156];
+  const CLOUD_SHADE   = [122, 86, 148];
+
+  // ---------------------------------------------------------------------------
+  // Precomputed scene geometry (recomputed on resize)
+  // ---------------------------------------------------------------------------
+
+  let horizonY = 0;          // absolute px y of horizon
+  let sunCX = 0, sunCY = 0, sunR = 0;
+  let lightConeHalf = 0;
+
+  // Waves: layered rows, each is a polygon fill down to the bottom
+  const WAVE_LAYERS = 7;
+  let waves = []; // [{y, seed, amp, speed, colorTop, colorBottom}]
+
+  // Clouds: stretched puffs near horizon
+  const CLOUD_COUNT = 7;
+  let clouds = []; // [{cx, cy, w, h, seed, speed}]
+
+  // Shimmer path: horizontal slices along the sun's reflection column
+  const SLICES = 40;
+  let slices = []; // [{seed}]
+
+  // Offscreen buffer for the shimmer (prevents additive blowout from 'lighter')
+  const shimmerCv = document.createElement("canvas");
+  const shimmerCtx = shimmerCv.getContext("2d");
+
+  function buildScene() {
+    horizonY = Math.round(H * 0.42); // slightly below vertical center for "low above water"
+    sunCX = Math.round(W * 0.5);
+    sunR = Math.round(Math.min(W, H) * 0.085);
+    sunCY = Math.round(horizonY + sunR * 0.55); // partially below horizon
+
+    // Resize shimmer buffer to match
+    if (shimmerCv.width !== W || shimmerCv.height !== H) {
+      shimmerCv.width = W;
+      shimmerCv.height = H;
+    }
+
+    // Shimmer path widens toward viewer
+    lightConeHalf = sunR * 0.35; // half-width at horizon
+
+    waves = [];
+    for (let i = 0; i < WAVE_LAYERS; i++) {
+      const t = i / (WAVE_LAYERS - 1);            // 0 far -> 1 near
+      const y = horizonY + (H - horizonY) * Math.pow(t, 1.6);
+      waves.push({
+        y: y,
+        t: t,
+        seed: rand(i * 3.13 + 1.7),
+        amp: 2 + Math.pow(t, 1.4) * (H * 0.012),
+        speed: 0.35 + (1 - t) * 0.9,              // far waves move slower visually? Actually near should move faster
+      });
+    }
+    // near waves move faster: invert
+    for (let i = 0; i < WAVE_LAYERS; i++) {
+      waves[i].speed = 0.25 + waves[i].t * 1.15;
+    }
+
+    clouds = [];
+    for (let i = 0; i < CLOUD_COUNT; i++) {
+      const band = rand(i * 7.7);
+      clouds.push({
+        cx: rand(i * 13.3) * W,
+        cy: horizonY - (H * 0.03) - band * (H * 0.11),
+        w: (0.18 + rand(i * 5.9) * 0.3) * W,
+        h: (0.018 + rand(i * 9.4) * 0.022) * H,
+        seed: rand(i * 3.7),
+        speed: 0.004 + rand(i * 8.2) * 0.01,
+        alpha: 0.25 + rand(i * 4.4) * 0.5,
+      });
+    }
+
+    slices = [];
+    for (let i = 0; i < SLICES; i++) {
+      slices.push({ seed: rand(i * 17.7 + 2.2) });
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Drawing
+  // ---------------------------------------------------------------------------
+
+  function drawSky() {
+    const g = ctx.createLinearGradient(0, 0, 0, horizonY);
+    g.addColorStop(0.00, rgba(LAVENDER_DEEP, 1));
+    g.addColorStop(0.42, rgba(mix(LAVENDER_DEEP, LAVENDER_MID, 0.7), 1));
+    g.addColorStop(0.72, rgba(mix(LAVENDER_MID, CORAL, 0.75), 1));
+    g.addColorStop(0.92, rgba(mix(CORAL, PEACH, 0.7), 1));
+    g.addColorStop(1.00, rgba(PEACH, 1));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, horizonY + 2);
+
+    // Sun glow wash in the sky (radial, warm)
+    const glowR = sunR * 5.2;
+    const gg = ctx.createRadialGradient(sunCX, sunCY - sunR * 0.5, sunR * 0.2, sunCX, sunCY - sunR * 0.5, glowR);
+    gg.addColorStop(0, rgba(CREAM, 0.95));
+    gg.addColorStop(0.25, rgba(AMBER, 0.75));
+    gg.addColorStop(0.6, rgba(PEACH, 0.35));
+    gg.addColorStop(1, rgba(CORAL, 0));
+    ctx.fillStyle = gg;
+    ctx.fillRect(0, 0, W, horizonY + 2);
+  }
+
+  function drawSun() {
+    // Disk (drawn full; horizon clip happens via paint order: sea covers below horizon)
+    const g = ctx.createRadialGradient(
+      sunCX - sunR * 0.2, sunCY - sunR * 0.4, sunR * 0.1,
+      sunCX, sunCY, sunR
+    );
+    g.addColorStop(0, rgba([255, 248, 224], 1));
+    g.addColorStop(0.55, rgba(CREAM, 1));
+    g.addColorStop(0.85, rgba(AMBER, 1));
+    g.addColorStop(1, rgba([255, 168, 96], 1));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(sunCX, sunCY, sunR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawClouds(time) {
+    ctx.save();
+    ctx.globalCompositeOperation = "source-over";
+    for (let i = 0; i < clouds.length; i++) {
+      const c = clouds[i];
+      // drift slowly, wrap
+      let cx = c.cx + time * c.speed * W * 0.05;
+      const span = c.w + W;
+      cx = ((cx % span) + span) % span - c.w * 0.5;
+
+      const breathe = reduceMotion ? 1 : (1 + 0.06 * Math.sin(time * 0.25 + c.seed * 6.28));
+      const w = c.w * breathe;
+      const h = c.h;
+
+      // Glowing stretched puff: layered ellipse with glow core
+      const glow = ctx.createRadialGradient(cx, c.cy, 0, cx, c.cy, w * 0.62);
+      const core = mix(CLOUD_SHADE, CLOUD_GLOW, 0.85);
+      glow.addColorStop(0, rgba(core, c.alpha));
+      glow.addColorStop(0.55, rgba(mix(CLOUD_GLOW, CORAL, 0.5), c.alpha * 0.7));
+      glow.addColorStop(1, rgba(CORAL, 0));
+      ctx.fillStyle = glow;
+      ctx.save();
+      ctx.translate(cx, c.cy);
+      ctx.scale(1, h / (w * 0.62)); // stretch vertically small -> horizontal bands
+      ctx.beginPath();
+      ctx.arc(0, 0, w * 0.62, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function drawSeaBase() {
+    const g = ctx.createLinearGradient(0, horizonY, 0, H);
+    g.addColorStop(0, rgba(mix(SHADE_HOT, SEA_FAR, 0.35), 1));
+    g.addColorStop(0.18, rgba(SEA_FAR, 1));
+    g.addColorStop(0.55, rgba(SEA_MID, 1));
+    g.addColorStop(0.85, rgba(SEA_NEAR, 1));
+    g.addColorStop(1, rgba(mix(SEA_NEAR, [245, 150, 80], 0.35), 1));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, horizonY, W, H - horizonY);
+  }
+  // A hot amber band right at the horizon line (where sky meets sea)
+  const SHADE_HOT = [255, 190, 120];
+
+  function drawWaves(time) {
+    // Draw far to near. Each layer is a band filled with a color + a wavy top edge.
+    for (let i = 0; i < waves.length; i++) {
+      const wv = waves[i];
+      const topY = wv.y;
+      const phase = time * wv.speed + wv.seed * 6.28;
+      const bottomY = (i < waves.length - 1) ? waves[i + 1].y : H + 50;
+
+      // Color of this band by depth
+      const col = i < 3
+        ? mix(SHADE_HOT, SEA_FAR, 0.45 + wv.t)
+        : mix(SHADE_HOT, SEA_MID, clamp01(wv.t * 0.85));
+      const deep = mix(col, [30, 20, 50], wv.t * 0.15);
+
+      const g = ctx.createLinearGradient(0, topY, 0, bottomY);
+      g.addColorStop(0, rgba(mix(col, AMBER, 0.25), 1));
+      g.addColorStop(0.35, rgba(col, 1));
+      g.addColorStop(1, rgba(deep, 1));
+      ctx.fillStyle = g;
+
+      ctx.beginPath();
+      ctx.moveTo(0, H);
+      // Wave crest sampled across width
+      const step = Math.max(6, W / 240);
+      for (let x = 0; x <= W + step; x += step) {
+        const u = x / W;
+        const y = topY + waveY(phase + u * 5.1, wv.t, wv.seed) * wv.amp
+          + Math.sin(u * 3.1 + wv.seed * 9.0 + phase * 0.5) * wv.amp * 0.35;
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(W, H);
+      ctx.closePath();
+      ctx.fill();
+
+      // Crest highlight: thin bright line tracing the top edge, brighter near the light path
+      ctx.beginPath();
+      for (let x = 0; x <= W + step; x += step) {
+        const u = x / W;
+        const y = topY + waveY(phase + u * 5.1, wv.t, wv.seed) * wv.amp
+          + Math.sin(u * 3.1 + wv.seed * 9.0 + phase * 0.5) * wv.amp * 0.35;
+        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      const distToSun = Math.abs(sunCX - W * 0.5); // symmetric — highlight strongest centered
+      const crestA = 0.10 + 0.30 * (1 - wv.t * 0.55);
+      ctx.strokeStyle = rgba(SEA_HILITE, crestA);
+      ctx.lineWidth = Math.max(1, H * 0.0016);
+      ctx.stroke();
+    }
+  }
+
+  function drawShimmer(time) {
+    // Render the whole reflection into an offscreen buffer with NORMAL compositing
+    // (no additive stacking), then composite it onto the scene ONCE with 'lighter'.
+    // This keeps total brightness capped and the path a continuous soft mirror.
+    const c = shimmerCtx;
+    c.globalCompositeOperation = "source-over";
+    c.clearRect(0, 0, W, H);
+
+    const colTop = horizonY;
+    const colBot = H + 10;
+    const halfTop = lightConeHalf * 1.2;
+    const halfBot = sunR * 3.0;
+
+    // 1) Continuous column with soft horizontal falloff (normal composite, no blowout)
+    const hg = c.createLinearGradient(sunCX - halfBot, 0, sunCX + halfBot, 0);
+    hg.addColorStop(0, "rgba(0,0,0,0)");
+    hg.addColorStop(0.25, rgba([255, 234, 192], 0.55));
+    hg.addColorStop(0.5, rgba([255, 246, 222], 0.95));
+    hg.addColorStop(0.75, rgba([255, 234, 192], 0.55));
+    hg.addColorStop(1, "rgba(0,0,0,0)");
+    c.fillStyle = hg;
+    c.beginPath();
+    c.moveTo(sunCX - halfTop, colTop);
+    c.lineTo(sunCX + halfTop, colTop);
+    c.lineTo(sunCX + halfBot, colBot);
+    c.lineTo(sunCX - halfBot, colBot);
+    c.closePath();
+    c.fill();
+
+    // 2) Vertically dissolve the column: hot at horizon, faint in the foreground
+    c.globalCompositeOperation = "destination-in";
+    const vg = c.createLinearGradient(0, colTop, 0, colBot);
+    vg.addColorStop(0, "rgba(255,255,255,1)");
+    vg.addColorStop(0.45, "rgba(255,255,255,0.6)");
+    vg.addColorStop(1, "rgba(255,255,255,0.18)");
+    c.fillStyle = vg;
+    c.fillRect(0, 0, W, H);
+
+    // 3) Sparkle slices: small lateral-drifted glints that keep the path alive
+    c.globalCompositeOperation = "source-over";
+    for (let i = 0; i < SLICES; i++) {
+      const s = i / (SLICES - 1);                 // 0 horizon -> 1 foreground
+      const y = colTop + s * (colBot - colTop);
+      const sliceH = Math.max(1.5, (H - horizonY) / SLICES * 2.4);
+      const wobble = 1 + (reduceMotion ? 0 : 0.18 * Math.sin(time * 2.2 + slices[i].seed * 12.9));
+      const drift = reduceMotion ? 0 : Math.sin(time * 1.7 + slices[i].seed * 9.1) * halfBot * 0.18 * s;
+      const half = lerp(halfTop, halfBot, s) * wobble * 0.85;
+
+      const flick = 0.5 + 0.5 * (reduceMotion ? 0.5 : 0.5 + 0.5 * Math.sin(time * 3.1 + slices[i].seed * 21.7));
+      const base = (1 - s * 0.6) * flick;
+
+      const cg = c.createLinearGradient(sunCX - half + drift, y, sunCX + half + drift, y);
+      cg.addColorStop(0, rgba(AMBER, 0));
+      cg.addColorStop(0.4, rgba(CREAM, base * 0.35));
+      cg.addColorStop(0.5, rgba([255, 250, 230], base * 0.7));
+      cg.addColorStop(0.6, rgba(CREAM, base * 0.35));
+      cg.addColorStop(1, rgba(AMBER, 0));
+      c.fillStyle = cg;
+      c.fillRect(sunCX - half + drift, y - sliceH * 0.5, half * 2, sliceH);
+    }
+
+    // 4) Composite the buffer onto the scene ONCE (single additive pass, capped)
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.drawImage(shimmerCv, 0, 0);
+    ctx.restore();
+  }
+
+  function drawHorizonLine() {
+    // Crisp bright line where sky meets sea, brightest at the sun
+    const g = ctx.createLinearGradient(0, 0, W, 0);
+    g.addColorStop(0, rgba([255, 170, 120], 0.35));
+    g.addColorStop(0.5, rgba([255, 236, 190], 0.9));
+    g.addColorStop(1, rgba([255, 170, 120], 0.35));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, horizonY - 1, W, 2);
+  }
+
+  function drawVignette() {
+    // Soft edge vignette to focus the eye on the sun path
+    const g = ctx.createRadialGradient(
+      W * 0.5, H * 0.55, Math.min(W, H) * 0.35,
+      W * 0.5, H * 0.55, Math.max(W, H) * 0.75
+    );
+    g.addColorStop(0, "rgba(0,0,0,0)");
+    g.addColorStop(1, "rgba(18,10,36,0.34)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Main loop
+  // ---------------------------------------------------------------------------
+
+  let start = performance.now();
+  let last = start;
+
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    const time = reduceMotion ? 0 : (now - start) / 1000;
+
+    buildScene(); // cheap enough at this scale; keeps resize behavior correct
+
+    ctx.clearRect(0, 0, W, H);
+    drawSky();
+    drawClouds(time);
+    drawSun();
+    drawSeaBase();          // covers the lower half of the sun disk -> sun sits on horizon
+    drawHorizonLine();
+    drawWaves(time);
+    drawShimmer(time);
+    drawVignette();
+
+    requestAnimationFrame(frame);
+  }
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Solar System Animation</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #050505;
+        }
+        canvas {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="solarCanvas"></canvas>
+    <script>
+        const canvas = document.getElementById('solarCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height, centerX, centerY;
+        let scale = 1;
+
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+            centerX = width / 2;
+            centerY = height / 2;
+            
+            // Adjust scale to fit everything
+            // Neptune is furthest. Let's say its orbit radius is 90% of min(width, height)/2
+            const maxOrbitRadius = Math.min(width, height) * 0.45;
+            // Neptune distance in relative units (arbitrary for visual clarity but ordered)
+            // Using a logarithmic-ish scale so inner planets aren't too close to sun
+            // and outer planets aren't too far.
+            // Real distances: 0.39, 0.72, 1, 1.52, 5.2, 9.5, 19.2, 30.1 (AU)
+            // Let's use: 50, 80, 110, 150, 220, 300, 380, 450 (px) - adjusted by scale
+            scale = maxOrbitRadius / 450;
+        }
+
+        window.addEventListener('resize', resize);
+        resize();
+
+        const planets = [
+            { name: 'Mercury', color: '#A5A5A5', distance: 50, radius: 4, speed: 0.047, angle: Math.random() * Math.PI * 2 },
+            { name: 'Venus', color: '#E3BB76', distance: 80, radius: 9, speed: 0.035, angle: Math.random() * Math.PI * 2 },
+            { name: 'Earth', color: '#2271B3', distance: 110, radius: 10, speed: 0.029, angle: Math.random() * Math.PI * 2 },
+            { name: 'Mars', color: '#E27B58', distance: 150, radius: 6, speed: 0.024, angle: Math.random() * Math.PI * 2 },
+            { name: 'Jupiter', color: '#D39C7E', distance: 220, radius: 22, speed: 0.013, angle: Math.random() * Math.PI * 2 },
+            { name: 'Saturn', color: '#C5AB6E', distance: 290, radius: 18, speed: 0.009, angle: Math.random() * Math.PI * 2, hasRings: true },
+            { name: 'Uranus', color: '#B5E3E3', distance: 350, radius: 12, speed: 0.006, angle: Math.random() * Math.PI * 2 },
+            { name: 'Neptune', color: '#3E5B99', distance: 410, radius: 11, speed: 0.005, angle: Math.random() * Math.PI * 2 }
+        ];
+
+        function drawSun() {
+            const gradient = ctx.createRadialGradient(centerX, centerY, 10, centerX, centerY, 40);
+            gradient.addColorStop(0, '#FFF5F2');
+            gradient.addColorStop(0.2, '#FFD200');
+            gradient.addColorStop(0.5, '#F7941E');
+            gradient.addColorStop(1, 'transparent');
+
+            ctx.fillStyle = gradient;
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, 40, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Core
+            ctx.fillStyle = '#FFCC00';
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, 25, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function draw() {
+            ctx.fillStyle = '#050505';
+            ctx.fillRect(0, 0, width, height);
+
+            // Draw Stars (Static random points for performance, though could be pre-generated)
+            ctx.fillStyle = 'white';
+            // In a real app, we'd pre-render stars to a buffer for performance
+            // For a simple demo, we'll just draw them once or skip them to keep this simple.
+            // Let's just draw a few static ones if they don't cover the whole screen.
+            
+            drawSun();
+
+            // Draw Orbits first (so they are behind planets)
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+            ctx.lineWidth = 1;
+            planets.forEach(p => {
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, p.distance * scale, 0, Math.PI * 2);
+                ctx.stroke();
+            });
+
+            // Draw Planets
+            planets.forEach(p => {
+                p.angle += p.speed * 0.5; // Adjust speed for visual appeal
+                
+                const x = centerX + Math.cos(p.angle) * p.distance * scale;
+                const y = centerY + Math.sin(p.angle) * p.distance * scale;
+                const r = p.radius * scale;
+
+                // Draw Planet
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(x, y, r, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Draw Saturn's Rings
+                if (p.hasRings) {
+                    ctx.strokeStyle = 'rgba(197, 171, 110, 0.5)';
+                    ctx.lineWidth = 4 * scale;
+                    ctx.beginPath();
+                    ctx.ellipse(x, y, r * 2.2, r * 0.8, p.angle + Math.PI / 4, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+
+                // Subtle glow on planet edges
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = p.color;
+                ctx.stroke();
+                ctx.shadowBlur = 0;
+            });
+
+            requestAnimationFrame(draw);
+        }
+
+        // Add some static stars once
+        function drawStars() {
+            // To avoid drawing thousands every frame, we could use an offscreen canvas
+            // but let's just draw some initial noise if we were doing a static background.
+            // For this animation, we'll just focus on the solar system.
+        }
+
+        // Initial Stars Background
+        function renderStaticStars() {
+            // We'll draw stars on a background once or just fill with dark color.
+            // Let's just stick to the current draw loop for simplicity.
+        }
+
+        // Let's actually add stars properly to the draw loop or as a background
+        // A simple way is to draw them once to an offscreen canvas.
+        const starCanvas = document.createElement('canvas');
+        const starCtx = starCanvas.getContext('2d');
+        starCanvas.width = width;
+        starCanvas.height = height;
+        starCtx.fillStyle = 'white';
+        for (let i = 0; i < 400; i++) {
+            starCtx.beginPath();
+            starCtx.arc(Math.random() * width, Math.random() * height, Math.random() * 1.5, 0, Math.PI * 2);
+            starCtx.fill();
+        }
+
+        function drawWithStars() {
+            ctx.drawImage(starCanvas, 0, 0);
+            drawSun();
+            
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+            ctx.lineWidth = 1;
+            planets.forEach(p => {
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, p.distance * scale, 0, Math.PI * 2);
+                ctx.stroke();
+            });
+
+            planets.forEach(p => {
+                p.angle += p.speed * 0.5;
+                const x = centerX + Math.cos(p.angle) * p.distance * scale;
+                const y = centerY + Math.sin(p.angle) * p.distance * scale;
+                const r = p.radius * scale;
+
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(x, y, r, 0, Math.PI * 2);
+                ctx.fill();
+
+                if (p.hasRings) {
+                    ctx.strokeStyle = 'rgba(197, 171, 110, 0.5)';
+                    ctx.lineWidth = 4 * scale;
+                    ctx.beginPath();
+                    ctx.ellipse(x, y, r * 2.2, r * 0.8, p.angle + Math.PI / 4, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+            });
+            requestAnimationFrame(drawWithStars);
+        }
+
+        // Re-initialize resize for star canvas
+        window.addEventListener('resize', () => {
+            resize();
+            // Re-render stars
+            starCanvas.width = width;
+            starCanvas.height = height;
+            starCtx.fillStyle = 'white';
+            for (let i = 0; i < 400; i++) {
+                starCtx.beginPath();
+                starCtx.arc(Math.random() * width, Math.random() * height, Math.random() * 1.5, 0, Math.PI * 2);
+                starCtx.fill();
+            }
+        });
+
+        drawWithStars();
+    </script>
+</body>
+</html>

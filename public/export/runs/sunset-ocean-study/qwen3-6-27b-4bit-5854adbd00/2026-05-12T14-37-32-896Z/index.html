@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ocean Sunset</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+// ─── CONFIG ───
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H, horizonY, sunX, sunY, sunR;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  horizonY = H * 0.42;
+  sunX = W * 0.5;
+  sunR = Math.min(W, H) * 0.08;
+  sunY = horizonY + sunR * 0.55;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ─── PALETTE ───
+const palette = {
+  deepBlue:    '#0d1b2a',
+  indigo:      '#1b2a4a',
+  lavender:    '#6b5b8a',
+  rose:        '#c47a7a',
+  coral:       '#e8835a',
+  peach:       '#f4b88a',
+  amber:       '#f0a030',
+  golden:      '#f5c040',
+  warmWhite:   '#fff0d0',
+};
+
+// ─── DRAW SKY ───
+function drawSky(t) {
+  const g = ctx.createLinearGradient(0, 0, 0, horizonY);
+  g.addColorStop(0,    '#0a1628');
+  g.addColorStop(0.15, '#132044');
+  g.addColorStop(0.3,  '#3a2e5c');
+  g.addColorStop(0.42, '#6b4e6a');
+  g.addColorStop(0.52, '#a05a5e');
+  g.addColorStop(0.62, '#d47a5a');
+  g.addColorStop(0.72, '#e89060');
+  g.addColorStop(0.82, '#f0a86a');
+  g.addColorStop(0.92, '#f4bc8a');
+  g.addColorStop(1.0,  '#f0b060');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, horizonY + 2);
+}
+
+// ─── DRAW SUN ───
+function drawSun(t) {
+  // Ambient glow in sky - large, soft
+  for (let i = 5; i >= 0; i--) {
+    const r = sunR * (3 + i * 1.5);
+    const pulse = Math.sin(t * 0.3) * 0.01;
+    const alpha = 0.04 + (5 - i) * 0.03 + pulse;
+    const grad = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, r);
+    grad.addColorStop(0, `rgba(255,220,140,${alpha})`);
+    grad.addColorStop(0.3, `rgba(255,190,100,${alpha * 0.6})`);
+    grad.addColorStop(0.7, `rgba(240,140,60,${alpha * 0.2})`);
+    grad.addColorStop(1, 'rgba(200,100,50,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Sun disk - clipped to show ~1/3 above horizon
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, W, horizonY + 2);
+  ctx.clip();
+
+  const grad = ctx.createRadialGradient(sunX, sunY - sunR * 0.3, 0, sunX, sunY, sunR * 1.1);
+  grad.addColorStop(0, '#fff8e0');
+  grad.addColorStop(0.2, '#fff0c0');
+  grad.addColorStop(0.5, '#f5c84a');
+  grad.addColorStop(0.8, '#e8a030');
+  grad.addColorStop(1, '#d07028');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Soft horizon blend - warm band where sun meets water
+  const horizonGrad = ctx.createRadialGradient(sunX, horizonY, 0, sunX, horizonY, sunR * 3);
+  horizonGrad.addColorStop(0, `rgba(255,210,130,${0.4 + Math.sin(t * 0.5) * 0.05})`);
+  horizonGrad.addColorStop(0.5, 'rgba(240,160,80,0.1)');
+  horizonGrad.addColorStop(1, 'rgba(200,120,60,0)');
+  ctx.fillStyle = horizonGrad;
+  ctx.beginPath();
+  ctx.arc(sunX, horizonY, sunR * 3, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// ─── SHIMMER PATH ───
+function drawShimmerPath(t) {
+  const pathLength = H - horizonY;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, horizonY, W, pathLength);
+  ctx.clip();
+
+  // Wide glow column
+  for (let i = 0; i < 100; i++) {
+    const y = horizonY + (i / 100) * pathLength;
+    const progress = i / 100;
+    const spread = sunR * (0.2 + progress * 9);
+    const waveOffset = Math.sin(t * 1.2 + i * 0.25) * (3 + progress * 22)
+      + Math.sin(t * 0.8 + i * 0.5) * (2 + progress * 12);
+    const flicker = 0.4 + Math.random() * 0.4;
+
+    const x = sunX + waveOffset;
+    const alpha = (1 - progress * progress) * flicker * 0.3;
+
+    const grad = ctx.createLinearGradient(x - spread, y, x + spread, y);
+    grad.addColorStop(0, 'rgba(255,210,140,0)');
+    grad.addColorStop(0.25, `rgba(255,220,160,${alpha * 0.4})`);
+    grad.addColorStop(0.5, `rgba(255,240,190,${alpha})`);
+    grad.addColorStop(0.75, `rgba(255,220,160,${alpha * 0.4})`);
+    grad.addColorStop(1, 'rgba(255,210,140,0)');
+
+    ctx.fillStyle = grad;
+    const h = 1.5 + Math.random() * 5;
+    ctx.fillRect(x - spread, y, spread * 2, h);
+  }
+
+  // Central bright shimmer streaks
+  for (let i = 0; i < 60; i++) {
+    const y = horizonY + (i / 60) * pathLength * 0.55;
+    const progress = i / 60;
+    const width = sunR * (0.05 + progress * 0.5);
+    const wobble = Math.sin(t * 1.8 + i * 0.4) * 5
+      + Math.sin(t * 0.6 + i * 0.7) * 3;
+    const alpha = (1 - progress) * 0.55;
+
+    ctx.fillStyle = `rgba(255,245,210,${alpha})`;
+    ctx.beginPath();
+    ctx.moveTo(sunX - width + wobble, y);
+    ctx.lineTo(sunX + width + wobble, y);
+    ctx.lineTo(sunX + width * 0.6 + wobble * 0.8, y + 1.2);
+    ctx.lineTo(sunX - width * 0.6 + wobble * 0.8, y + 1.2);
+    ctx.fill();
+  }
+
+  // Scattered bright sparkle points
+  for (let i = 0; i < 25; i++) {
+    const y = horizonY + Math.random() * pathLength * 0.5;
+    const progress = (y - horizonY) / pathLength;
+    const spread = sunR * (0.5 + progress * 5);
+    const x = sunX + (Math.random() - 0.5) * spread * 2
+      + Math.sin(t * 1.5 + i * 2.3) * 8;
+    const alpha = (1 - progress) * (0.2 + Math.random() * 0.3)
+      * (0.5 + 0.5 * Math.sin(t * 3 + i * 1.7));
+    const size = 0.5 + Math.random() * 1.5;
+
+    ctx.fillStyle = `rgba(255,250,220,${alpha})`;
+    ctx.beginPath();
+    ctx.arc(x, y, size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+// ─── CLOUDS ───
+const clouds = [];
+for (let i = 0; i < 10; i++) {
+  clouds.push({
+    x: Math.random() * 2 - 0.5,
+    y: 0.15 + Math.random() * 0.55,
+    w: 0.08 + Math.random() * 0.42,
+    h: 0.008 + Math.random() * 0.03,
+    speed: 0.001 + Math.random() * 0.004,
+    phase: Math.random() * Math.PI * 2,
+    layers: 2 + Math.floor(Math.random() * 3),
+  });
+}
+
+function drawClouds(t) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, W, horizonY + 10);
+  ctx.clip();
+
+  for (const c of clouds) {
+    const cx = ((c.x + t * c.speed) % 1.4 - 0.2) * W;
+    const cy = c.y * horizonY;
+    const cw = c.w * W;
+    const ch = c.h * horizonY;
+    const bob = Math.sin(t * 0.4 + c.phase) * 2;
+
+    // Draw multiple overlapping ellipses for organic cloud shape
+    for (let l = 0; l < c.layers; l++) {
+      const lx = cx + (l - c.layers * 0.5) * cw * 0.5;
+      const ly = cy + bob + (l - c.layers * 0.5) * ch * 0.5;
+      const lw = cw * (0.5 + (l % 2) * 0.2);
+      const lh = ch * (0.8 + (l % 3) * 0.2);
+
+      // Distance from sun affects warmth
+      const distToSun = Math.hypot(lx - sunX, ly - sunY);
+      const nearSun = Math.max(0, 1 - distToSun / (sunR * 4));
+
+      // Body gradient - darker underneath, warmer near sun
+      const bodyGrad = ctx.createLinearGradient(lx, ly - lh, lx, ly + lh);
+      const warmth = nearSun * 0.3;
+      bodyGrad.addColorStop(0, `rgba(${160 + warmth * 80|0},${120 + warmth * 40|0},${100 + warmth * 60|0},${0.2 + nearSun * 0.15})`);
+      bodyGrad.addColorStop(0.6, `rgba(${120 + warmth * 60|0},${80 + warmth * 50|0},${80 + warmth * 40|0},${0.3 + nearSun * 0.1})`);
+      bodyGrad.addColorStop(1, `rgba(${60 + warmth * 40|0},${40 + warmth * 30|0},${50 + warmth * 30|0},${0.4})`);
+
+      ctx.fillStyle = bodyGrad;
+      ctx.beginPath();
+      ctx.ellipse(lx, ly, lw, lh, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Glowing edge toward sun
+    const glowGrad = ctx.createRadialGradient(sunX, sunY, sunR * 0.5, cx, cy, cw * 1.5);
+    const glowAlpha = 0.06 + 0.04 * Math.sin(t * 0.6 + c.phase);
+    glowGrad.addColorStop(0, `rgba(255,210,140,${glowAlpha})`);
+    glowGrad.addColorStop(0.5, `rgba(255,190,120,${glowAlpha * 0.4})`);
+    glowGrad.addColorStop(1, 'rgba(255,180,100,0)');
+
+    ctx.fillStyle = glowGrad;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + bob - ch * 0.2, cw * 1.2, ch * 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+// ─── SUN RAYS ───
+function drawRays(t) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, W, horizonY + 30);
+  ctx.clip();
+
+  const numRays = 11;
+  for (let i = 0; i < numRays; i++) {
+    const angle = (i / numRays) * Math.PI * 0.85 - Math.PI * 0.425;
+    const breath = Math.sin(t * 0.4 + i * 1.1) * 0.015;
+    const spread = 0.055 + breath + Math.sin(t * 0.2 + i * 0.6) * 0.01;
+    const alpha = 0.045 + Math.sin(t * 0.35 + i * 0.9) * 0.025;
+    const len = (horizonY - sunY) * (0.5 + 0.5 * Math.sin(t * 0.25 + i * 0.7));
+
+    ctx.save();
+    ctx.translate(sunX, sunY);
+    ctx.rotate(angle);
+
+    const grad = ctx.createLinearGradient(0, 0, len, 0);
+    grad.addColorStop(0, `rgba(255,225,150,${alpha * 2.5})`);
+    grad.addColorStop(0.1, `rgba(255,210,130,${alpha * 1.5})`);
+    grad.addColorStop(0.4, `rgba(255,195,120,${alpha * 0.7})`);
+    grad.addColorStop(1, 'rgba(255,180,100,0)');
+
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(0, -spread * len * 0.05);
+    ctx.quadraticCurveTo(len * 0.3, -spread * len * 0.5, len, -spread * len);
+    ctx.lineTo(len, spread * len);
+    ctx.quadraticCurveTo(len * 0.3, spread * len * 0.5, 0, spread * len * 0.05);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+// ─── OCEAN ───
+function drawOcean(t) {
+  const oceanTop = horizonY;
+  const oceanH = H - horizonY;
+
+  // Base gradient - warm at horizon, cool in foreground
+  const g = ctx.createLinearGradient(0, oceanTop, 0, H);
+  g.addColorStop(0,    '#2e1f28');    // warm purple near horizon
+  g.addColorStop(0.05, '#2a2040');
+  g.addColorStop(0.15, '#1f2848');
+  g.addColorStop(0.3,  '#162250');
+  g.addColorStop(0.55, '#0f1a40');
+  g.addColorStop(0.8,  '#0a1230');
+  g.addColorStop(1.0,  '#060c1a');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, oceanTop, W, oceanH);
+
+  // Subtle warm glow band near horizon
+  const warmBand = ctx.createLinearGradient(0, oceanTop, 0, oceanTop + oceanH * 0.3);
+  warmBand.addColorStop(0, 'rgba(180,100,60,0.15)');
+  warmBand.addColorStop(0.5, 'rgba(140,80,50,0.08)');
+  warmBand.addColorStop(1, 'rgba(100,60,40,0)');
+  ctx.fillStyle = warmBand;
+  ctx.fillRect(0, oceanTop, W, oceanH * 0.3);
+
+  // Rolling waves - back layer (large, slow)
+  drawWaveLayer(t, 0.0018, 28, 14, 'rgba(70,55,85,0.35)');
+  drawWaveLayer(t, 0.0028, 18, 9, 'rgba(55,65,95,0.28)');
+  drawWaveLayer(t, 0.0045, 10, 6, 'rgba(45,58,90,0.22)');
+
+  // Small ripples
+  drawRipples(t);
+
+  // Foam accents
+  drawFoam(t);
+}
+
+function drawWaveLayer(t, freq, amp, thick, color) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = thick;
+
+  for (let row = 0; row < 14; row++) {
+    const baseY = horizonY + 15 + row * ((H - horizonY - 15) / 14);
+    const phase = t * 0.35 + row * 0.8;
+    const rowAmp = amp * (0.4 + (row / 14) * 1.6);
+    const drift = Math.sin(t * 0.15 + row * 0.3) * 15;
+
+    ctx.beginPath();
+    for (let x = -10; x <= W + 10; x += 3) {
+      const y = baseY + drift
+        + Math.sin(x * freq + phase) * rowAmp
+        + Math.sin(x * freq * 2.1 + phase * 1.4 + row) * rowAmp * 0.25
+        + Math.sin(x * freq * 0.4 + phase * 0.6) * rowAmp * 0.45;
+      if (x === -10) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+}
+
+function drawRipples(t) {
+  for (let row = 4; row < 16; row++) {
+    const baseY = horizonY + row * ((H - horizonY) / 14);
+    const progress = row / 16;
+    const alpha = 0.03 + progress * 0.06;
+
+    ctx.strokeStyle = `rgba(160,150,180,${alpha})`;
+    ctx.lineWidth = 0.8;
+
+    for (let r = 0; r < 4; r++) {
+      const phase = t * 0.5 + row * 1.2 + r * 2.5;
+      const amp = 1.5 + progress * 5;
+      const freq = 0.007 + r * 0.005;
+
+      ctx.beginPath();
+      for (let x = 0; x <= W; x += 2) {
+        const y = baseY + r * 5
+          + Math.sin(x * freq + phase) * amp
+          + Math.sin(x * freq * 1.5 + phase * 0.7) * amp * 0.3;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+  }
+}
+
+function drawFoam(t) {
+  const foamCount = 10;
+  for (let i = 0; i < foamCount; i++) {
+    const row = 3 + (i * 13 % 12);
+    const baseY = horizonY + row * ((H - horizonY) / 14);
+    const x = ((i * 0.137 + t * 0.015 * (1 + i * 0.08)) % 1.2 - 0.1) * W;
+    const waveY = baseY + Math.sin(x * 0.003 + t * 0.35 + row * 0.8) * 12;
+    const drift = Math.sin(t * 0.15 + row * 0.3) * 15;
+    const finalY = waveY + drift;
+
+    const alpha = 0.12 + 0.08 * Math.sin(t * 1.0 + i * 1.3);
+    const foamLen = 20 + Math.random() * 20;
+
+    ctx.fillStyle = `rgba(230,210,195,${alpha})`;
+    ctx.beginPath();
+    ctx.moveTo(x, finalY);
+    ctx.quadraticCurveTo(x + foamLen * 0.3, finalY - 4, x + foamLen * 0.5, finalY - 2);
+    ctx.quadraticCurveTo(x + foamLen * 0.7, finalY, x + foamLen, finalY + 2);
+    ctx.quadraticCurveTo(x + foamLen * 0.5, finalY + 4, x, finalY);
+    ctx.fill();
+
+    // Tiny foam dots
+    for (let d = 0; d < 4; d++) {
+      const dx = x + foamLen * (0.2 + d * 0.2);
+      const dy = finalY - 1 - Math.random() * 3;
+      ctx.fillStyle = `rgba(245,230,210,${alpha * 0.7})`;
+      ctx.beginPath();
+      ctx.arc(dx, dy, 0.8 + Math.random() * 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+// ─── HORIZON LINE GLOW ───
+function drawHorizonGlow(t) {
+  const grad = ctx.createRadialGradient(sunX, horizonY, 0, sunX, horizonY, sunR * 4);
+  grad.addColorStop(0, `rgba(255,215,140,${0.35 + Math.sin(t * 0.5) * 0.04})`);
+  grad.addColorStop(0.3, 'rgba(255,200,120,0.15)');
+  grad.addColorStop(0.7, 'rgba(240,160,90,0.05)');
+  grad.addColorStop(1, 'rgba(200,120,70,0)');
+
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(sunX, horizonY, sunR * 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Wider, softer glow band
+  const bandGrad = ctx.createLinearGradient(0, horizonY - 20, 0, horizonY + 50);
+  bandGrad.addColorStop(0, 'rgba(255,200,130,0)');
+  bandGrad.addColorStop(0.3, `rgba(255,195,130,${0.12 + Math.sin(t * 0.4) * 0.02})`);
+  bandGrad.addColorStop(0.6, 'rgba(240,170,100,0.08)');
+  bandGrad.addColorStop(1, 'rgba(200,140,80,0)');
+
+  ctx.fillStyle = bandGrad;
+  ctx.fillRect(sunX - W * 0.4, horizonY - 20, W * 0.8, 70);
+}
+
+// ─── HORIZON LINE ───
+function drawHorizonLine(t) {
+  // Soften: draw as a gradient rather than a hard line
+  const lineGrad = ctx.createLinearGradient(0, horizonY - 1, 0, horizonY + 1);
+  lineGrad.addColorStop(0, 'rgba(255,220,160,0)');
+  lineGrad.addColorStop(0.5, `rgba(255,220,160,${0.25 + Math.sin(t * 0.6) * 0.04})`);
+  lineGrad.addColorStop(1, 'rgba(255,220,160,0)');
+  ctx.fillStyle = lineGrad;
+  ctx.fillRect(0, horizonY - 1, W, 2);
+}
+
+// ─── ATMOSPHERIC HAZE ───
+function drawHaze(t) {
+  // Horizon haze blending sky and water
+  const grad = ctx.createLinearGradient(0, horizonY - 40, 0, horizonY + 80);
+  grad.addColorStop(0, 'rgba(180,140,110,0)');
+  grad.addColorStop(0.35, `rgba(200,155,120,${0.08 + Math.sin(t * 0.3) * 0.01})`);
+  grad.addColorStop(0.7, 'rgba(160,120,90,0.05)');
+  grad.addColorStop(1, 'rgba(120,90,80,0)');
+
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, horizonY - 40, W, 120);
+}
+
+// ─── CINEMATIC VIGNETTE ───
+function drawVignette(t) {
+  const cx = W * 0.5;
+  const cy = H * 0.45;
+  const maxR = Math.hypot(W, H) * 0.7;
+  const grad = ctx.createRadialGradient(cx, cy, maxR * 0.35, cx, cy, maxR);
+  grad.addColorStop(0, 'rgba(0,0,0,0)');
+  grad.addColorStop(0.6, 'rgba(0,0,0,0)');
+  grad.addColorStop(1, 'rgba(0,0,0,0.35)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+}
+
+// ─── MAIN LOOP ───
+let startTime = performance.now();
+
+function render() {
+  const t = (performance.now() - startTime) / 1000;
+
+  ctx.clearRect(0, 0, W, H);
+
+  drawSky(t);
+  drawClouds(t);
+  drawRays(t);
+  drawHorizonGlow(t);
+  drawHorizonLine(t);
+  drawSun(t);
+  drawOcean(t);
+  drawShimmerPath(t);
+  drawHaze(t);
+  drawVignette(t);
+
+  requestAnimationFrame(render);
+}
+
+render();
+</script>
+</body>
+</html>

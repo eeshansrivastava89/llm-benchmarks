@@ -17,7 +17,7 @@ export function RunDetail({
   onToggleCompare: (runDir: string) => void;
   onContinued: () => void;
 }) {
-  const [tab, setTab] = useState<"video" | "html" | "prompt">("video");
+  const [tab, setTab] = useState<"html" | "snapshot" | "prompt">("html");
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,8 +29,8 @@ export function RunDetail({
   const bench = benchmarks.find((b) => b.id === run.benchmark.id);
   const backend = run.runner?.backendLabel ?? run.runner?.modelSource ?? "Unrecorded";
   const harness = run.runner?.actualRunner ?? run.runner?.intendedRunner ?? run.runner?.harnessLabel ?? "Pi";
-  const fps = run.capture?.video?.quality?.measuredFps;
-  const minFps = run.capture?.video?.quality?.minFps;
+  const fps = run.capture?.preview?.quality?.measuredFps ?? run.capture?.video?.quality?.measuredFps;
+  const minFps = run.capture?.preview?.quality?.minFps ?? run.capture?.video?.quality?.minFps;
 
   const handleRecapture = async () => {
     setBusy("recapture");
@@ -88,9 +88,9 @@ export function RunDetail({
     }
   };
 
-  const tabs: Array<{ id: "video" | "html" | "prompt"; label: string; show: boolean }> = [
-    { id: "video", label: "Video", show: true },
-    { id: "html", label: "Live HTML", show: !IS_STATIC_MODE && Boolean(run.urls.html) },
+  const tabs: Array<{ id: "html" | "snapshot" | "prompt"; label: string; show: boolean }> = [
+    { id: "html", label: "Live HTML", show: Boolean(run.urls.html) },
+    { id: "snapshot", label: "Snapshot", show: Boolean(run.urls.preview) },
     { id: "prompt", label: "Prompt", show: true },
   ];
 
@@ -175,21 +175,10 @@ export function RunDetail({
                     title={run.model.id}
                     className="size-full border-0"
                   />
-                ) : run.urls.video ? (
-                  <video
-                    src={run.urls.video}
-                    poster={run.urls.preview ?? undefined}
-                    controls
-                    autoPlay
-                    loop
-                    muted
-                    playsInline
-                    className="size-full object-contain"
-                  />
                 ) : run.urls.preview ? (
                   <img src={run.urls.preview} alt={run.model.id} className="size-full object-contain" />
                 ) : (
-                  <div className="grid size-full place-items-center text-meta text-faint">No captured media</div>
+                  <div className="grid size-full place-items-center text-meta text-faint">No captured preview</div>
                 )}
               </div>
             )}

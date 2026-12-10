@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Solar System Animation</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #05050a; /* Deep space blue/black */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            width: 100vw;
+            height: 100vh;
+        }
+        canvas {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="solarSystem"></canvas>
+
+    <script>
+        const canvas = document.getElementById('solarSystem');
+        const ctx = canvas.getContext('2d');
+
+        let width, height, centerX, centerY;
+        const TILT = Math.PI / 6; // 30 degrees tilt (viewing angle)
+        let scaleFactor = 1;
+
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+            centerX = width / 2;
+            centerY = height / 2;
+
+            // Adjust scale factor to ensure the outermost planet (Neptune) fits in viewport
+            // Neptune distance is ~370. We want it to be at most ~40% of the smaller dimension.
+            const maxDist = 370;
+            const minDim = Math.min(width, height);
+            scaleFactor = (minDim * 0.4) / maxDist;
+        }
+
+        window.addEventListener('resize', resize);
+        resize();
+
+        // Planet Data: [name, distance_units, radius_units, speed, color, hasRings]
+        const PLANETS_DATA = [
+            { name: 'Mercury', dist: 60,  radius: 4,  speed: 0.047, color: '#A5A5A5' },
+            { name: 'Venus',   dist: 90,  radius: 9,  speed: 0.035, color: '#E3BB76' },
+            { name: 'Earth',   dist: 120, radius: 10, speed: 0.029, color: '#2271B3' },
+            { name: 'Mars',    dist: 150, radius: 7,  speed: 0.024, color: '#E27B58' },
+            { name: 'Jupiter', dist: 220, radius: 24, speed: 0.013, color: '#D39C7E' },
+            { name: 'Saturn',  dist: 280, radius: 20, speed: 0.009, color: '#C5AB6E', hasRings: true },
+            { name: 'Uranus',  dist: 330, radius: 14, speed: 0.006, color: '#BBE1E4' },
+            { name: 'Neptune', dist: 370, radius: 13, speed: 0.005, color: '#6082C6' }
+        ];
+
+        const sun = { radius: 35 };
+
+        // Generate static stars once
+        const stars = [];
+        for (let i = 0; i < 400; i++) {
+            stars.push({
+                x: Math.random() * 2, // Normalized -1 to 1
+                y: Math.random() * 2, // Normalized -1 to 1
+                size: Math.random() * 1.5
+            });
+        }
+
+        class Planet {
+            constructor(data) {
+                this.name = data.name;
+                this.dist = data.dist * scaleFactor;
+                this.radius = data.radius * scaleFactor;
+                this.speed = data.speed * 0.5; // Slowed down for better viewing
+                this.color = data.color;
+                this.hasRings = data.hasRings || false;
+                this.angle = Math.random() * Math.PI * 2;
+            }
+
+            update() {
+                this.angle += this.speed;
+            }
+
+            getProjectedPosition() {
+                // The orbit is in the XY plane, then rotated around X axis by TILT.
+                const x_planar = this.dist * Math.cos(this.angle);
+                const y_planar = this.dist * Math.sin(this.angle);
+                
+                // Rotation matrix for X-axis rotation:
+                // x' = x
+                // y' = y cos(theta) - z sin(theta) -> here z=0 initially
+                // z' = y sin(theta) + z cos(theta)
+                const rotatedY = y_planar * Math.cos(TILT);
+                const depthZ = y_planar * Math.sin(TILT);
+
+                return {
+                    x: centerX + x_planar,
+                    y: centerY + rotatedY,
+                    z: depthZ, 
+                    radius: this.radius // We'll use a simple radius for now
+                };
+            }
+
+            drawOrbitPath(ctx) {
+                ctx.beginPath();
+                // Ellipse in 2D view of a circle tilted around X axis
+                ctx.ellipse(centerX, centerY, this.dist, this.dist * Math.cos(TILT), 0, 0, Math.PI * 2);
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            }
+
+            draw(ctx) {
+                const pos = this.getProjectedPosition();
+                
+                // Saturn's Rings (drawn before the planet if they are in front, but here we simplify)
+                if (this.hasRings) {
+                    const ringRadiusX = this.radius * 2.4;
+                    const ringRadiusY = this.radius * 1.6; // Flattened by tilt
+                    ctx.beginPath();
+                    // The rings are in the same plane as the orbit, so they share the TILT effect.
+                    ctx.ellipse(pos.x, pos.y, ringRadiusX, ringRadiusY, 0, 0, Math.PI * 2);
+                    ctx.strokeStyle = 'rgba(194, 178, 153, 0.5)';
+                    ctx.lineWidth = 4;
+                    ctx.stroke();
+                }
+
+                // Planet body with shading
+                ctx.beginPath();
+                ctx.arc(pos.x, pos.y, this.radius, 0, Math.PI * 2);
+                const grad = ctx.createRadialGradient(
+                    pos.x - this.radius * 0.3, 
+                    pos.y - this.radius * 0.3, 
+                    this.radius * 0.1, 
+                    pos.x, pos.y, this.radius
+                );
+                grad.addColorStop(0, '#fff'); // Highlight
+                grad.addColorStop(0.2, this.color);
+                grad.addColorStop(1, 'black');
+                ctx.fillStyle = grad;
+                ctx.fill();
+
+                // Add a bit of atmosphere/rim light if it's "in front" (z > 0)
+                if (pos.z > 0) {
+                    ctx.beginPath();
+                    ctx.arc(pos.x, pos.y, this.radius, 0, Math.PI * 2);
+                    const rimGrad = ctx.createRadialGradient(pos.x + this.radius*0.5, pos.y - this.radius*0.5, this.radius * 0.8, pos.x, pos.y, this.radius);
+                    rimGrad.addColorStop(0, 'rgba(255,255,255,0.3)');
+                    rimGrad.addColorStop(1, 'transparent');
+                    ctx.fillStyle = rimGrad;
+                    ctx.fill();
+                }
+            }
+
+            getZ() {
+                // Depth for sorting: z' = R sin(theta) * sin(tilt)
+                return this.dist * Math.sin(this.angle) * Math.sin(TILT);
+            }
+        }
+
+        let planets = [];
+        function initPlanets() {
+            planets = PLANETS_DATA.map(p => new Planet(p));
+        }
+        initPlanets();
+
+        function drawStars() {
+            ctx.fillStyle = 'white';
+            stars.forEach(s => {
+                // Map star position to screen space (simple approach)
+                const sx = (s.x + 1) * width / 2;
+                const sy = (s.y + 1) * height / 2;
+                ctx.beginPath();
+                ctx.arc(sx, sy, s.size, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        function animate() {
+            // Clear background
+            ctx.fillStyle = '#05050a';
+            ctx.fillRect(0, 0, width, height);
+
+            drawStars();
+
+            planets.forEach(p => p.update());
+
+            // Draw orbits (background)
+            planets.forEach(p => p.drawOrbitPath(ctx));
+
+            // Sort planets by depth for correct occlusion
+            const sortedPlanets = [...planets].sort((a, b) => a.getZ() - b.getZ());
+
+            // 1. Draw Sun (at center, z=0)
+            // We draw it before any planet with z > 0 and after planets with z < 0?
+            // Actually, the Sun is at the origin. Planets with z < 0 are "behind" the sun relative to viewer if tilt was different.
+            // But here we view from above (tilt=30). The center of the orbits is the Sun.
+            // Any planet with z > 0 is closer to the camera than the Sun.
+            // Any planet with z < 0 is further away.
+
+            // Let's draw Sun first, then planets with negative Z, then planets with positive Z.
+            // Wait, if we want the Sun to be "behind" some planets and "in front" of others:
+            // Planets with z > 0 are in FRONT of the sun.
+            // Planets with z < 0 are BEHIND the sun.
+
+            // Correct drawing order for occlusion by Sun (if Sun had depth):
+            // But Sun is at center. Let's just draw it and handle planet occlusion via Z sorting.
+            // To make planets go behind/in front of Sun, we need to consider the Sun's radius.
+            // However, simpler: Draw Sun, then all planets with z > 0. All planets with z < 0 should be drawn BEFORE sun?
+            // No, if a planet is at (x=10, y=10, z=-5), it's behind the center.
+
+            // Standard Z-buffer approach:
+            // Draw everything in order of increasing Z.
+            // To make Sun appear "behind" planets that are closer to us:
+            // The sun is at z = 0.
+            // Planets with z < 0 should be drawn BEFORE the sun.
+            // Planets with z > 0 should be drawn AFTER the sun.
+
+            const beforeSun = sortedPlanets.filter(p => p.getZ() <= 0);
+            const afterSun = sortedPlanets.filter(p => p.getZ() > 0);
+
+            // Draw Sun (with glow)
+            const sunGlowRadius = sun.radius * 3;
+            const sunGrad = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, sunGlowRadius);
+            sunGrad.addColorStop(0, '#FFF5E1');
+            sunGrad.addColorStop(0.2, '#FFD700');
+            sunGrad.addColorStop(0.5, '#FDB813');
+            sunGrad.addColorStop(1, 'transparent');
+            ctx.fillStyle = sunGrad;
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, sunGlowRadius, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, sun.radius, 0, Math.PI * 2);
+            ctx.fillStyle = '#FFD700';
+            ctx.fill();
+
+            // Draw planets that are behind the Sun (z < 0)
+            beforeSun.forEach(p => p.draw(ctx));
+            
+            // Draw planets that are in front of the Sun (z > 0)
+            afterSun.forEach(p => p.draw(ctx));
+
+            requestAnimationFrame(animate);
+        }
+
+        // Re-init on resize to recalculate scales
+        window.addEventListener('resize', () => {
+            resize();
+            initPlanets();
+        });
+
+        animate();
+    </script>
+</body>
+</html>

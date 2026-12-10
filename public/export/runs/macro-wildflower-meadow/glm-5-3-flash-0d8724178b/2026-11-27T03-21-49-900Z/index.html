@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wildflower Meadow</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #7ec8e3; }
+  canvas { display: block; position: fixed; inset: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 1.5);
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = W * DPR; canvas.height = H * DPR;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  buildScene();
+}
+
+// ---------- helpers ----------
+function rand(a, b) { return a + Math.random() * (b - a); }
+const TAU = Math.PI * 2;
+
+// deterministic pseudo-random per index so resize keeps similar scene
+function seeded(i) {
+  const x = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+// ---------- wind ----------
+// global wind value varying over time & horizontal position
+function windAt(x, t) {
+  return Math.sin(t * 0.9 + x * 0.004) * 0.5
+       + Math.sin(t * 2.3 + x * 0.011 + 1.7) * 0.3
+       + Math.sin(t * 4.1 + x * 0.021) * 0.2
+       + Math.sin(t * 0.35) * 0.6; // slow gust envelope
+}
+
+// ---------- sky & background ----------
+let bgGradient = null;
+function makeBackground() {
+  bgGradient = ctx.createLinearGradient(0, 0, 0, H);
+  bgGradient.addColorStop(0, '#4db8ff');
+  bgGradient.addColorStop(0.45, '#8fd9ff');
+  bgGradient.addColorStop(0.75, '#d6f3d6');
+  bgGradient.addColorStop(1, '#eefbd0');
+}
+
+// clouds
+let clouds = [];
+function makeClouds() {
+  clouds = [];
+  for (let i = 0; i < 7; i++) {
+    clouds.push({
+      x: seeded(i) * W,
+      y: H * (0.04 + seeded(i + 50) * 0.22),
+      s: 0.6 + seeded(i + 100) * 1.1,
+      v: 6 + seeded(i + 150) * 10,
+      puffs: []
+    });
+    const n = 4 + Math.floor(seeded(i + 200) * 4);
+    for (let p = 0; p < n; p++) {
+      clouds[i].puffs.push({
+        dx: (p - n / 2) * 28 + seeded(i * 10 + p) * 20,
+        dy: seeded(i * 20 + p) * 18 - 8,
+        r: 22 + seeded(i * 30 + p) * 26
+      });
+    }
+  }
+}
+
+// distant rolling hills
+const hills = [
+  { y: 0.62, color: '#a8d878', amp: 24, freq: 0.003, speed: 0.06, phase: 0 },
+  { y: 0.70, color: '#8cc95f', amp: 30, freq: 0.0024, speed: 0.1, phase: 2 },
+  { y: 0.78, color: '#6fb944', amp: 34, freq: 0.002, speed: 0.16, phase: 4 }
+];
+
+function drawBackground(t) {
+  ctx.fillStyle = bgGradient;
+  ctx.fillRect(0, 0, W, H);
+
+  // sun glow
+  const sx = W * 0.72, sy = H * 0.12;
+  const g = ctx.createRadialGradient(sx, sy, 10, sx, sy, H * 0.5);
+  g.addColorStop(0, 'rgba(255,248,200,0.85)');
+  g.addColorStop(0.15, 'rgba(255,240,180,0.35)');
+  g.addColorStop(1, 'rgba(255,240,180,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(255,252,225,0.95)';
+  ctx.beginPath(); ctx.arc(sx, sy, 34, 0, TAU); ctx.fill();
+
+  // clouds
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  for (const c of clouds) {
+    const cx = ((c.x + t * c.v) % (W + 300)) - 150;
+    for (const p of c.puffs) {
+      ctx.beginPath();
+      ctx.arc(cx + p.dx * c.s, c.y + p.dy * c.s, p.r * c.s, 0, TAU);
+      ctx.fill();
+    }
+  }
+
+  // hills with wind ripple
+  for (const h of hills) {
+    ctx.fillStyle = h.color;
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    for (let x = 0; x <= W; x += 16) {
+      const y = H * h.y + Math.sin(x * h.freq + t * h.speed + h.phase) * h.amp
+                      + Math.sin(x * h.freq * 2.3 + t * h.speed * 1.4) * h.amp * 0.3;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // distant flower specks on hills
+  ctx.save();
+  for (let i = 0; i < 90; i++) {
+    const bx = seeded(i + 400) * W;
+    const by = H * (0.70 + seeded(i + 500) * 0.16);
+    const sway = windAt(bx, t) * 3;
+    ctx.fillStyle = ['#ffd1e8','#fff3a0','#d8b4ff','#ffffff'][i % 4];
+    ctx.globalAlpha = 0.7;
+    ctx.beginPath();
+    ctx.arc(bx + sway, by, 2.2 + seeded(i + 600) * 1.8, 0, TAU);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// ---------- grass blade ----------
+function drawGrass(b, t) {
+  const w = windAt(b.x, t) * b.windMult + Math.sin(t * b.freq + b.phase) * 0.25;
+  const len = b.len;
+  const tipX = b.x + w * len * 0.35;
+  const tipY = b.y - len;
+  const midX = b.x + w * len * 0.14;
+  const midY = b.y - len * 0.52;
+
+  ctx.strokeStyle = b.color;
+  ctx.lineWidth = b.wt;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(b.x, b.y);
+  ctx.quadraticCurveTo(midX, midY, tipX, tipY);
+  ctx.stroke();
+}
+
+let grass = [];
+function makeGrass() {
+  grass = [];
+  // mid-band grass behind flowers
+  for (let i = 0; i < 130; i++) {
+    grass.push({
+      x: seeded(i + 900) * W,
+      y: H * (0.74 + seeded(i + 950) * 0.20),
+      len: 40 + seeded(i + 1000) * 70,
+      wt: 2 + seeded(i + 1050) * 2,
+      color: ['#5fae3e','#6fc24a','#4f9a33','#7ac856'][i % 4],
+      freq: 1.2 + seeded(i + 1100) * 1.4,
+      phase: seeded(i + 1150) * TAU,
+      windMult: 0.8 + seeded(i + 1200) * 0.6
+    });
+  }
+  // big foreground blades
+  for (let i = 0; i < 26; i++) {
+    grass.push({
+      x: seeded(i + 2000) * W,
+      y: H * (0.96 + seeded(i + 2050) * 0.08),
+      len: H * (0.30 + seeded(i + 2100) * 0.22),
+      wt: 6 + seeded(i + 2150) * 6,
+      color: ['#3f8f2b','#4da334','#5fae3e'][i % 3],
+      freq: 0.9 + seeded(i + 2200) * 1.0,
+      phase: seeded(i + 2250) * TAU,
+      windMult: 1.4 + seeded(i + 2300) * 0.8
+    });
+  }
+}
+
+// ---------- flowers ----------
+// Flower: stem from base, head at top with petals. Position defined at base.
+function stemPoint(f, t, frac) {
+  // returns {x,y} along stem, frac 0(base) -> 1(head)
+  const w = windAt(f.x, t) * f.windMult;
+  const bend = Math.sin(t * f.freq + f.phase) * 0.18;
+  const totalBend = (w * 0.55 + bend) * f.height;
+  // quadratic-ish bend: displacement grows with frac^2
+  const disp = totalBend * frac * frac;
+  return {
+    x: f.x + disp,
+    y: f.baseY - f.height * frac,
+    disp: disp
+  };
+}
+
+function drawStem(f, t) {
+  const head = stemPoint(f, t, 1);
+  const mid = stemPoint(f, t, 0.5);
+  ctx.strokeStyle = f.stemColor;
+  ctx.lineWidth = f.stemW;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(f.x, f.baseY);
+  ctx.quadraticCurveTo(mid.x, mid.y, head.x, head.y);
+  ctx.stroke();
+
+  // leaves along stem
+  for (const lf of f.leaves) {
+    const p = stemPoint(f, t, lf.frac);
+    const side = lf.side;
+    const L = f.leafSize;
+    const ang = side * (0.9 + Math.sin(t * f.freq * 1.3 + lf.phase) * 0.15) + f.lean * 0;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(side * 1.1 + Math.sin(t * f.freq + lf.phase) * 0.12 + windAt(f.x, t) * 0.15);
+    ctx.fillStyle = lf.color;
+    ctx.beginPath();
+    // leaf shape: two quadratic curves
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(L * 0.5, -L * 0.28, L, -L * 0.06);
+    ctx.quadraticCurveTo(L * 0.5, L * 0.22, 0, 0);
+    ctx.fill();
+    // vein
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = Math.max(1, L * 0.04);
+    ctx.beginPath(); ctx.moveTo(L * 0.05, 0); ctx.lineTo(L * 0.9, -L * 0.04); ctx.stroke();
+    ctx.restore();
+  }
+  return head;
+}
+
+function drawFlowerHead(f, t, head) {
+  ctx.save();
+  ctx.translate(head.x, head.y);
+  ctx.rotate(f.headAngle + windAt(f.x, t) * 0.12 + Math.sin(t * f.freq * 2 + f.phase) * 0.08);
+
+  const R = f.petalLen;
+  const petals = f.petals;
+  // back petals (darker)
+  for (let layer = 0; layer < 2; layer++) {
+    const rl = layer === 0 ? 0.8 : 1;
+    const col = layer === 0 ? f.petalBack : f.petalColor;
+    for (let i = 0; i < petals; i++) {
+      const a = (i / petals) * TAU + layer * (Math.PI / petals) + f.headAngle * 0;
+      // per-petal flutter
+      const flut = Math.sin(t * (f.flutterFreq) + i * 1.7 + f.phase) * 0.06
+                 + windAt(f.x, t) * 0.05;
+      ctx.save();
+      ctx.rotate(a + flut);
+      drawPetal(R * rl, f.petalW * rl, col, f.petalTip);
+      ctx.restore();
+    }
+  }
+
+  // center disc
+  const cg = ctx.createRadialGradient(0, -R * 0.1, 2, 0, 0, f.coreR * 1.4);
+  cg.addColorStop(0, f.coreHi);
+  cg.addColorStop(1, f.coreLo);
+  ctx.fillStyle = cg;
+  ctx.beginPath(); ctx.arc(0, 0, f.coreR, 0, TAU); ctx.fill();
+  // stamen dots
+  if (f.coreR > 7) {
+    ctx.fillStyle = 'rgba(180,110,20,0.55)';
+    for (let i = 0; i < 6; i++) {
+      const a = i / 6 * TAU + f.phase;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * f.coreR * 0.5, Math.sin(a) * f.coreR * 0.5, f.coreR * 0.13, 0, TAU);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function drawPetal(len, wid, col, tipRound) {
+  ctx.fillStyle = col;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(-wid * 0.5, len * 0.35, -wid * 0.55, len * 0.75, 0, len);
+  if (tipRound) {
+    ctx.bezierCurveTo(wid * 0.55, len * 0.75, wid * 0.5, len * 0.35, 0, 0);
+  } else {
+    ctx.lineTo(wid * 0.4, len * 0.7);
+    ctx.quadraticCurveTo(wid * 0.55, len * 0.3, 0, 0);
+  }
+  ctx.closePath();
+  ctx.fill();
+  // highlight
+  ctx.fillStyle = 'rgba(255,255,255,0.28)';
+  ctx.beginPath();
+  ctx.moveTo(-wid * 0.14, len * 0.12);
+  ctx.quadraticCurveTo(-wid * 0.3, len * 0.5, -wid * 0.08, len * 0.82);
+  ctx.quadraticCurveTo(-wid * 0.05, len * 0.45, -wid * 0.14, len * 0.12);
+  ctx.fill();
+}
+
+const FLOWER_TYPES = [
+  // pink cosmos-like
+  { petalColor: '#ff7fb2', petalBack: '#e2559a', coreHi: '#ffe9a8', coreLo: '#f0a825',
+    petals: 8, petalLenF: 1, petalW: 15, coreRF: 10, tip: true, stemW: 5 },
+  // warm yellow daisy-like
+  { petalColor: '#ffd23f', petalBack: '#f5a623', coreHi: '#fff4c2', coreLo: '#d98a1f',
+    petals: 12, petalLenF: 0.8, petalW: 9, coreRF: 12, tip: true, stemW: 4.5 },
+  // purple
+  { petalColor: '#b57cff', petalBack: '#8f4fd1', coreHi: '#ffefad', coreLo: '#e0a52e',
+    petals: 7, petalLenF: 1.05, petalW: 17, coreRF: 9, tip: false, stemW: 5 },
+  // vivid orange poppy-ish
+  { petalColor: '#ff8c3a', petalBack: '#e46a12', coreHi: '#fff3c0', coreLo: '#b56a10',
+    petals: 6, petalLenF: 1.15, petalW: 22, coreRF: 9, tip: false, stemW: 5 },
+  // white daisy
+  { petalColor: '#ffffff', petalBack: '#e8e4ee', coreHi: '#ffe9a0', coreLo: '#e09a20',
+    petals: 11, petalLenF: 0.85, petalW: 10, coreRF: 12, tip: true, stemW: 4.5 },
+  // red
+  { petalColor: '#ff5d5d', petalBack: '#d93a3a', coreHi: '#ffe9b0', coreLo: '#cc8a1a',
+    petals: 8, petalLenF: 0.95, petalW: 14, coreRF: 10, tip: true, stemW: 5 }
+];
+
+let flowersBack = [], flowersFront = [];
+function makeFlowers() {
+  flowersBack = []; flowersFront = [];
+  const types = FLOWER_TYPES;
+  // background flowers (smaller, higher on screen)
+  for (let i = 0; i < 9; i++) {
+    const ti = Math.floor(seeded(i + 3000) * types.length);
+    flowersBack.push(makeFlower(i + 3000, types[ti], H * (0.72 + seeded(i + 3100) * 0.10), 0.45 + seeded(i + 3200) * 0.25));
+  }
+  // mid flowers
+  for (let i = 0; i < 7; i++) {
+    const ti = Math.floor(seeded(i + 4000) * types.length);
+    flowersBack.push(makeFlower(i + 4000, types[ti], H * (0.84 + seeded(i + 4100) * 0.08), 0.75 + seeded(i + 4200) * 0.3));
+  }
+  // foreground hero flowers — big, framing bottom & sides, center open
+  const spots = [
+    [0.07, 1.02], [0.19, 0.97], [0.30, 1.05], [0.68, 1.04], [0.81, 0.99], [0.93, 1.03],
+    [0.13, 1.10], [0.87, 1.10], [0.42, 1.09], [0.57, 1.08]
+  ];
+  for (let i = 0; i < spots.length; i++) {
+    const ti = Math.floor(seeded(i + 5000) * types.length);
+    flowersFront.push(makeFlower(i + 5000, types[ti], H * spots[i][1], 1.35 + seeded(i + 5100) * 0.75, W * spots[i][0]));
+  }
+  // one hero flower slightly lower-center for composition anchor
+  flowersFront.push(makeFlower(6000, FLOWER_TYPES[3], H * 1.02, 1.7, W * 0.5 + W * 0.02));
+}
+
+function makeFlower(seed, type, baseY, scale, xOverride) {
+  const x = xOverride !== undefined ? xOverride : seeded(seed) * W;
+  const height = H * (0.22 + seeded(seed + 1) * 0.2) * scale;
+  const leafCount = 2 + Math.floor(seeded(seed + 2) * 2);
+  const leaves = [];
+  for (let l = 0; l < leafCount; l++) {
+    leaves.push({
+      frac: 0.18 + seeded(seed + 10 + l) * 0.5,
+      side: l % 2 === 0 ? 1 : -1,
+      color: ['#4d9e33','#5fb03d','#3e8a29'][l % 3],
+      phase: seeded(seed + 20 + l) * TAU
+    });
+  }
+  return {
+    x: x, baseY: baseY, height: height, scale: scale,
+    stemColor: seeded(seed + 3) > 0.5 ? '#3e8a29' : '#4d9e33',
+    stemW: type.stemW * scale * (0.8 + seeded(seed + 4) * 0.4),
+    leafSize: (30 + seeded(seed + 5) * 24) * scale,
+    leaves: leaves,
+    lean: (seeded(seed + 6) - 0.5) * 0.5,
+    freq: 1.0 + seeded(seed + 7) * 0.9,
+    phase: seeded(seed + 8) * TAU,
+    windMult: 0.5 + seeded(seed + 9) * 0.4,
+    headAngle: (seeded(seed + 11) - 0.5) * 0.6,
+    petals: type.petals,
+    petalLen: (0.055 + seeded(seed + 12) * 0.02) * H * scale * type.petalLenF,
+    petalW: type.petalW * scale * 1.35,
+    coreR: type.coreRF * scale * 1.15,
+    coreHi: type.coreHi, coreLo: type.coreLo,
+    petalColor: type.petalColor, petalBack: type.petalBack,
+    petalTip: type.tip,
+    flutterFreq: 2.2 + seeded(seed + 13) * 1.6
+  };
+}
+
+// ---------- insects ----------
+function makeInsects() {
+  const insects = [];
+  const butterflyColors = [
+    { a: '#ff9d3c', b: '#e05a00', edge: '#7a2d00' },  // orange monarch-ish
+    { a: '#5fb8ff', b: '#2a6fd1', edge: '#123a75' },  // blue
+    { a: '#ffe14d', b: '#e8a80c', edge: '#7a5500' },  // yellow
+    { a: '#ff7bc8', b: '#d4479e', edge: '#6e1b4a' }   // pink
+  ];
+  // butterflies
+  for (let i = 0; i < 4; i++) {
+    insects.push({
+      kind: 'butterfly',
+      color: butterflyColors[i % 4],
+      size: 16 + seeded(i + 7000) * 12,
+      // curved path: lissajous-ish drift over viewport
+      cx: W * (0.2 + seeded(i + 7100) * 0.6),
+      cy: H * (0.24 + seeded(i + 7200) * 0.45),
+      rx: W * (0.10 + seeded(i + 7300) * 0.16),
+      ry: H * (0.08 + seeded(i + 7400) * 0.13),
+      fx: 0.13 + seeded(i + 7500) * 0.12,   // slow angular freq
+      fy: 0.17 + seeded(i + 7600) * 0.12,
+      px: seeded(i + 7650) * TAU,
+      py: seeded(i + 7700) * TAU,
+      flapF: 7 + seeded(i + 7800) * 4,
+      flapPh: seeded(i + 7900) * TAU,
+      gustPh: seeded(i + 8000) * TAU
+    });
+  }
+  // bees
+  for (let i = 0; i < 3; i++) {
+    insects.push({
+      kind: 'bee',
+      size: 11 + seeded(i + 8100) * 4,
+      cx: W * (0.25 + seeded(i + 8200) * 0.5),
+      cy: H * (0.3 + seeded(i + 8300) * 0.45),
+      rx: W * (0.06 + seeded(i + 8400) * 0.1),
+      ry: H * (0.05 + seeded(i + 8500) * 0.09),
+      fx: 0.35 + seeded(i + 8600) * 0.25,
+      fy: 0.45 + seeded(i + 8700) * 0.25,
+      px: seeded(i + 8800) * TAU,
+      py: seeded(i + 8900) * TAU,
+      flapF: 40 + seeded(i + 9000) * 10,
+      flapPh: seeded(i + 9100) * TAU,
+      wagPh: seeded(i + 9200) * TAU
+    });
+  }
+  return insects;
+}
+let insects = [];
+
+function insectPos(ins, t) {
+  let x = ins.cx + Math.cos(t * ins.fx * TAU + ins.px) * ins.rx;
+  let y = ins.cy + Math.sin(t * ins.fy * TAU + ins.py) * ins.ry;
+  // small gust: occasional vertical bob upward
+  if (ins.gustPh !== undefined) {
+    const gust = Math.max(0, Math.sin(t * 0.25 + ins.gustPh));
+    x += Math.sin(t * 1.3 + ins.gustPh) * 18 * gust;
+    y -= 26 * gust * Math.sin(t * 0.9 + ins.gustPh);
+  }
+  if (ins.kind === 'bee') {
+    // jittery waggle
+    y += Math.sin(t * 9 + ins.wagPh) * 6;
+    x += Math.sin(t * 7 + ins.wagPh * 2) * 5;
+  }
+  return { x, y };
+}
+
+function drawButterfly(ins, t) {
+  const p = insectPos(ins, t);
+  const q = insectPos(ins, t + 0.01);
+  const ang = Math.atan2(q.y - p.y, q.x - p.x);
+  const flap = Math.sin(t * ins.flapF * TAU + ins.flapPh);
+  const wingSpan = ins.size * 2.1;
+  const wingFold = 0.25 + Math.abs(flap) * 0.75; // how open wings are
+
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(ang * 0.35);
+
+  // wings: two pairs, ellipse scaled by fold
+  for (const side of [-1, 1]) {
+    // upper wing
+    ctx.save();
+    ctx.scale(1, wingFold);
+    const wg = ctx.createLinearGradient(0, 0, side * wingSpan, -ins.size);
+    wg.addColorStop(0, ins.color.a);
+    wg.addColorStop(1, ins.color.b);
+    ctx.fillStyle = wg;
+    ctx.beginPath();
+    ctx.ellipse(side * wingSpan * 0.6, -ins.size * 0.55, wingSpan * 0.62, ins.size * 0.95, side * -0.5, 0, TAU);
+    ctx.fill();
+    // lower wing
+    ctx.beginPath();
+    ctx.ellipse(side * wingSpan * 0.45, ins.size * 0.5, wingSpan * 0.45, ins.size * 0.65, side * 0.4, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = ins.color.edge;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    // natural wing markings near the base
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.beginPath();
+    ctx.ellipse(side * wingSpan * 0.55, -ins.size * 0.2, ins.size * 0.13, ins.size * 0.2, 0, 0, TAU);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(side * wingSpan * 0.5, ins.size * 0.35, ins.size * 0.1, ins.size * 0.14, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+  // body (small, nestled between wings)
+  ctx.fillStyle = '#3a2a1a';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, ins.size * 0.45, ins.size * 0.2, 0, 0, TAU);
+  ctx.fill();
+  // antennae (subtle)
+  ctx.strokeStyle = 'rgba(58,42,26,0.6)';
+  ctx.lineWidth = 1;
+  for (const s of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(-ins.size * 0.7, 0);
+    ctx.quadraticCurveTo(-ins.size * 1.0, s * ins.size * 0.3, -ins.size * 1.2, s * ins.size * 0.55);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawBee(ins, t) {
+  const p = insectPos(ins, t);
+  const q = insectPos(ins, t + 0.008);
+  const ang = Math.atan2(q.y - p.y, q.x - p.x);
+  const flap = Math.sin(t * ins.flapF);
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(ang * 0.4);
+  const s = ins.size;
+  // wings (blurry arcs)
+  ctx.fillStyle = 'rgba(255,255,255,0.5)';
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(1, 0.35 + Math.abs(flap) * 0.65);
+    ctx.beginPath();
+    ctx.ellipse(s * 0.2, side * s * 0.75, s * 0.85, s * 0.4, side * 0.5, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+  // body
+  const bg = ctx.createLinearGradient(0, -s * 0.4, 0, s * 0.4);
+  bg.addColorStop(0, '#ffd23f'); bg.addColorStop(1, '#e8a80c');
+  ctx.fillStyle = bg;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, s * 1.05, s * 0.62, 0, 0, TAU);
+  ctx.fill();
+  // stripes
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(0, 0, s * 1.05, s * 0.62, 0, 0, TAU);
+  ctx.clip();
+  ctx.fillStyle = '#2e2200';
+  ctx.fillRect(-s * 0.15, -s * 0.7, s * 0.26, s * 1.4);
+  ctx.fillRect(s * 0.35, -s * 0.7, s * 0.26, s * 1.4);
+  ctx.restore();
+  // head
+  ctx.fillStyle = '#2e2200';
+  ctx.beginPath();
+  ctx.arc(-s * 1.0, 0, s * 0.34, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+}
+
+// ---------- light rays ----------
+function drawRays(t) {
+  ctx.save();
+  ctx.globalAlpha = 0.10 + Math.sin(t * 0.4) * 0.03;
+  ctx.fillStyle = '#fff6c0';
+  const sx = W * 0.72, sy = -40;
+  for (let i = 0; i < 5; i++) {
+    const a = 0.5 + i * 0.16 + Math.sin(t * 0.3 + i) * 0.02;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx + Math.sin(a - 0.03) * H * 1.6, H * 1.6);
+    ctx.lineTo(sx + Math.sin(a + 0.03) * H * 1.6, H * 1.6);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// ---------- build ----------
+function buildScene() {
+  makeBackground();
+  makeClouds();
+  makeGrass();
+  makeFlowers();
+  insects = makeInsects();
+}
+
+// ---------- main loop ----------
+let t0 = performance.now();
+function frame(now) {
+  const t = ((now - t0) / 1000) % 3600; // long loop, natural
+
+  drawBackground(t);
+  drawRays(t);
+
+  // back grass
+  for (const b of grass) {
+    if (b.y < H * 0.9) drawGrass(b, t);
+  }
+
+  // back flowers
+  for (const f of flowersBack) {
+    const head = drawStem(f, t);
+    drawFlowerHead(f, t, head);
+  }
+
+  // front grass row
+  for (const b of grass) {
+    if (b.y >= H * 0.9) drawGrass(b, t);
+  }
+
+  // insects (behind biggest flowers? draw some before, some after)
+  let drawn = 0;
+  for (const ins of insects) {
+    if (ins.kind === 'butterfly') drawButterfly(ins, t); else drawBee(ins, t);
+    drawn++;
+    if (drawn === 4) {
+      // draw a couple of foreground flowers over insects, then continue
+      for (let i = 0; i < 4 && i < flowersFront.length; i++) {
+        const f = flowersFront[i];
+        const head = drawStem(f, t);
+        drawFlowerHead(f, t, head);
+      }
+    }
+  }
+
+  // remaining foreground flowers on top
+  for (let i = 4; i < flowersFront.length; i++) {
+    const f = flowersFront[i];
+    const head = drawStem(f, t);
+    drawFlowerHead(f, t, head);
+  }
+
+  // warm vignette / sunlight tint
+  const vg = ctx.createRadialGradient(W * 0.62, H * 0.34, H * 0.2, W * 0.5, H * 0.5, H * 1.05);
+  vg.addColorStop(0, 'rgba(255,236,150,0.10)');
+  vg.addColorStop(0.6, 'rgba(255,220,120,0.04)');
+  vg.addColorStop(1, 'rgba(40,80,20,0.18)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, W, H);
+
+  // floating pollen sparkles
+  ctx.fillStyle = 'rgba(255,250,200,0.8)';
+  for (let i = 0; i < 22; i++) {
+    const px = (seeded(i + 9500) * W + t * (10 + seeded(i) * 20)) % W;
+    const py = (seeded(i + 9600) * H + Math.sin(t * 0.8 + i) * 20 + t * 6) % H;
+    ctx.globalAlpha = 0.3 + Math.abs(Math.sin(t * 2 + i)) * 0.5;
+    ctx.beginPath();
+    ctx.arc(px, py, 1.2 + seeded(i + 9700) * 1.6, 0, TAU);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  requestAnimationFrame(frame);
+}
+
+window.addEventListener('resize', resize);
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
