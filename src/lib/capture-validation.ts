@@ -142,10 +142,14 @@ export async function convertWebmToMp4IfAvailable(
   durationMs: number
 ): Promise<boolean> {
   try {
+    // Playwright's initial 1-2 recorded frames can capture Chromium's pre-resize
+    // 800x450 canvas padded with gray; skip the first 0.5s on normal captures.
+    const trimStartArgs = durationMs >= 2000 ? ["-ss", "0.5"] : [];
     await execFileAsync("ffmpeg", [
       "-y",
       "-i",
       inputPath,
+      ...trimStartArgs,
       "-t",
       (durationMs / 1000).toFixed(3),
       "-an",

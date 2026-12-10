@@ -259,21 +259,27 @@ function RunCard({
   onTogglePick: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const hoveredRef = useRef(false);
+  const [hovered, setHovered] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const backend = run.runner?.backendLabel ?? run.runner?.modelSource ?? "Unrecorded";
   const fps = run.capture?.video?.quality?.measuredFps;
 
   const startHover = () => {
+    hoveredRef.current = true;
+    setHovered(true);
     const v = videoRef.current;
     if (!v || !run.urls.video) return;
     if (!v.src) v.src = run.urls.video;
     v.play().catch(() => {});
   };
   const stopHover = () => {
+    hoveredRef.current = false;
+    setHovered(false);
+    setVideoReady(false);
     const v = videoRef.current;
     if (!v) return;
     v.pause();
-    setVideoReady(false);
   };
 
   return (
@@ -298,8 +304,17 @@ function RunCard({
             loop
             playsInline
             preload="none"
-            onCanPlay={() => setVideoReady(true)}
-            className={cn("pointer-events-none absolute inset-0 size-full object-cover transition-opacity duration-200", videoReady ? "opacity-100" : "opacity-0")}
+            onLoadedMetadata={(e) => {
+              const v = e.currentTarget;
+              if (v.duration > 0.6 && v.currentTime < 0.25) v.currentTime = 0.25;
+            }}
+            onPlaying={() => {
+              if (hoveredRef.current) setVideoReady(true);
+            }}
+            className={cn(
+              "pointer-events-none absolute inset-0 size-full object-cover transition-opacity duration-200",
+              hovered && videoReady ? "opacity-100" : "opacity-0",
+            )}
           />
         )}
         <div className="pointer-events-none absolute inset-x-2 top-2 flex items-center justify-between">
