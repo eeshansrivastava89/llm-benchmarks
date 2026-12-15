@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,6 +9,7 @@ import {
   extractToolResult,
   LiveTraceTracker,
   persistToolImages,
+  readLatestLiveTrace,
 } from "../../server/pi-rpc-runner.ts";
 
 const tempDirs: string[] = [];
@@ -283,5 +284,66 @@ describe("Pi RPC live trace tracking", () => {
       summary: "Plan the cherry tree layout",
       streaming: false,
     });
+  });
+
+  it("caps streaming thinking body size while preserving total char count and finalizes streaming steps on abort", () => {
+    const snapshot = createEmptyLiveSnapshot();
+    snapshot.status = "running";
+    const tracker = new LiveTraceTracker();
+
+    tracker.applyEvent(snapshot, { type: "turn_start" }, 100);
+    tracker.applyEvent(
+      snapshot,
+      { type: "message_update", assistantMessageEvent: { type: "thinking_start", contentIndex: 0 } },
+      110,
+    );
+    const chunk = "Detailed reasoning line about meadow geometry.\n" + "x".repeat(1000);
+    for (let i = 0; i < 10; i++) {
+      tracker.applyEvent(
+        snapshot,
+        { type: "message_update", assistantMessageEvent: { type: "thinking_delta", contentIndex: 0, delta: chunk } },
+        120 + i * 10,
+      );
+    }
+
+    const thinkingStep = snapshot.steps[0];
+    expect(thinkingStep?.kind).toBe("thinking");
+    if (thinkingStep?.kind === "thinking") {
+      expect(thinkingStep.chars).toBe(chunk.length * 10);
+      expect(thinkingStep.body.length).toBeLessThanOrEqual(2400);
+      expect(thinkingStep.summary).toBe("Detailed reasoning line about meadow geometry.");
+      expect(thinkingStep.streaming).toBe(true);
+    }
+
+    tracker.finalizeStreaming(snapshot, { aborted: true });
+    if (thinkingStep?.kind === "thinking") {
+      expect(thinkingStep.streaming).toBe(false);
+    }
+  });
+
+  it("reads the newest live trace by recency rather than benchmarkId alphabetical order", async () => {
+    const root = await mkdtemp(join(tmpdir(), "visual-bench-latest-trace-"));
+    tempDirs.push(root);
+    const dir = join(root, ".bench-runtime", "live-runs");
+    await mkdir(dir, { recursive: true });
+
+    const olderPath = join(dir, "sunset-ocean-study__2026-11-28T15-23-04-972Z.json");
+    const newerPath = join(dir, "macro-wildflower-meadow__2026-12-15T12-53-35-411Z.json");
+    await writeFile(
+      olderPath,
+      JSON.stringify({ ...createEmptyLiveSnapshot(), benchmarkId: "sunset-ocean-study", runId: "2026-11-28T15-23-04-972Z" }),
+      "utf8",
+    );
+    await writeFile(
+      newerPath,
+      JSON.stringify({ ...createEmptyLiveSnapshot(), benchmarkId: "macro-wildflower-meadow", runId: "2026-12-15T12-53-35-411Z" }),
+      "utf8",
+    );
+    await utimes(olderPath, new Date("2026-11-28T15:30:00Z"), new Date("2026-11-28T15:30:00Z"));
+    await utimes(newerPath, new Date("2026-12-15T12:55:44Z"), new Date("2026-12-15T12:55:44Z"));
+
+    const latest = await readLatestLiveTrace(root);
+    expect(latest?.benchmarkId).toBe("macro-wildflower-meadow");
+    expect(latest?.runId).toBe("2026-12-15T12-53-35-411Z");
   });
 });

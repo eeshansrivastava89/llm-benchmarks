@@ -18,6 +18,7 @@ import {
 } from "../src/write-confinement.mjs";
 
 const DIAGNOSTIC_STAGING_DIR = ".bench-session";
+const MAX_THINKING_BODY_CHARS = 2400;
 const WRITE_BOUNDARY_PROMPT =
   "Write durable benchmark outputs only in the current run directory. The operating-system policy blocks persistent writes elsewhere; host reads, installed tools, IPC, and network access remain available.";
 
@@ -177,6 +178,7 @@ export class LiveRunManager extends EventEmitter {
   private pendingImageWrites = new Set<Promise<void>>();
   private lastDeltaEmit = 0;
   private settling = false;
+  private launching = false;
 
   constructor(options: LiveRunnerOptions) {
     super();
@@ -220,22 +222,32 @@ export class LiveRunManager extends EventEmitter {
       benchmark,
     }));
 
-    // If an active run is currently running/capturing, append to queue.
-    if (this.snapshot.status === "running" || this.snapshot.status === "capturing" || this.snapshot.status === "starting") {
+    // If an active run is currently starting/running/capturing, append to queue.
+    if (
+      this.launching ||
+      this.snapshot.status === "running" ||
+      this.snapshot.status === "capturing" ||
+      this.snapshot.status === "starting"
+    ) {
       this.pendingJobs.push(...jobs);
       this.emitState();
       return this.getSnapshot();
     }
 
-    // If an older session is sitting idle/settled waiting for follow-up, close it cleanly first.
-    if (this.active) {
-      await this.closeSession();
-    }
+    this.launching = true;
+    try {
+      // If an older session is sitting idle/settled waiting for follow-up, close it cleanly first.
+      if (this.active) {
+        await this.closeSession();
+      }
 
-    const [first, ...rest] = jobs;
-    this.pendingJobs = rest;
-    await this.launchJob(first);
-    return this.getSnapshot();
+      const [first, ...rest] = jobs;
+      this.pendingJobs = rest;
+      await this.launchJob(first);
+      return this.getSnapshot();
+    } finally {
+      this.launching = false;
+    }
   }
 
   async continueRun(input: {
@@ -314,6 +326,7 @@ export class LiveRunManager extends EventEmitter {
     } catch {
       // ignore broken pipe
     }
+    this.trace.finalizeStreaming(this.snapshot, { aborted: true });
     this.pushStep({
       id: `sys-stop-${Date.now()}`,
       turn: this.snapshot.turn,
@@ -685,6 +698,7 @@ export class LiveRunManager extends EventEmitter {
 
     try {
       if (aborted) {
+        this.trace.finalizeStreaming(this.snapshot, { aborted: true });
         this.snapshot.status = "stopped";
         this.snapshot.endedAt = Date.now();
         this.snapshot.activity = null;
@@ -779,6 +793,7 @@ export class LiveRunManager extends EventEmitter {
   }
 
   private async failActiveRun(ctx: ActiveProcessContext, reason: string): Promise<void> {
+    this.trace.finalizeStreaming(this.snapshot, { aborted: true });
     this.snapshot.status = "failed";
     this.snapshot.error = reason;
     this.snapshot.endedAt = Date.now();
@@ -856,6 +871,21 @@ export class LiveTraceTracker {
     this.lastAssistantError = null;
   }
 
+  finalizeStreaming(snapshot: LiveRunSnapshot, options: { aborted?: boolean } = {}): boolean {
+    let changed = false;
+    for (const step of snapshot.steps) {
+      if ((step.kind === "thinking" || step.kind === "text") && step.streaming) {
+        step.streaming = false;
+        changed = true;
+      } else if (step.kind === "tool" && (step.status === "streaming" || step.status === "running")) {
+        step.status = options.aborted ? "error" : "done";
+        changed = true;
+      }
+    }
+    this.pendingThinking.clear();
+    return changed;
+  }
+
   applyEvent(snapshot: LiveRunSnapshot, record: Record<string, unknown>, now = Date.now()): TraceEventResult {
     const type = String(record.type ?? "");
 
@@ -912,8 +942,10 @@ export class LiveTraceTracker {
         const delta = String(ev.delta ?? "");
         const pending = this.pendingThinking.get(idx);
         if (pending) {
-          pending.body += delta;
-          pending.chars = pending.body.length;
+          pending.chars += delta.length;
+          if (pending.body.length < MAX_THINKING_BODY_CHARS) {
+            pending.body += delta.slice(0, MAX_THINKING_BODY_CHARS - pending.body.length);
+          }
           if (pending.body.trim().length > 0) {
             this.pendingThinking.delete(idx);
             const firstLine = pending.body.trim().split("\n")[0]?.slice(0, 110);
@@ -933,7 +965,7 @@ export class LiveTraceTracker {
             turn: snapshot.turn,
             kind: "thinking",
             summary: "Thinking…",
-            body: delta,
+            body: delta.slice(0, MAX_THINKING_BODY_CHARS),
             chars: delta.length,
             streaming: true,
             at: now,
@@ -950,10 +982,14 @@ export class LiveTraceTracker {
           return { emit: "immediate" };
         }
 
-        step.body += delta;
-        step.chars = step.body.length;
-        const firstLine = step.body.trim().split("\n")[0]?.slice(0, 110);
-        if (firstLine) step.summary = firstLine;
+        step.chars += delta.length;
+        if (step.body.length < MAX_THINKING_BODY_CHARS) {
+          step.body += delta.slice(0, MAX_THINKING_BODY_CHARS - step.body.length);
+        }
+        if (step.summary === "Thinking…" || step.body.length <= 140) {
+          const firstLine = step.body.trim().split("\n")[0]?.slice(0, 110);
+          if (firstLine) step.summary = firstLine;
+        }
         snapshot.activity = "Thinking…";
         return { emit: "throttled" };
       }
@@ -966,8 +1002,8 @@ export class LiveTraceTracker {
           if (content.trim().length === 0) {
             return { emit: usageUpdated ? "throttled" : "none" };
           }
-          pending.body = content.slice(0, 2400);
-          pending.chars = content.length;
+          pending.body = content.slice(0, MAX_THINKING_BODY_CHARS);
+          pending.chars = Math.max(content.length, pending.chars);
           pending.summary = content.trim().split("\n")[0]?.slice(0, 110) || "Thought";
           pending.streaming = false;
           this.streamBlocks.set(idx, pending);
@@ -982,8 +1018,8 @@ export class LiveTraceTracker {
             removeSnapshotStep(snapshot, step.id);
             return { emit: "immediate" };
           }
-          step.body = content.slice(0, 2400);
-          step.chars = content.length;
+          step.body = content.slice(0, MAX_THINKING_BODY_CHARS);
+          step.chars = Math.max(content.length, step.chars);
           step.summary = content.trim().split("\n")[0]?.slice(0, 110) || "Thought";
           step.streaming = false;
           return { emit: "immediate" };
@@ -1553,9 +1589,19 @@ async function fileExists(p: string): Promise<boolean> {
 export async function readLatestLiveTrace(rootDir: string): Promise<LiveRunSnapshot | null> {
   const dir = join(rootDir, ".bench-runtime", "live-runs");
   try {
-    const names = (await readdir(dir)).filter((n) => n.endsWith(".json")).sort();
+    const names = (await readdir(dir)).filter((n) => n.endsWith(".json"));
     if (!names.length) return null;
-    const raw = await readFile(join(dir, names.at(-1)!), "utf8");
+    const entries = await Promise.all(
+      names.map(async (name) => {
+        const fullPath = join(dir, name);
+        const info = await stat(fullPath);
+        const sepIdx = name.indexOf("__");
+        const runKey = sepIdx >= 0 ? name.slice(sepIdx + 2, -5) : name;
+        return { fullPath, mtimeMs: info.mtimeMs, runKey };
+      }),
+    );
+    entries.sort((a, b) => b.mtimeMs - a.mtimeMs || b.runKey.localeCompare(a.runKey));
+    const raw = await readFile(entries[0]!.fullPath, "utf8");
     const parsed = JSON.parse(raw) as LiveRunSnapshot;
     return {
       ...parsed,

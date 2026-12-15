@@ -176,28 +176,76 @@ export function createApp(deps: ServerDeps = {}) {
   app.get("/api/events", (c) => {
     return streamSSE(c, async (stream) => {
       let open = true;
-      const send = (event: string, data: unknown) => {
-        if (!open) return;
-        void stream.writeSSE({ event, data: JSON.stringify(data) }).catch(() => {
+      let flushing = false;
+      const queuedEvents: Array<{ event: string; data: string }> = [];
+      let pendingLiveState: string | null = null;
+
+      const isAlive = () => open && !stream.aborted && !stream.closed;
+
+      const flush = async () => {
+        if (flushing) return;
+        flushing = true;
+        try {
+          while (isAlive() && (queuedEvents.length > 0 || pendingLiveState !== null)) {
+            if (queuedEvents.length > 0) {
+              const next = queuedEvents.shift()!;
+              await stream.writeSSE(next);
+            } else if (pendingLiveState !== null) {
+              const payload = pendingLiveState;
+              pendingLiveState = null;
+              await stream.writeSSE({ event: "live:state", data: payload });
+            }
+          }
+        } catch {
           open = false;
-        });
+        } finally {
+          flushing = false;
+          if (!isAlive()) {
+            open = false;
+            sseClients.delete(send);
+          }
+        }
       };
-      sseClients.add(send);
-      await stream.writeSSE({ event: "build", data: buildId });
+
+      const send = (event: string, data: unknown) => {
+        if (!isAlive()) {
+          open = false;
+          sseClients.delete(send);
+          return;
+        }
+        const serialized = JSON.stringify(data);
+        if (event === "live:state") {
+          // Coalesce bursty live:state updates so slow consumers always get the latest snapshot.
+          pendingLiveState = serialized;
+        } else {
+          if (queuedEvents.length > 32) queuedEvents.shift();
+          queuedEvents.push({ event, data: serialized });
+        }
+        void flush();
+      };
 
       stream.onAbort(() => {
         open = false;
         sseClients.delete(send);
       });
 
-      while (open) {
+      await stream.writeSSE({ event: "build", data: buildId, retry: 1500 });
+      if (!isAlive()) return;
+
+      sseClients.add(send);
+      const currentLive = liveManager.getSnapshot();
+      if (currentLive.status !== "idle" || currentLive.steps.length > 0) {
+        send("live:state", currentLive);
+      }
+
+      while (isAlive()) {
         await stream.sleep(15_000);
-        if (open) {
-          await stream.writeSSE({ event: "ping", data: String(Date.now()) }).catch(() => {
-            open = false;
-          });
+        if (isAlive()) {
+          queuedEvents.push({ event: "ping", data: String(Date.now()) });
+          await flush();
         }
       }
+      open = false;
       sseClients.delete(send);
     });
   });

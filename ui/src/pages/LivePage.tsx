@@ -533,7 +533,11 @@ function TraceStep({
           <span className="shrink-0 font-medium text-ink-2">Thinking</span>
           <span className="min-w-0 flex-1 truncate">{step.summary}</span>
           <span className="shrink-0 text-micro text-faint tnum">
-            {step.streaming ? "streaming…" : `${(step.chars / 1000).toFixed(1)}k`}
+            {step.streaming
+              ? step.chars >= 100
+                ? `streaming · ${(step.chars / 1000).toFixed(1)}k`
+                : "streaming…"
+              : `${(step.chars / 1000).toFixed(1)}k`}
           </span>
         </summary>
         <div className="max-h-44 overflow-y-auto border-t px-3 py-2 text-label whitespace-pre-wrap text-ink-2">

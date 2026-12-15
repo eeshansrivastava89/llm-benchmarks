@@ -135,4 +135,44 @@ describe("Hono server API", () => {
     const liveImgTraversal = await app.request("/api/live/image/..%2F..%2Fetc%2Fpasswd.png");
     expect(liveImgTraversal.status).toBe(400);
   });
+
+  it("streams build, retry, and current live snapshot immediately when connecting to /api/events", async () => {
+    const { root, runsRoot, benchmarkDirectory } = await makeTempWorkspace();
+    const { app, liveManager } = createApp({
+      rootDir: root,
+      runsRoot,
+      benchmarkDirectory,
+      buildId: "test-build-123",
+    });
+
+    // Simulate an active snapshot state on the runner
+    (liveManager as unknown as { snapshot: { status: string; benchmarkId: string } }).snapshot.status = "running";
+    (liveManager as unknown as { snapshot: { status: string; benchmarkId: string } }).snapshot.benchmarkId = "sakura";
+
+    const controller = new AbortController();
+    const res = await app.request("/api/events", { signal: controller.signal });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let received = "";
+    const deadline = Date.now() + 2000;
+    while (Date.now() < deadline && !received.includes("event: live:state")) {
+      const { value, done } = await Promise.race([
+        reader.read(),
+        new Promise<{ value: undefined; done: true }>((r) => setTimeout(() => r({ value: undefined, done: true }), 400)),
+      ]);
+      if (value) received += decoder.decode(value, { stream: true });
+      if (done) break;
+    }
+    controller.abort();
+    await reader.cancel().catch(() => {});
+
+    expect(received).toContain("event: build");
+    expect(received).toContain("data: test-build-123");
+    expect(received).toContain("retry: 1500");
+    expect(received).toContain("event: live:state");
+    expect(received).toContain('"benchmarkId":"sakura"');
+  });
 });

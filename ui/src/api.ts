@@ -134,12 +134,18 @@ export const api = {
   getProviders: (refresh = false) =>
     call<ProvidersResponse>(`/api/providers${refresh ? "?refresh=1" : ""}`),
   getLive: () => call<{ live: LiveRunSnapshot }>("/api/live"),
-  startRun: (data: { provider: string; modelId: string; benchmarkIds: string[] }) =>
-    call<{ live: LiveRunSnapshot }>("/api/live/start", { method: "POST", body: JSON.stringify(data) }),
-  continueRun: (data: { runDirectory: string; provider: string; modelId: string }) =>
-    call<{ live: LiveRunSnapshot }>("/api/live/continue", { method: "POST", body: JSON.stringify(data) }),
-  sendLiveMessage: (message: string) =>
-    call<{ live: LiveRunSnapshot }>("/api/live/message", { method: "POST", body: JSON.stringify({ message }) }),
+  startRun: (data: { provider: string; modelId: string; benchmarkIds: string[] }) => {
+    ensureEventsConnected();
+    return call<{ live: LiveRunSnapshot }>("/api/live/start", { method: "POST", body: JSON.stringify(data) });
+  },
+  continueRun: (data: { runDirectory: string; provider: string; modelId: string }) => {
+    ensureEventsConnected();
+    return call<{ live: LiveRunSnapshot }>("/api/live/continue", { method: "POST", body: JSON.stringify(data) });
+  },
+  sendLiveMessage: (message: string) => {
+    ensureEventsConnected();
+    return call<{ live: LiveRunSnapshot }>("/api/live/message", { method: "POST", body: JSON.stringify({ message }) });
+  },
   stopLive: () => call<{ live: LiveRunSnapshot }>("/api/live/stop", { method: "POST", body: "{}" }),
   closeLive: () => call<{ live: LiveRunSnapshot }>("/api/live/close", { method: "POST", body: "{}" }),
   patchRun: (data: { runDirectory: string; backend?: string; modelId?: string }) =>
@@ -166,26 +172,96 @@ export const queryClient = new QueryClient({
 });
 
 let eventSource: EventSource | null = null;
-export function connectEvents(): void {
-  if (IS_STATIC_MODE || eventSource || typeof EventSource === "undefined") return;
-  eventSource = new EventSource("/api/events");
-  let build: string | null = null;
+let eventsInitialized = false;
+let hasConnectedOnce = false;
+let lastBuildId: string | null = null;
+let lastSseMessageAt = 0;
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let hiddenCloseTimer: ReturnType<typeof setTimeout> | null = null;
+let reconnectDelayMs = 1_000;
 
-  eventSource.addEventListener("build", (e) => {
-    const val = (e as MessageEvent).data;
-    if (build && build !== val) location.reload();
-    build = val;
+function isSseHealthy(maxSilenceMs = 25_000): boolean {
+  if (!eventSource || eventSource.readyState !== EventSource.OPEN) return false;
+  if (lastSseMessageAt === 0) return false;
+  return Date.now() - lastSseMessageAt < maxSilenceMs;
+}
+
+function closeEventSource(): void {
+  if (eventSource) {
+    eventSource.close();
+    eventSource = null;
+  }
+}
+
+function scheduleReconnect(): void {
+  if (IS_STATIC_MODE || reconnectTimer || typeof EventSource === "undefined") return;
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+  const delay = reconnectDelayMs;
+  reconnectDelayMs = Math.min(reconnectDelayMs * 2, 5_000);
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    openEventSource();
+  }, delay);
+}
+
+function openEventSource(): void {
+  if (IS_STATIC_MODE || typeof EventSource === "undefined") return;
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+  if (eventSource && eventSource.readyState !== EventSource.CLOSED) return;
+
+  closeEventSource();
+  const es = new EventSource("/api/events");
+  eventSource = es;
+
+  const markAlive = () => {
+    lastSseMessageAt = Date.now();
+  };
+
+  es.addEventListener("open", () => {
+    if (eventSource !== es) return;
+    markAlive();
+    reconnectDelayMs = 1_000;
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (hasConnectedOnce) {
+      void queryClient.invalidateQueries({ queryKey: ["live"] });
+      void queryClient.invalidateQueries({ queryKey: ["runs"] });
+    }
+    hasConnectedOnce = true;
   });
-  eventSource.addEventListener("runs:changed", () => {
+
+  es.addEventListener("error", () => {
+    if (eventSource !== es) return;
+    if (es.readyState === EventSource.CLOSED) {
+      closeEventSource();
+      scheduleReconnect();
+    }
+  });
+
+  es.addEventListener("build", (e) => {
+    markAlive();
+    const val = (e as MessageEvent).data;
+    if (lastBuildId && lastBuildId !== val) location.reload();
+    lastBuildId = val;
+  });
+  es.addEventListener("ping", () => {
+    markAlive();
+  });
+  es.addEventListener("runs:changed", () => {
+    markAlive();
     void queryClient.invalidateQueries({ queryKey: ["runs"] });
     void queryClient.invalidateQueries({ queryKey: ["publish"] });
     void queryClient.invalidateQueries({ queryKey: ["benchmarks"] });
   });
-  eventSource.addEventListener("publish:changed", () => {
+  es.addEventListener("publish:changed", () => {
+    markAlive();
     void queryClient.invalidateQueries({ queryKey: ["publish"] });
     void queryClient.invalidateQueries({ queryKey: ["runs"] });
   });
-  eventSource.addEventListener("live:state", (e) => {
+  es.addEventListener("live:state", (e) => {
+    markAlive();
     try {
       const live = JSON.parse((e as MessageEvent).data) as LiveRunSnapshot;
       queryClient.setQueryData(["live"], { live });
@@ -193,9 +269,73 @@ export function connectEvents(): void {
       // ignore malformed event
     }
   });
-  eventSource.addEventListener("live:preview", () => {
+  es.addEventListener("live:preview", () => {
+    markAlive();
     void queryClient.invalidateQueries({ queryKey: ["live"] });
   });
+}
+
+export function ensureEventsConnected(): void {
+  if (IS_STATIC_MODE || typeof EventSource === "undefined") return;
+  if (hiddenCloseTimer) {
+    clearTimeout(hiddenCloseTimer);
+    hiddenCloseTimer = null;
+  }
+  if (!eventSource || eventSource.readyState === EventSource.CLOSED) {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    openEventSource();
+  }
+}
+
+export function connectEvents(): void {
+  if (IS_STATIC_MODE || typeof EventSource === "undefined") return;
+  ensureEventsConnected();
+  if (eventsInitialized) return;
+  eventsInitialized = true;
+
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        ensureEventsConnected();
+        void queryClient.invalidateQueries({ queryKey: ["live"] });
+      } else {
+        // Release SSE socket after a brief grace period in background tabs so
+        // multiple open tabs never exhaust the browser's HTTP/1.1 connection pool.
+        if (!hiddenCloseTimer) {
+          hiddenCloseTimer = setTimeout(() => {
+            hiddenCloseTimer = null;
+            if (document.visibilityState === "hidden") closeEventSource();
+          }, 5_000);
+        }
+      }
+    });
+  }
+
+  if (typeof window !== "undefined") {
+    const resume = () => {
+      ensureEventsConnected();
+      if (!isSseHealthy(10_000)) {
+        void queryClient.invalidateQueries({ queryKey: ["live"] });
+      }
+    };
+    window.addEventListener("online", resume);
+    window.addEventListener("focus", resume);
+
+    // Watchdog: recycle half-open/stalled SSE connections that missed the 15s server ping.
+    window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (!eventSource || eventSource.readyState === EventSource.CLOSED) {
+        openEventSource();
+      } else if (lastSseMessageAt > 0 && Date.now() - lastSseMessageAt > 25_000) {
+        closeEventSource();
+        openEventSource();
+        void queryClient.invalidateQueries({ queryKey: ["live"] });
+      }
+    }, 5_000);
+  }
 }
 
 export function useRuns() {
@@ -208,7 +348,22 @@ export function useProviders() {
   return useQuery({ queryKey: ["providers"], queryFn: () => api.getProviders(false), enabled: !IS_STATIC_MODE, staleTime: 30_000 });
 }
 export function useLive() {
-  return useQuery({ queryKey: ["live"], queryFn: api.getLive, enabled: !IS_STATIC_MODE, staleTime: Infinity });
+  return useQuery({
+    queryKey: ["live"],
+    queryFn: api.getLive,
+    enabled: !IS_STATIC_MODE,
+    staleTime: Infinity,
+    refetchInterval: (query) => {
+      const status = query.state.data?.live?.status;
+      const active = status === "starting" || status === "running" || status === "capturing";
+      if (!active) return false;
+      if (!isSseHealthy(4_000)) {
+        ensureEventsConnected();
+        return 1_500;
+      }
+      return 10_000;
+    },
+  });
 }
 export function usePublishStatus() {
   return useQuery({ queryKey: ["publish"], queryFn: api.getPublishStatus, enabled: !IS_STATIC_MODE });
