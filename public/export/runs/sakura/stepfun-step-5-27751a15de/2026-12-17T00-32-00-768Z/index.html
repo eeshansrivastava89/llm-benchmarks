@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sakura — a quiet spring</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+  body { background: #eadcf0; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .caption { position: fixed; left: 0; right: 0; bottom: max(22px, env(safe-area-inset-bottom)); text-align: center; pointer-events: none; font: 400 11px/1.4 Georgia, 'Times New Roman', serif; letter-spacing: .34em; color: rgba(91,66,88,.48); text-transform: uppercase; }
+  @media (max-width: 600px) { .caption { font-size: 9px; letter-spacing: .25em; bottom: 16px; } }
+</style>
+</head>
+<body>
+<canvas id="scene" aria-label="A compact cherry blossom tree in a gentle spring petal storm"></canvas>
+<div class="caption">a moment, forever in bloom</div>
+<script>
+(() => {
+  'use strict';
+  const canvas = document.getElementById('scene');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const clamp = (v,a,b) => Math.max(a, Math.min(b,v));
+  let W=0, H=0, DPR=1, time=0, last=0;
+  let treeScale=1, treeX=0, treeBase=0;
+  let sprites=[], branches=[], blossoms=[], petals=[], twigs=[];
+  const rand = (() => { let s=192837; return () => (s = Math.imul(1664525,s)+1013904223|0) / 4294967296; })();
+  const rr = (a,b) => a + (b-a)*rand();
+
+  function makeBlossomSprite(i) {
+    const c=document.createElement('canvas'), S=48; c.width=c.height=S*2;
+    const g=c.getContext('2d'); g.translate(S,S); g.scale(2,2);
+    const hues=[[255,245,248],[255,226,235],[250,207,222],[255,237,242],[247,190,213]];
+    const col=hues[i%hues.length];
+    // Five soft petals with a slightly irregular, notched silhouette.
+    for(let p=0;p<5;p++) {
+      g.save(); g.rotate(p*Math.PI*2/5+rr(-.09,.09));
+      g.beginPath(); g.moveTo(0,0);
+      g.bezierCurveTo(-5,-5,-6.7,-10.5,-2.8,-13.2);
+      g.quadraticCurveTo(0,-14.3,0,-12.3);
+      g.quadraticCurveTo(1.5,-14.7,4.2,-13);
+      g.bezierCurveTo(7,-10.5,5,-4,0,0);
+      g.fillStyle=`rgba(${col[0]},${col[1]},${col[2]},.97)`; g.fill();
+      g.strokeStyle='rgba(213,130,161,.24)'; g.lineWidth=.35; g.stroke();
+      g.restore();
+    }
+    const glow=g.createRadialGradient(0,0,0,0,0,8);
+    glow.addColorStop(0,'rgba(255,244,199,.95)'); glow.addColorStop(.35,'rgba(255,221,164,.6)'); glow.addColorStop(1,'rgba(255,210,175,0)');
+    g.fillStyle=glow; g.beginPath(); g.arc(0,0,8,0,7); g.fill();
+    g.fillStyle='#b97386'; for(let k=0;k<6;k++){ const a=k*1.047; g.beginPath(); g.arc(Math.cos(a)*1.7,Math.sin(a)*1.7,.55,0,7);g.fill(); }
+    g.fillStyle='#fff3cd'; g.beginPath(); g.arc(0,0,1.15,0,7);g.fill();
+    return c;
+  }
+
+  function branch(x,y,len,ang,width,depth) {
+    const ex=x+Math.cos(ang)*len, ey=y+Math.sin(ang)*len;
+    const bend=rr(-28,28), mx=(x+ex)/2-Math.sin(ang)*bend, my=(y+ey)/2+Math.cos(ang)*bend;
+    branches.push({x,y,mx,my,ex,ey,width,depth});
+    if(depth<=0 || len<12) {
+      for(let k=0;k<6;k++) blossoms.push({x:ex+rr(-13,13),y:ey+rr(-10,10),r:rr(6,9),s:rand()|0,a:rr(-.5,.5),phase:rr(0,7)});
+      return;
+    }
+    const count = depth>3 ? 2 : (rand()>.18?2:3);
+    for(let j=0;j<count;j++) {
+      const spread=depth>3?.43:.62;
+      branch(ex,ey,len*rr(.65,.79),ang+rr(-spread,spread),width*rr(.61,.73),depth-1);
+    }
+    if(depth<2 && rand()>.35) {
+      const a=ang+rr(-1.1,1.1), l=len*rr(.45,.7);
+      twigs.push({x:ex,y:ey,ex:ex+Math.cos(a)*l,ey:ey+Math.sin(a)*l,w:width*.38});
+      blossoms.push({x:ex+Math.cos(a)*l,y:ey+Math.sin(a)*l,r:rr(4,6),s:rand()|0,a:rr(-.5,.5),phase:rr(0,7)});
+    }
+  }
+
+  function buildTree() {
+    branches=[]; blossoms=[]; twigs=[];
+    // A balanced, deliberately compact specimen: wide crown, short graceful trunk.
+    branch(-2, 0, 94, -Math.PI/2+rr(-.02,.02), 17, 3);
+    branch(2, 0, 76, -Math.PI/2+rr(-.02,.02), 12, 3);
+    // Spreading crown limbs begin at the trunk fork, not from the root.
+    // This keeps the canopy low, rounded and safely inside the frame.
+    const limbs=[-2.82,-2.38,-1.94,-1.57,-1.20,-.78,-.33];
+    for(let i=0;i<limbs.length;i++) branch(0,-88,87,limbs[i]+rr(-.07,.07),8.5-i*.35,4);
+    // Airy clusters fill the crown while leaving glimpses of inner branches.
+    const clusters=[[-135,-235,49,46],[-93,-284,55,45],[-38,-305,55,39],[21,-309,53,41],[77,-291,53,45],[132,-248,48,45],[-163,-199,37,34],[162,-192,38,34],[-76,-229,54,43],[0,-247,60,48],[78,-225,50,40]];
+    for(const [cx,cy,rx,ry] of clusters) {
+      const n=44;
+      for(let i=0;i<n;i++) {
+        const a=rand()*Math.PI*2, r=Math.sqrt(rand());
+        const x=cx+Math.cos(a)*rx*r, y=cy+Math.sin(a)*ry*r;
+        blossoms.push({x,y,r:rr(5.4,8.7),s:rand()|0,a:rr(-.7,.7),phase:rr(0,7)});
+        if(i%9===0) {
+          const rootX=cx+rr(-20,20), rootY=cy+ry*rr(.35,.7);
+          twigs.push({x:rootX,y:rootY,ex:x,ey:y,w:rr(.45,.9)});
+        }
+      }
+    }
+    // Blossoms at trunk forks soften the silhouette.
+    for(let i=0;i<22;i++) blossoms.push({x:rr(-18,18),y:rr(-108,-23),r:rr(4,6.5),s:rand()|0,a:rr(-.5,.5),phase:rr(0,7)});
+  }
+
+  function resetPetal(p, initial) {
+    p.x=rr(-W*.18,W*1.18); p.y=initial?rr(-H*.15,H*1.08):rr(-H*.22,-12);
+    p.z=rr(.35,1); p.size=rr(2.6,6.6)*p.z; p.vy=rr(17,36);
+    p.vx=rr(-9,9); p.rot=rr(0,Math.PI*2); p.spin=rr(-1.3,1.3);
+    p.phase=rr(0,7); p.flutter=rr(.8,2.4); p.tone=rand(); p.life=rr(7,16);
+  }
+
+  function resize() {
+    W=innerWidth; H=innerHeight; DPR=Math.min(devicePixelRatio||1,1.75);
+    canvas.width=Math.round(W*DPR); canvas.height=Math.round(H*DPR);
+    canvas.style.width=W+'px'; canvas.style.height=H+'px';
+    // Keep the entire crown safe on narrow screens as well as short screens.
+    treeScale=Math.min(H*.59/430, W*.68/410);
+    treeX=W*.5; treeBase=H*.845;
+    const count=Math.round(clamp(W*H/650,800,2200));
+    if(petals.length!==count) { petals=Array.from({length:count},()=>({})); petals.forEach(p=>resetPetal(p,true)); }
+  }
+
+  function drawSky() {
+    const sky=ctx.createLinearGradient(0,0,0,H);
+    sky.addColorStop(0,'#f6dce8'); sky.addColorStop(.42,'#eee0f2'); sky.addColorStop(.72,'#e4e1f1'); sky.addColorStop(1,'#dad9e9');
+    ctx.fillStyle=sky; ctx.fillRect(0,0,W,H);
+    const sun=ctx.createRadialGradient(W*.81,H*.13,0,W*.81,H*.13,Math.max(W,H)*.48);
+    sun.addColorStop(0,'rgba(255,251,232,.72)'); sun.addColorStop(.23,'rgba(255,244,234,.28)'); sun.addColorStop(1,'rgba(255,245,240,0)');
+    ctx.fillStyle=sun; ctx.fillRect(0,0,W,H);
+    // Very soft high cloud veils.
+    ctx.save();
+    for(let i=0;i<5;i++) {
+      const x=W*(.1+i*.24)+Math.sin(time*.012+i)*15, y=H*(.12+i*.052);
+      const g=ctx.createRadialGradient(x,y,0,x,y,W*.25);
+      g.addColorStop(0,'rgba(255,255,255,.18)'); g.addColorStop(1,'rgba(255,255,255,0)');
+      ctx.fillStyle=g; ctx.fillRect(0,0,W,H*.45);
+    }
+    ctx.restore();
+  }
+
+  function mountainLayer(base, amp, color, seed, alpha) {
+    ctx.beginPath(); ctx.moveTo(0,H);
+    for(let x=0;x<=W+24;x+=24) {
+      const t=(x/W)*Math.PI*5+seed;
+      const y=base + Math.sin(t)*amp + Math.sin(t*2.17+seed)*amp*.36 + Math.cos(t*.57)*amp*.7;
+      ctx.lineTo(x,y);
+    }
+    ctx.lineTo(W,H); ctx.closePath(); ctx.fillStyle=color; ctx.globalAlpha=alpha; ctx.fill(); ctx.globalAlpha=1;
+  }
+
+  function drawMountains() {
+    mountainLayer(H*.66,H*.042,'#c6c6df',.7,.36);
+    mountainLayer(H*.735,H*.036,'#bdbfd8',2.1,.33);
+    mountainLayer(H*.805,H*.025,'#aaaac9',4.3,.24);
+    // Mist erases the foothills into the horizon.
+    const mist=ctx.createLinearGradient(0,H*.6,0,H*.9);
+    mist.addColorStop(0,'rgba(243,235,248,0)'); mist.addColorStop(.5,'rgba(243,235,248,.55)'); mist.addColorStop(1,'rgba(231,225,241,.12)');
+    ctx.fillStyle=mist; ctx.fillRect(0,H*.6,W,H*.3);
+  }
+
+  function drawGround() {
+    const g=ctx.createRadialGradient(treeX,treeBase+5,0,treeBase+5,treeBase,W*.26);
+    g.addColorStop(0,'rgba(105,86,111,.14)'); g.addColorStop(.45,'rgba(119,99,126,.065)'); g.addColorStop(1,'rgba(119,99,126,0)');
+    ctx.save(); ctx.translate(0,treeBase-2); ctx.scale(1,.14); ctx.translate(0,-treeBase+2);
+    ctx.fillStyle=g; ctx.beginPath(); ctx.ellipse(treeX,treeBase,W*.23,H*.7,0,0,7); ctx.fill(); ctx.restore();
+    // Quiet horizon field, with fallen blossom specks.
+    const field=ctx.createLinearGradient(0,H*.82,0,H);
+    field.addColorStop(0,'rgba(216,210,229,0)'); field.addColorStop(1,'rgba(203,199,221,.33)');
+    ctx.fillStyle=field; ctx.fillRect(0,H*.82,W,H*.18);
+    ctx.fillStyle='rgba(246,215,229,.5)';
+    for(let i=0;i<70;i++) { const x=((i*97.73)%W), y=H*(.86+((i*37)%140)/700); ctx.beginPath(); ctx.ellipse(x,y,rrFixed(i,1)*2+.7,.7,rrFixed(i,2)*3,0,7);ctx.fill(); }
+  }
+  function rrFixed(i,j){ return ((Math.sin(i*12.9898+j*78.233)*43758.5453)%1+1)%1; }
+
+  function drawBranch(b) {
+    ctx.beginPath(); ctx.moveTo(b.x,b.y); ctx.quadraticCurveTo(b.mx,b.my,b.ex,b.ey);
+    ctx.strokeStyle=b.depth>4?'#46333e':'#593e4a'; ctx.lineCap='round'; ctx.lineWidth=b.width; ctx.stroke();
+    if(b.width>2.5) { ctx.strokeStyle='rgba(241,206,205,.16)';ctx.lineWidth=Math.max(.5,b.width*.13);ctx.stroke(); }
+  }
+
+  function drawBlossom(b) {
+    const sway=Math.sin(time*.85+b.phase)*1.05;
+    const s=sprites[b.s];
+    ctx.save(); ctx.translate(b.x+sway,b.y+Math.cos(time*.62+b.phase)*.5); ctx.rotate(b.a+Math.sin(time*.55+b.phase)*.06);
+    const sz=b.r*2.05; ctx.drawImage(s,-sz/2,-sz/2,sz,sz); ctx.restore();
+  }
+
+  function drawTree() {
+    ctx.save(); ctx.translate(treeX,treeBase); ctx.scale(treeScale,treeScale);
+    drawGroundTreeShadow();
+    ctx.lineCap='round';
+    // Roots remain small, close to the trunk.
+    ctx.strokeStyle='#49333d'; ctx.lineWidth=6;
+    for(const dx of [-55,-24,24,57]) { ctx.beginPath(); ctx.moveTo(0,-12); ctx.quadraticCurveTo(dx*.4,-1,dx,2);ctx.lineWidth=2.5;ctx.stroke(); }
+    for(const b of branches) drawBranch(b);
+    ctx.strokeStyle='rgba(87,57,72,.8)'; ctx.lineCap='round';
+    for(const t of twigs) { ctx.beginPath();ctx.moveTo(t.x,t.y);ctx.quadraticCurveTo((t.x+t.ex)/2-3,(t.y+t.ey)/2+3,t.ex,t.ey);ctx.lineWidth=t.w;ctx.stroke(); }
+    // A subtle inner blush makes the crown feel abundant, not sparse.
+    for(const b of blossoms) drawBlossom(b);
+    ctx.restore();
+  }
+  function drawGroundTreeShadow() {
+    const g=ctx.createRadialGradient(0,0,0,0,0,150); g.addColorStop(0,'rgba(86,68,97,.14)');g.addColorStop(1,'rgba(86,68,97,0)');
+    ctx.save();ctx.scale(1,.11);ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,150,0,7);ctx.fill();ctx.restore();
+  }
+
+  function updatePetals(dt) {
+    const burst=(Math.sin(time*.39)+Math.sin(time*.17+1.4));
+    const gust=clamp(burst,-1,1)*17 + 11;
+    const wind=gust + Math.sin(time*.27)*7 + Math.sin(time*.83)*3;
+    for(const p of petals) {
+      const z=p.z;
+      p.y+=p.vy*z*dt;
+      // Rotation tilts each petal, changing its resistance and lateral drift.
+      const flutter=Math.sin(time*p.flutter+p.phase);
+      p.x+=(wind*z*(.7+flutter*.42)+p.vx+flutter*6)*dt;
+      p.rot+=p.spin*dt*(.7+flutter*.35);
+      p.life-=dt;
+      if(p.y>H+14 || p.x>W+30 || p.x<-40 || p.life<0) resetPetal(p,false);
+    }
+  }
+
+  function drawPetal(p,back) {
+    const facing=.28+.72*Math.abs(Math.sin(time*p.flutter+p.phase));
+    const sz=p.size*(back?.8:1);
+    ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.rot+Math.sin(time*.6+p.phase)*.25); ctx.scale(facing,1);
+    ctx.beginPath(); ctx.moveTo(0,-sz*.75);
+    ctx.bezierCurveTo(sz*.8,-sz*.45,sz*.65,sz*.45,0,sz*.78);
+    ctx.bezierCurveTo(-sz*.62,sz*.25,-sz*.65,-sz*.42,0,-sz*.75);
+    const colors=p.tone>.68?'rgba(255,239,246,.92)':p.tone>.3?'rgba(255,218,232,.91)':'rgba(247,191,214,.88)';
+    ctx.fillStyle=colors; ctx.fill();
+    ctx.strokeStyle='rgba(202,127,157,.2)';ctx.lineWidth=.35;ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawPetals() {
+    for(const p of petals) if(p.z<.72) drawPetal(p,true);
+    for(const p of petals) if(p.z>=.72) drawPetal(p,false);
+  }
+
+  function frame(ms) {
+    const dt=Math.min((ms-last)/1000||.016,.04); last=ms; time+=dt;
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+    drawSky(); drawMountains(); drawGround();
+    updatePetals(dt);
+    drawTree(); drawPetals();
+    requestAnimationFrame(frame);
+  }
+  addEventListener('resize',resize,{passive:true});
+  sprites=Array.from({length:5},(_,i)=>makeBlossomSprite(i));
+  buildTree(); resize(); requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
