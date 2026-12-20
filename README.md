@@ -1,6 +1,6 @@
 # Visual Bench
 
-[Live gallery](https://localai.eeshans.com/) · [Source](https://github.com/eeshansrivastava89/llm-benchmarks)
+[Live gallery](https://localai.eeshans.com/) · [Changelog](CHANGELOG.md) · [Source](https://github.com/eeshansrivastava89/llm-benchmarks)
 
 Visual Bench runs the same task across local and hosted models. Watch Pi build an animation or a data-driven web app, compare the resulting HTML side by side, and track quality, time and token use across repeated runs.
 
@@ -96,6 +96,18 @@ Use **Settings → Publishing → Export** to refresh `public/export/`. Review t
 - Export converts snapshots to compact 960px `preview.webp` thumbnails (~27 KB each) and injects a strict offline `Content-Security-Policy` into every exported `index.html`.
 - The privacy audit checks for prepared prompts, raw responses, session logs, local paths, loopback URLs and credentials.
 - GitHub Actions builds `dist-static` and deploys directly to GitHub Pages at `https://localai.eeshans.com/` with zero external media hosting or video files.
+
+## Changelog
+
+Enable the pre-push check once per clone with `git config --local core.hooksPath .githooks`. If you already use a hooks directory, call `.githooks/pre-push` from your existing hook and pass it Git’s input.
+
+For a product change, add a short bullet to [CHANGELOG.md](CHANGELOG.md) under the newest `## YYYY-MM-DD` heading. Use **Added**, **Changed**, **Fixed**, **Removed** or **Security**. Describe what changed for the reader. One note can cover several related commits in the same push.
+
+```markdown
+- **Fixed** Live reconnects when a sleeping tab becomes active again.
+```
+
+The hook checks committed changes going to `main`. Documentation, tests and `public/export/` updates alone need no new entry. Benchmark prompts and grading instructions count as product changes. Pages runs the same check against the push and the last successful deployment, including on manual retries. If it fails, commit the missing note and push again. Direct pushes remain enabled.
 
 ## Validation
 

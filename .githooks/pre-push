@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+while read -r local_ref head remote_ref base; do
+  [ "$remote_ref" = refs/heads/main ] || continue
+  [ "$local_ref" != "(delete)" ] || continue
+  node scripts/check-changelog.mjs "$base" "$head"
+done
