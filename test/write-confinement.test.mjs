@@ -236,3 +236,14 @@ test("OS confinement preserves normal tools and Playwright while denying persist
   await assert.rejects(stat(siblingProbe), { code: "ENOENT" });
   await assert.rejects(stat(homeProbe), { code: "ENOENT" });
 });
+
+test("grading directories are unreadable in Seatbelt and masked in bubblewrap", async () => {
+  const hidden = "/project/benchmarks/ridgecrest/evaluator";
+  const runDirectory = "/project/runs/ridgecrest/model/run-1";
+  assert.ok(createSeatbeltProfile(runDirectory, [hidden]).includes(`(deny file-read* (subpath "${hidden}"))`));
+  const launch = await createWriteConfinementLaunch("pi", [], {
+    platform: "linux", runtime: "bubblewrap", executable: "/usr/bin/bwrap",
+    runDirectory, hiddenDirectories: [hidden], realpathImpl: async (p) => p,
+  });
+  assert.equal(launch.args[launch.args.indexOf(hidden) - 1], "--tmpfs");
+});

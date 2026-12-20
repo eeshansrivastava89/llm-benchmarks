@@ -1,8 +1,27 @@
+import { modelSourceLabel } from "../../../src/lib/backend-labels.ts";
+import { profileName } from "../../../src/lib/run-config.ts";
+import type { RunMetadata } from "../../../src/lib/types.ts";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
+}
+
+export function backendName(run: RunMetadata) {
+  const { backendLabel, modelSource } = run.runner ?? {};
+  if (backendLabel?.toLowerCase() === "cloud") return "Cloud";
+  return backendLabel ?? (modelSource ? modelSourceLabel(modelSource) : "Unrecorded");
+}
+
+export function previewFps(run?: RunMetadata | null) {
+  return run?.capture?.preview?.quality?.measuredFps ?? run?.capture?.video?.quality?.measuredFps;
+}
+
+export function experimentLabel(experiment: NonNullable<RunMetadata["experiment"]>, includeRepeat = true) {
+  const { profile, version, repeat } = experiment;
+  const label = `${profileName(profile, version)} v${version}`;
+  return includeRepeat ? `${label} · Execution ${experiment.execution ?? 1} · Repeat ${repeat}` : label;
 }
 
 export function formatShortDate(iso?: string | null): string {

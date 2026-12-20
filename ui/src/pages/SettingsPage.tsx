@@ -4,9 +4,10 @@ import { RefreshCw } from "lucide-react";
 import { api, queryClient, useBenchmarks, useProviders, usePublishStatus, useRuns, useSystem } from "@/api";
 import { cn, formatBytes } from "@/lib/utils";
 import type { BenchmarkRecord } from "../../../src/lib/types.ts";
+import { Profiles } from "@/components/Profiles";
 import { Badge, Btn, Count, ErrorNote, Page, Panel, Status } from "@/components/shell";
 
-type TopicId = "publishing" | "providers" | "benchmarks" | "system";
+type TopicId = "publishing" | "providers" | "benchmarks" | "profiles" | "system";
 
 export function SettingsPage() {
   const [topic, setTopic] = useState<TopicId>("publishing");
@@ -36,6 +37,7 @@ export function SettingsPage() {
     { id: "publishing", label: "Publishing", badge: pub?.unpublishedRuns || undefined },
     { id: "providers", label: "Providers & local" },
     { id: "benchmarks", label: "Benchmarks" },
+    { id: "profiles", label: "Profiles" },
     { id: "system", label: "System & paths" },
   ];
 
@@ -60,8 +62,7 @@ export function SettingsPage() {
   const handleRefreshProviders = async () => {
     setRefreshingProv(true);
     try {
-      const fresh = await api.getProviders(true);
-      queryClient.setQueryData(["providers"], fresh);
+      await api.refreshProviders();
     } finally {
       setRefreshingProv(false);
     }
@@ -102,7 +103,7 @@ export function SettingsPage() {
     <Page
       full={false}
       title="Settings"
-      subtitle="Glass box: publishing, live providers, visual prompts, and local paths"
+      subtitle="Manage providers, benchmarks, profiles and publishing"
     >
       <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-[190px_1fr]">
         <ul className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto px-4 md:mx-0 md:flex-col md:px-0">
@@ -126,6 +127,7 @@ export function SettingsPage() {
         </ul>
 
         <div className="flex min-w-0 flex-col gap-4">
+          {topic === "profiles" && <Profiles />}
           {topic === "publishing" && (
             <Panel
               title="Public gallery · localai.eeshans.com"
@@ -259,7 +261,7 @@ export function SettingsPage() {
           {topic === "benchmarks" && (
             <>
               <Panel
-                title="Visual benchmark prompts"
+                title="Benchmark prompts"
                 count={benchmarks.length}
                 actions={
                   <Btn
@@ -282,6 +284,14 @@ export function SettingsPage() {
                             <span className="font-mono text-micro font-normal text-faint">benchmarks/{b.id}.md</span>
                           </div>
                           <p className="mt-0.5 text-label text-muted-foreground">{b.description}</p>
+                          {b.id === "ridgecrest" && b.sourcePath && (
+                            <button
+                              className="mt-1 text-label font-medium text-primary hover:underline"
+                              onClick={() => void api.revealPath(b.sourcePath!.replace(/\.md$/, "/evaluator"))}
+                            >
+                              Grading files ↗
+                            </button>
+                          )}
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
                           <Count>{count}</Count>

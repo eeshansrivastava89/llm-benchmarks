@@ -71,6 +71,7 @@ export async function createWriteConfinementLaunch(command, args, options) {
     );
   const runDirectory = await (options.realpathImpl ?? realpath)(resolve(options.runDirectory));
 
+  const hiddenDirectories = options.hiddenDirectories ?? [];
   if (runtime === MACOS_RUNTIME) {
     const scratchDirectory = await (options.mkdtempImpl ?? mkdtemp)(
       join(MACOS_SCRATCH_ROOT, "bench-interactive-"),
@@ -84,7 +85,7 @@ export async function createWriteConfinementLaunch(command, args, options) {
       command: executable,
       args: [
         "-p",
-        createSeatbeltProfile(runDirectory),
+        createSeatbeltProfile(runDirectory, hiddenDirectories),
         "--",
         ...piRuntimeBootstrap(command, args, options.env ?? process.env, environment),
       ],
@@ -112,6 +113,7 @@ export async function createWriteConfinementLaunch(command, args, options) {
         "--tmpfs", "/tmp",
         "--dir", LINUX_SCRATCH_DIRECTORY,
         "--bind", runDirectory, runDirectory,
+        ...hiddenDirectories.flatMap((dir) => ["--tmpfs", dir]),
         "--chdir", runDirectory,
         "--",
         ...piRuntimeBootstrap(command, args, options.env ?? process.env, environment),
@@ -127,12 +129,13 @@ export async function createWriteConfinementLaunch(command, args, options) {
   throw unsupportedPlatformError(platform);
 }
 
-export function createSeatbeltProfile(runDirectory) {
+export function createSeatbeltProfile(runDirectory, hiddenDirectories = []) {
   const runPath = schemeString(resolve(runDirectory));
   return [
     "(version 1)",
     "(allow default)",
     "(deny file-write*)",
+    ...hiddenDirectories.map((dir) => `(deny file-read* (subpath ${schemeString(dir)}))`),
     `(allow file-write* (subpath ${runPath}))`,
     `(allow file-write* (subpath ${schemeString(MACOS_SCRATCH_ROOT)}))`,
     `(allow file-write* (subpath ${schemeString("/dev")}))`,

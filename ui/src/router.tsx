@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { createRootRoute, createRoute, createRouter, Outlet, useNavigate } from "@tanstack/react-router";
 import { useHotkeys } from "react-hotkeys-hook";
 
-import { connectEvents, IS_STATIC_MODE } from "./api";
+import { connectEvents, IS_STATIC_MODE, usePlans, useRuns } from "./api";
+import { PlansPage } from "./pages/PlansPage";
+import type { RunConfig } from "../../src/lib/run-config.ts";
 import { RunComposer } from "./components/RunComposer";
 import { FILL } from "./components/shell";
 import { Sidebar, TabBar } from "./components/Sidebar";
@@ -18,6 +20,7 @@ const appState = {
   selectedBenchmark: "all",
   compareDirs: [] as string[],
   composerOpen: false,
+  initial: undefined as RunConfig | undefined,
   notify() {
     for (const fn of this.listeners) fn();
   },
@@ -39,7 +42,8 @@ const appState = {
     this.compareDirs = [];
     this.notify();
   },
-  setComposer(open: boolean) {
+  setComposer(open: boolean, initial?: RunConfig) {
+    this.initial = initial;
     if (IS_STATIC_MODE) return;
     this.composerOpen = open;
     this.notify();
@@ -66,15 +70,16 @@ function Frame() {
     connectEvents();
   }, []);
 
-  useHotkeys("n", () => s.setComposer(true), { preventDefault: true, enabled: !IS_STATIC_MODE });
-  useHotkeys("1", () => void navigate({ to: "/" }));
-  useHotkeys("2", () => { if (!IS_STATIC_MODE) void navigate({ to: "/live" }); });
-  useHotkeys("3", () => void navigate({ to: "/compare" }));
-  useHotkeys("4", () => { if (!IS_STATIC_MODE) void navigate({ to: "/settings" }); });
-  useHotkeys("c", () => { if (s.compareDirs.length >= 2) void navigate({ to: "/compare" }); });
+  useHotkeys("n", () => s.setComposer(true), { preventDefault: true, enabled: !IS_STATIC_MODE && !s.composerOpen });
+  useHotkeys("1", () => void navigate({ to: "/" }), { enabled: !s.composerOpen });
+  useHotkeys("2", () => { if (!IS_STATIC_MODE) void navigate({ to: "/live" }); }, { enabled: !s.composerOpen });
+  useHotkeys("3", () => void navigate({ to: "/compare" }), { enabled: !s.composerOpen });
+  useHotkeys("4", () => { if (!IS_STATIC_MODE) void navigate({ to: "/settings" }); }, { enabled: !s.composerOpen });
+  useHotkeys("c", () => { if (s.compareDirs.length >= 2) void navigate({ to: "/compare" }); }, { enabled: !s.composerOpen });
   useHotkeys(
     "/",
     () => {
+      if (s.composerOpen) return;
       const el = document.getElementById("gallery-search");
       if (el instanceof HTMLInputElement) el.focus();
     },
@@ -89,7 +94,7 @@ function Frame() {
         selectedBenchmark={s.selectedBenchmark}
         onSelectBenchmark={(id) => {
           s.setBenchmark(id);
-          void navigate({ to: "/" });
+          if (id !== "all") void navigate({ to: "/" });
         }}
       />
       <main
@@ -102,11 +107,10 @@ function Frame() {
         <Outlet />
       </main>
       <TabBar onNewRun={() => s.setComposer(true)} compareCount={s.compareDirs.length} />
-      {!IS_STATIC_MODE && (
-        <RunComposer
-          open={s.composerOpen}
+      {!IS_STATIC_MODE && s.composerOpen && (
+        <RunComposer initial={s.initial}
           onClose={() => s.setComposer(false)}
-          onStarted={() => void navigate({ to: "/live" })}
+          onStarted={plan => plan ? void navigate({ to: "/plans", search: { plan } }) : void navigate({ to: "/live" })}
         />
       )}
     </div>
@@ -128,16 +132,38 @@ function GalleryRouteView() {
 
 function LiveRouteView() {
   const s = useAppState();
-  return <LivePage onOpenComposer={() => s.setComposer(true)} />;
+  const library = usePlans();
+  const plans = library.data?.plans ?? [];
+  const active = plans.find(p => p.status === "running" || p.status === "pausing");
+  return <LivePage onOpenComposer={() => s.setComposer(true)} active={active} plans={plans} />;
+}
+
+function PlansRouteView() {
+  const s = useAppState();
+  const { plan } = plansRoute.useSearch();
+  return <PlansPage id={plan} compareDirs={s.compareDirs} onToggleCompare={dir => s.toggleCompare(dir)}
+    onClearCompare={() => s.clearCompare()} onNew={initial => s.setComposer(true, initial)} />;
 }
 
 function CompareRouteView() {
   const s = useAppState();
+  const { runs } = compareRoute.useSearch();
+  const { data } = useRuns();
+  const navigate = useNavigate();
+  // Only resolve IDs from the local gallery. Never accept a file path or URL.
+  const selected = runs ? [...new Set(runs.split(","))].slice(0, 4)
+    .map((id) => data?.runs.find((run) => run.runId === id)?.runDirectory)
+    .filter((dir): dir is string => !!dir) : s.compareDirs;
+  const setSelection = (dirs: string[]) => {
+    s.setCompareDirs(dirs);
+    if (runs) void navigate({ to: "/compare", replace: true });
+  };
   return (
     <ComparePage
-      compareDirs={s.compareDirs}
-      onSetCompareDirs={(dirs) => s.setCompareDirs(dirs)}
-      onToggleCompare={(dir) => s.toggleCompare(dir)}
+      compareDirs={selected}
+      linked={!!runs}
+      onSetCompareDirs={setSelection}
+      onToggleCompare={(dir) => setSelection(selected.filter((d) => d !== dir))}
     />
   );
 }
@@ -149,14 +175,20 @@ const rootRoute = createRootRoute({
 
 const galleryRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: GalleryRouteView });
 const liveRoute = createRoute({ getParentRoute: () => rootRoute, path: "/live", component: LiveRouteView });
-const compareRoute = createRoute({ getParentRoute: () => rootRoute, path: "/compare", component: CompareRouteView });
+const plansRoute = createRoute({ getParentRoute: () => rootRoute, path: "/plans", component: PlansRouteView,
+  validateSearch: (search): { plan?: string } => typeof search.plan === "string" ? { plan: search.plan } : {},
+});
+const compareRoute = createRoute({
+  getParentRoute: () => rootRoute, path: "/compare", component: CompareRouteView,
+  validateSearch: (search): { runs?: string } => typeof search.runs === "string" ? { runs: search.runs } : {},
+});
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings", component: SettingsPage });
 
 export const router = createRouter({
   routeTree: rootRoute.addChildren(
     IS_STATIC_MODE
       ? [galleryRoute, compareRoute]
-      : [galleryRoute, liveRoute, compareRoute, settingsRoute],
+      : [galleryRoute, liveRoute, plansRoute, compareRoute, settingsRoute],
   ),
   defaultPreload: "intent",
 });

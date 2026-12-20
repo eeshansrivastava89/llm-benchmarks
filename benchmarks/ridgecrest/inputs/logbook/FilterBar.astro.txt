@@ -1,0 +1,73 @@
+---
+import type { ComponentProps } from "astro/types";
+import Choices from "./Choices.astro";
+
+type Props = Omit<ComponentProps<typeof Choices>, "sort"> & {
+	topics?: Record<string, { value: string; label: string }[]>;
+};
+const { topics, ...choices } = Astro.props;
+---
+<div class="filter-bar">
+	{Astro.slots.has("default") ? <slot /> : <Choices {...choices} />}
+	{topics && <>
+		<label class="topic-choice">Topic
+			<select name="topic">
+				<option value="">All topics</option>
+			</select>
+		</label>
+		{Object.entries(topics).map(([source, options]) =>
+			<template data-source={source}>
+				{options.map(({value, label}) => <option {value}>{label}</option>)}
+			</template>
+		)}
+	</>}
+</div>
+
+<script>
+	// A filter scope includes its results and any separately placed sort control.
+	for (const scope of document.querySelectorAll<HTMLElement>("[data-filters]")) {
+		const groups = scope.querySelectorAll<HTMLElement>("[data-choice]");
+		const topic = scope.querySelector<HTMLSelectElement>(".topic-choice select");
+
+		function apply(name?: string, value = "") {
+			const url = new URL(location.href);
+			const params = url.searchParams;
+			if (name) params.set(name, value);
+			const values: Record<string, string> = {};
+			for (const group of groups) {
+				const key = group.dataset.choice!;
+				const buttons = [...group.querySelectorAll("button")];
+				const selected = buttons.find(b => b.value === params.get(key)) ?? buttons[0];
+				for (const b of buttons) b.setAttribute("aria-pressed", String(b === selected));
+				values[key] = selected.value;
+				if (selected === buttons[0]) params.delete(key);
+				else params.set(key, selected.value);
+			}
+			if (topic) {
+				const options = scope.querySelector<HTMLTemplateElement>(`template[data-source="${values.source ?? ""}"]`)!;
+				if (topic.dataset.source !== options.dataset.source) {
+					topic.replaceChildren(topic.options[0], options.content.cloneNode(true));
+					topic.dataset.source = options.dataset.source;
+				}
+				topic.value = params.get(topic.name) ?? "";
+				if (!topic.value) topic.selectedIndex = 0;
+				values[topic.name] = topic.value;
+				if (topic.value) params.set(topic.name, topic.value);
+				else params.delete(topic.name);
+			}
+			if (url.href !== location.href) history.replaceState(history.state, "", url);
+			scope.dispatchEvent(new CustomEvent("filterchange", {detail: values}));
+		}
+
+		for (const group of groups) {
+			group.addEventListener("click", event => {
+				const button = (event.target as Element).closest("button");
+				if (!button) return;
+				apply(group.dataset.choice, button.value);
+			});
+		}
+		topic?.addEventListener("change", () => apply(topic.name, topic.value));
+		window.addEventListener("popstate", () => apply());
+		document.addEventListener("DOMContentLoaded", () => apply(), { once: true });
+	}
+</script>

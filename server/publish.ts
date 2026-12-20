@@ -1,7 +1,7 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
-import { generateStaticExport } from "../src/lib/export.ts";
+import { generateStaticExport, isPublicRun } from "../src/lib/export.ts";
 import { listRunMetadata } from "../src/lib/runs.ts";
 
 export interface PublishStatus {
@@ -29,7 +29,7 @@ export async function getPublishStatus(options: {
   runsRoot: string;
 }): Promise<PublishStatus> {
   const allRuns = await listRunMetadata(options.runsRoot);
-  const visualRuns = allRuns.filter((run) => (run.kind ?? "visual") === "visual");
+  const visualRuns = allRuns.filter(isPublicRun);
   const runKeys = visualRuns.map((run) => `${run.benchmark.id}::${run.runId}`);
 
   const exportDir = join(options.rootDir, "public", "export");

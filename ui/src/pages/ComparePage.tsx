@@ -1,16 +1,18 @@
 import { useMemo, useState } from "react";
 
 import { useBenchmarks, useRuns } from "@/api";
-import { cn, formatShortDate } from "@/lib/utils";
+import { backendName, previewFps, cn, experimentLabel, formatShortDate } from "@/lib/utils";
 import { ScaledHtmlFrame } from "@/components/ScaledHtmlFrame";
-import { Badge, Btn, Empty, Page } from "@/components/shell";
+import { Badge, Btn, ChoiceMenu, Empty, Page } from "@/components/shell";
 
 export function ComparePage({
   compareDirs,
+  linked,
   onSetCompareDirs,
   onToggleCompare,
 }: {
   compareDirs: string[];
+  linked: boolean;
   onSetCompareDirs: (dirs: string[]) => void;
   onToggleCompare: (dir: string) => void;
 }) {
@@ -27,11 +29,11 @@ export function ComparePage({
     const resolved = compareDirs
       .map((dir) => runs.find((r) => r.runDirectory === dir))
       .filter((r): r is NonNullable<typeof r> => Boolean(r));
-    if (resolved.length > 0) return resolved;
+    if (linked || resolved.length > 0) return resolved;
     const firstBench = runs[0]?.benchmark.id;
     if (!firstBench) return [];
     return runs.filter((r) => r.benchmark.id === firstBench && (r.urls.html || r.urls.preview)).slice(0, 2);
-  }, [compareDirs, runs]);
+  }, [compareDirs, linked, runs]);
 
   const activeBenchmarkId = pickedRuns[0]?.benchmark.id ?? benchmarks[0]?.id ?? "";
   const activeBenchmark = benchmarks.find((b) => b.id === activeBenchmarkId);
@@ -77,71 +79,56 @@ export function ComparePage({
       }
     >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <select
-          className="field sm:w-auto sm:min-w-[220px]"
-          value={activeBenchmarkId}
-          onChange={(e) => {
-            const nextBench = e.target.value;
-            const defaults = runs
-              .filter((r) => r.benchmark.id === nextBench && (r.urls.html || r.urls.preview))
-              .slice(0, 2)
-              .map((r) => r.runDirectory);
-            onSetCompareDirs(defaults);
-          }}
-        >
-          {benchmarks.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.title}
-            </option>
-          ))}
-        </select>
-
-        <select
-          className="field sm:max-w-[320px]"
-          value=""
-          onChange={(e) => {
-            const dir = e.target.value;
-            if (!dir) return;
-            const base = pickedRuns.map((r) => r.runDirectory);
-            if (!base.includes(dir) && base.length < 4) {
-              onSetCompareDirs([...base, dir]);
-            }
-          }}
-        >
-          <option value="">+ Add run ({pickedRuns.length}/4)…</option>
-          {sameBenchRuns
-            .filter((r) => !pickedRuns.some((p) => p.runDirectory === r.runDirectory))
-            .slice(0, 40)
-            .map((r) => (
-              <option key={r.runDirectory} value={r.runDirectory}>
-                {r.model.id} · {r.runner?.backendLabel ?? r.runner?.modelSource ?? "Unrecorded"} ({formatShortDate(r.createdAt)})
-              </option>
-            ))}
-        </select>
+        <ChoiceMenu label="Benchmark" className="field sm:w-60" value={activeBenchmarkId}
+          options={benchmarks.map(b => ({ label: b.title, value: b.id }))}
+          onChange={id => onSetCompareDirs(runs.filter(r => r.benchmark.id === id && (r.urls.html || r.urls.preview))
+            .slice(0, 2).map(r => r.runDirectory))} />
+        {pickedRuns.length < 4 && <ChoiceMenu label="Add run" className="field sm:w-52" value=""
+          options={[{ value: "", label: `Add run (${pickedRuns.length}/4)` },
+            ...sameBenchRuns.filter(r => !pickedRuns.includes(r)).map(r => ({
+              value: r.runId, label: r.model.id,
+              detail: [backendName(r), formatShortDate(r.createdAt),
+                new Date(r.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" }),
+                r.status !== "completed" ? r.status : r.review?.state === "reviewed" ? `${r.review.total}/100` : "",
+                r.experiment && experimentLabel(r.experiment)].filter(Boolean).join(" · "),
+            }))]}
+          onChange={id => {
+            const match = sameBenchRuns.find(r => r.runId === id);
+            if (match) onSetCompareDirs([...pickedRuns, match].map(r => r.runDirectory));
+          }} />}
       </div>
 
       {pickedRuns.length === 0 ? (
         <div className="surface">
-          <Empty>Pick 2–4 visual runs from Gallery or above to compare side by side.</Empty>
+          <Empty>Pick 2–4 runs from Gallery or above to compare side by side.</Empty>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+        <div className={cn("grid grid-cols-1 gap-3.5 md:grid-cols-2", pickedRuns.length === 3 && "xl:grid-cols-3")}>
           {pickedRuns.map((run) => {
-            const backend = run.runner?.backendLabel ?? run.runner?.modelSource ?? "Unrecorded";
-            const fps = run.capture?.preview?.quality?.measuredFps ?? run.capture?.video?.quality?.measuredFps;
+            const backend = backendName(run);
+            const dashboard = run.benchmark.id === "ridgecrest";
+            const liveDashboard = dashboard && mode === "html" && run.urls.html;
+            const seconds = run.completedAt && Math.floor((Date.parse(run.completedAt) - Date.parse(run.createdAt)) / 1000);
+            const fps = previewFps(run);
             return (
               <article key={run.runDirectory} className="surface flex flex-col overflow-hidden">
                 <header className="flex items-center justify-between gap-2 border-b px-3.5 py-2.5">
                   <div className="min-w-0">
-                    <div className="truncate text-body font-medium">{run.model.id}</div>
+                    <div title={run.model.id} className="truncate text-body font-medium">{run.model.id}</div>
+                    {run.experiment && <div className="truncate text-meta text-primary-text">{experimentLabel(run.experiment)}</div>}
                     <div className="mt-0.5 flex items-center gap-1.5 text-label text-muted-foreground">
                       <Badge tone="neutral">{backend}</Badge>
                       <span className="tnum">
-                        {fps ? `${fps} fps · ` : ""}
+                        {fps && !dashboard ? `${fps} fps · ` : ""}
                         {formatShortDate(run.createdAt)}
                       </span>
                     </div>
                   </div>
+                  {dashboard && run.urls.html && (
+                    <a href={run.urls.html} target="_blank" rel="noopener noreferrer" className="shrink-0 text-label text-primary hover:underline">
+                      Open app ↗
+                    </a>
+                  )}
                   <Btn
                     variant="ghost"
                     size="xs"
@@ -159,8 +146,29 @@ export function ComparePage({
                   </Btn>
                 </header>
 
-                <div className="aspect-video w-full bg-[#0b0d12]">
-                  {mode === "html" && run.urls.html ? (
+                {run.review?.state === "reviewed" && (
+                  <details className="border-b px-3.5 py-2 text-label">
+                    <summary className="cursor-pointer tnum">
+                      {run.status !== "completed" ? "Incomplete" : run.review.disqualified ? "Disqualified" : `${run.review.total}/100`}
+                      {typeof seconds === "number" && seconds >= 0 && ` · ${Math.floor(seconds / 60)}m ${seconds % 60}s`}
+                      {" · Review"}
+                    </summary>
+                    <p className="mt-2 text-muted-foreground">{run.review.summary}</p>
+                    {run.review.sections.map(({ name, points, max, evidence }) => (
+                      <p key={name} className="mt-2"><strong>{name} {points}/{max}</strong> · {evidence}</p>
+                    ))}
+                  </details>
+                )}
+                <div className={cn("w-full bg-[#0b0d12]", liveDashboard ? "h-[clamp(480px,64vh,960px)]" : "aspect-video")}>
+                  {liveDashboard ? (
+                    <iframe
+                      key={`${run.runDirectory}-${reloadKey}`}
+                      sandbox="allow-scripts"
+                      src={liveDashboard}
+                      title={run.model.id}
+                      className="size-full border-0"
+                    />
+                  ) : mode === "html" && run.urls.html ? (
                     <ScaledHtmlFrame
                       key={`${run.runDirectory}-${reloadKey}`}
                       src={run.urls.html}

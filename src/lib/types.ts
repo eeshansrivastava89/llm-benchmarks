@@ -102,6 +102,11 @@ export interface RunTokenMetrics {
   estimated?: boolean;
   promptTokens?: number;
   completionTokens?: number;
+  /** Cumulative assistant output across completed Pi replies. */
+  generatedTokens?: number;
+  inputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
   totalTokens?: number;
 }
 
@@ -127,6 +132,8 @@ export interface RunRunnerMetadata {
   model?: string;
   launchCommand?: string;
   isolation?: RunIsolationMetadata;
+  firstHtmlMs?: number;
+  modelConfig?: { contextWindow?: number; reasoning?: boolean; quantization?: string };
   settingsControl?: { output: "server" | "pi"; thinking: "server" | "pi" };
   requestAsset?: string;
   streamAsset?: string;
@@ -153,7 +160,20 @@ export interface DsSummary {
   warnings?: string[];
 }
 
+export interface ExperimentStamp {
+  execution?: number;
+  planId: string;
+  attemptId: string;
+  repeat: number;
+  profile: string;
+  version: number;
+  contextHash: string;
+  inputHash: string;
+}
+
 export interface RunMetadata {
+  experiment?: ExperimentStamp;
+  queueAttemptId?: string;
   schemaVersion?: number;
   kind?: RunKind;
   runId: string;

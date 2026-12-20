@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Activity, Columns2, LayoutGrid, Moon, Plus, ShieldCheck, Sun, type LucideIcon } from "lucide-react";
+import { Activity, ClipboardList, Columns2, LayoutGrid, Moon, Plus, ShieldCheck, Sun, type LucideIcon } from "lucide-react";
 
-import { IS_STATIC_MODE, useBenchmarks, useLive, useProviders, useRuns } from "@/api";
+import { IS_STATIC_MODE, useBenchmarks, useLive, usePlans, useProviders, useRuns } from "@/api";
 import { cn } from "@/lib/utils";
 import { Badge, Key, Status } from "./shell";
 
 interface NavItem {
-  to: "/" | "/live" | "/compare" | "/settings";
+  to: "/" | "/live" | "/plans" | "/compare" | "/settings";
   label: string;
   icon: LucideIcon;
   count?: number | null;
@@ -19,8 +19,8 @@ function useSidebarLinks(compareCount: number) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const runs = useRuns().data;
   const live = useLive().data?.live;
+  const plans = usePlans().data?.plans;
   const activeLive = live && (live.status === "running" || live.status === "capturing" || live.status === "starting");
-  const liveCount = (activeLive ? 1 : 0) + (live?.queue?.length ?? 0);
 
   const items: NavItem[] = [
     {
@@ -36,9 +36,13 @@ function useSidebarLinks(compareCount: number) {
           to: "/live" as const,
           label: "Live",
           icon: Activity,
-          count: liveCount > 0 ? liveCount : null,
-          tone: activeLive ? ("accent" as const) : ("neutral" as const),
           active: pathname === "/live",
+        }, {
+          to: "/plans" as const,
+          label: "Plans",
+          icon: ClipboardList,
+          count: plans?.filter(p => !p.interactive || p.status !== "finished").length || null,
+          active: pathname === "/plans",
         }]
       : []),
     {
@@ -94,7 +98,7 @@ export function Sidebar({
   selectedBenchmark: string;
   onSelectBenchmark: (id: string) => void;
 }) {
-  const { items } = useSidebarLinks(compareCount);
+  const { items, activeLive } = useSidebarLinks(compareCount);
   const benchmarks = useBenchmarks().data?.benchmarks ?? [];
   const runs = useRuns().data?.runs ?? [];
   const providers = useProviders().data?.providers ?? [];
@@ -135,6 +139,7 @@ export function Sidebar({
             <li key={item.to}>
               <Link
                 to={item.to}
+                onClick={item.to === "/" ? () => onSelectBenchmark("all") : undefined}
                 className={cn(
                   "flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-body transition-colors",
                   item.active
@@ -148,6 +153,7 @@ export function Sidebar({
                   aria-hidden
                 />
                 <span className="flex-1 truncate">{item.label}</span>
+                {item.to === "/live" && activeLive && <span className="size-2 rounded-full bg-primary" role="status" aria-label="Run active" />}
                 {item.count !== null && item.count !== undefined && (
                   <Badge tone={item.tone ?? "neutral"} className="tnum">{item.count}</Badge>
                 )}

@@ -1,4 +1,8 @@
 import { keepPreviousData, QueryClient, useQuery } from "@tanstack/react-query";
+import type { RunConfig } from "../../src/lib/run-config.ts";
+import type { RunLibrary, Plan } from "../../server/run-queue.ts";
+import type { Profile } from "../../server/profiles.ts";
+import type { readRidgecrestReview } from "../../server/ridgecrest-review.ts";
 import type { LiveRunSnapshot } from "../../server/pi-rpc-runner.ts";
 import type { PublishResult, PublishStatus } from "../../server/publish.ts";
 import type { BenchmarkRecord, RunMetadata } from "../../src/lib/types.ts";
@@ -8,6 +12,7 @@ const STATIC_MANIFEST_URL = "./export/manifest.json";
 
 export interface EnrichedRun extends RunMetadata {
   relDir: string;
+  review?: Awaited<ReturnType<typeof readRidgecrestReview>>;
   published: boolean;
   urls: {
     preview: string | null;
@@ -65,7 +70,7 @@ export interface SystemResponse {
   paths: Array<{ id: string; label: string; path: string; description: string }>;
 }
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
+export async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     headers: { "Content-Type": "application/json" },
     ...init,
@@ -111,6 +116,20 @@ async function loadStaticManifest() {
   return staticManifestPromise;
 }
 
+async function updateLibrary<T>(path: string, data: unknown, method: "POST" | "DELETE" = "POST") {
+  const result = await call<T>(path, { method, body: JSON.stringify(data) });
+  void queryClient.invalidateQueries({ queryKey: ["plans"] });
+  return result;
+}
+
+export function usePlans(enabled = true) {
+  return useQuery({
+    queryKey: ["plans"], queryFn: () => call<RunLibrary>("/api/plans"),
+    enabled: enabled && !IS_STATIC_MODE,
+    refetchInterval: q => q.state.data?.plans.some(p => p.status === "running" || p.status === "pausing") ? 5000 : false,
+  });
+}
+
 export const api = {
   getRuns: async (): Promise<RunsResponse> => {
     if (IS_STATIC_MODE) {
@@ -134,9 +153,16 @@ export const api = {
   getProviders: (refresh = false) =>
     call<ProvidersResponse>(`/api/providers${refresh ? "?refresh=1" : ""}`),
   getLive: () => call<{ live: LiveRunSnapshot }>("/api/live"),
-  startRun: (data: { provider: string; modelId: string; benchmarkIds: string[] }) => {
+  refreshProviders: async () => queryClient.setQueryData(["providers"], await api.getProviders(true)),
+  saveProfile: (profile: Omit<Profile, "id" | "version"> & Partial<Profile>) => updateLibrary<Profile>("/api/profiles", profile),
+  savePlan: (data: RunConfig | { copy: string }) => updateLibrary<Plan>("/api/plans", data),
+  deletePlan: (id: string) => updateLibrary(`/api/plans/${encodeURIComponent(id)}`, undefined, "DELETE"),
+  pause: (id: string) => updateLibrary("/api/live/pause", { id }),
+  startRun: async (data: RunConfig | { id: string; again?: number }) => {
     ensureEventsConnected();
-    return call<{ live: LiveRunSnapshot }>("/api/live/start", { method: "POST", body: JSON.stringify(data) });
+    const result = await updateLibrary<{ live: LiveRunSnapshot; id: string }>("/api/live/start", data);
+    queryClient.setQueryData(["live"], { live: result.live });
+    return result;
   },
   continueRun: (data: { runDirectory: string; provider: string; modelId: string }) => {
     ensureEventsConnected();
@@ -228,6 +254,7 @@ function openEventSource(): void {
     if (hasConnectedOnce) {
       void queryClient.invalidateQueries({ queryKey: ["live"] });
       void queryClient.invalidateQueries({ queryKey: ["runs"] });
+      void queryClient.invalidateQueries({ queryKey: ["plans"] });
     }
     hasConnectedOnce = true;
   });
@@ -248,6 +275,10 @@ function openEventSource(): void {
   });
   es.addEventListener("ping", () => {
     markAlive();
+  });
+  es.addEventListener("queue:changed", () => {
+    markAlive();
+    void queryClient.invalidateQueries({ queryKey: ["plans"] });
   });
   es.addEventListener("runs:changed", () => {
     markAlive();

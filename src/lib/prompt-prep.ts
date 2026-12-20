@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { cp, mkdir, writeFile } from "node:fs/promises";
 
 import { modelSourceLabel } from "./backend-labels.ts";
 import { buildRunPaths, createRunId } from "./paths.ts";
@@ -18,6 +18,8 @@ export interface DataScienceAccess {
 }
 
 export interface PrepareRunInput {
+  queueAttemptId?: string;
+  experiment?: RunMetadata['experiment'];
   benchmark: BenchmarkRecord;
   modelId: string;
   modelSource?: ModelSourceId;
@@ -49,6 +51,8 @@ export async function prepareRun(input: PrepareRunInput): Promise<PreparedRun> {
     : undefined;
   const run: RunMetadata = {
     schemaVersion: 1,
+    ...(input.queueAttemptId && { queueAttemptId: input.queueAttemptId }),
+    ...(input.experiment && { experiment: input.experiment }),
     kind,
     runId: paths.runId,
     benchmark: input.benchmark,
@@ -79,7 +83,14 @@ export async function prepareRun(input: PrepareRunInput): Promise<PreparedRun> {
     tool: "pi",
   };
 
-  await mkdir(paths.runDirectory, { recursive: true });
+  if (input.benchmark.id === "ridgecrest") {
+    // Only the candidate inputs belong in a run. Never stage the sibling evaluator.
+    await cp(new URL("../../benchmarks/ridgecrest/inputs/", import.meta.url), paths.runDirectory, {
+      recursive: true, force: false, errorOnExist: true,
+    });
+  } else {
+    await mkdir(paths.runDirectory, { recursive: true });
+  }
 
   const writes: Promise<unknown>[] = [writeRunMetadata(paths, run)];
   if (dataScienceAccess) {

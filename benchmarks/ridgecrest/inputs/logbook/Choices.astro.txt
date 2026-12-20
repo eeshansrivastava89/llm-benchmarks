@@ -1,0 +1,18 @@
+---
+import Dot from "./Dot.astro";
+
+interface Props {
+	name: string;
+	label: string;
+	options: { value: string; label: string; count?: number; color?: string }[];
+	sort?: boolean;
+}
+const { name, label, options, sort = false } = Astro.props;
+---
+<div class={sort ? "seg" : "chips"} role="group" aria-label={label} data-choice={name}>
+	{options.map(({ value, label, count, color }, i) => (
+		<button type="button" class={sort ? undefined : "chip"} value={value} aria-pressed={i === 0}>
+			{color && <Dot {color} />}{label}{count !== undefined && <span>{count}</span>}
+		</button>
+	))}
+</div>

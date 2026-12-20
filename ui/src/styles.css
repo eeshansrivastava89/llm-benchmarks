@@ -124,6 +124,11 @@
   }
 }
 
+/* Let the pointer move directly from one option to the one under its hint. */
+[data-radix-popper-content-wrapper]:has(> [role="tooltip"]) {
+  pointer-events: none;
+}
+
 select.field {
   appearance: none;
   padding-right: 1.85rem;

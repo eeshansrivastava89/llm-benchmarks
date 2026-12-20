@@ -1,0 +1,59 @@
+---
+import { siteConfig } from "@/data/config";
+
+interface Props {
+	pages: readonly { route: string; label: string }[];
+	active?: string;
+}
+const { pages, active } = Astro.props;
+---
+<nav class="nav" aria-label="Primary">
+	<div class="wrap nav-in">
+		<a class="brand" href="/">{siteConfig.author}<span>.</span></a>
+		<div class="nav-links">
+			{pages.map(({route, label}) => (
+				<a href={`/${route}/`} aria-current={active === route ? "page" : undefined}>{label}</a>
+			))}
+		</div>
+		<button class="theme" type="button" aria-label="Switch theme">
+			<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+				<g class="sun">
+					<circle cx="12" cy="12" r="4.5" />
+					<path d="M12 1.5v2.25M12 20.25v2.25M1.5 12h2.25M20.25 12h2.25M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6" />
+				</g>
+				<path class="moon" d="M21 13A9.5 9.5 0 0 1 11 3a9.5 9.5 0 1 0 10 10Z" />
+			</svg>
+		</button>
+	</div>
+</nav>
+<script>
+	const nav = document.querySelector<HTMLElement>(".nav")!;
+	const root = document.documentElement;
+	// Track the rendered height, including wrapping after a label or font change.
+	new ResizeObserver(() => root.style.setProperty("--nav-h", `${nav.offsetHeight}px`)).observe(nav);
+
+	const button = nav.querySelector<HTMLButtonElement>(".theme")!;
+	const system = matchMedia("(prefers-color-scheme: dark)");
+	const preference = () => system.matches ? "dark" : "light";
+
+	const current = () => root.dataset.theme ?? preference();
+	const next = () => current() === "dark" ? "light" : "dark";
+
+	function updateLabel() {
+		button.title = `Switch to ${next()} mode`;
+		button.setAttribute("aria-label", `${current() === "dark" ? "Dark" : "Light"} mode. ${button.title}`);
+	}
+	button.addEventListener("click", () => {
+		// Returning to the system color resumes automatic changes.
+		const choice = next();
+		if (choice === preference()) delete root.dataset.theme;
+		else root.dataset.theme = choice;
+		updateLabel();
+		try {
+			if (root.dataset.theme) localStorage.setItem("theme", choice);
+			else localStorage.removeItem("theme");
+		} catch { button.title += " (current page only)"; }
+	});
+	system.addEventListener("change", updateLabel);
+	updateLabel();
+</script>

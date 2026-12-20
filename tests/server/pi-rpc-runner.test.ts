@@ -79,6 +79,23 @@ describe("Pi tool image extraction and persistence", () => {
 });
 
 describe("Pi RPC live trace tracking", () => {
+  it("counts output once across replies independently of the latest request total", () => {
+    const snapshot = createEmptyLiveSnapshot();
+    const tracker = new LiveTraceTracker();
+    const message = { role: "assistant", usage: { totalTokens: 32000, output: 420, input: 180, cacheRead: 31400, cacheWrite: 0 } };
+    tracker.applyEvent(snapshot, { type: "message_update", message });
+    tracker.applyEvent(snapshot, { type: "message_end", message });
+    tracker.applyEvent(snapshot, { type: "message_end", message: { role: "toolResult" } });
+    tracker.applyEvent(snapshot, { type: "message_end", message: {
+      role: "assistant", usage: { totalTokens: 32500, output: 32, input: 68, cacheRead: 32400 },
+    } });
+    expect(snapshot.tokens).toBe(32500);
+    expect(snapshot.generatedTokens).toBe(452);
+    expect(snapshot.inputTokens).toBe(248);
+    expect(snapshot.cacheReadTokens).toBe(63800);
+    expect(snapshot.cacheWriteTokens).toBe(0);
+  });
+
   it("suppresses whitespace-only thinking stubs and streams toolcall deltas without duplicating on execution", () => {
     const snapshot = createEmptyLiveSnapshot();
     snapshot.status = "running";

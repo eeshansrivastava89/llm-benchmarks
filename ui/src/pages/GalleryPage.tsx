@@ -3,10 +3,14 @@ import { useNavigate } from "@tanstack/react-router";
 import { Search } from "lucide-react";
 
 import { IS_STATIC_MODE, useBenchmarks, useRuns, type EnrichedRun } from "@/api";
-import { cn, formatShortDate } from "@/lib/utils";
+import { backendName, previewFps, cn, experimentLabel, formatShortDate } from "@/lib/utils";
 import { RunDetail } from "@/components/RunDetail";
 import { ScaledHtmlFrame } from "@/components/ScaledHtmlFrame";
-import { Badge, Btn, Count, Empty, ErrorNote, Key, Page, Status } from "@/components/shell";
+import { Badge, Btn, ChoiceMenu, Count, Empty, ErrorNote, Key, Page, Status } from "@/components/shell";
+
+function profileLabel(r: EnrichedRun) {
+  return r.experiment ? experimentLabel(r.experiment, false) : "";
+}
 
 export function GalleryPage({
   selectedBenchmark,
@@ -28,6 +32,7 @@ export function GalleryPage({
   const benchmarks = benchData?.benchmarks ?? [];
   const unpublished = runsData?.unpublishedCount ?? 0;
 
+  const [profileFilter, setProfileFilter] = useState("");
   const [backendFilter, setBackendFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<"newest" | "model" | "fps">("newest");
@@ -38,18 +43,20 @@ export function GalleryPage({
   const backends = useMemo(() => {
     const counts = new Map<string, number>();
     for (const r of runs) {
-      const b = r.runner?.backendLabel ?? r.runner?.modelSource ?? "Unrecorded";
+      const b = backendName(r);
       counts.set(b, (counts.get(b) ?? 0) + 1);
     }
     return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([name]) => name);
   }, [runs]);
 
+  const profiles = [...new Set(runs.map(profileLabel).filter(Boolean))];
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     let list = runs.filter((r) => {
       if (selectedBenchmark !== "all" && r.benchmark.id !== selectedBenchmark) return false;
-      const b = r.runner?.backendLabel ?? r.runner?.modelSource ?? "Unrecorded";
+      const b = backendName(r);
       if (backendFilter !== "all" && b !== backendFilter) return false;
+      if (profileFilter && profileLabel(r) !== profileFilter) return false;
       if (q) {
         const hay = `${r.model.id} ${b} ${r.benchmark.title}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -60,12 +67,12 @@ export function GalleryPage({
     else if (sort === "fps") {
       list = [...list].sort(
         (a, b) =>
-          (b.capture?.preview?.quality?.measuredFps ?? b.capture?.video?.quality?.measuredFps ?? -1) -
-          (a.capture?.preview?.quality?.measuredFps ?? a.capture?.video?.quality?.measuredFps ?? -1),
+          (previewFps(b) ?? -1) -
+          (previewFps(a) ?? -1),
       );
     }
     return list;
-  }, [runs, selectedBenchmark, backendFilter, search, sort]);
+  }, [runs, selectedBenchmark, backendFilter, profileFilter, search, sort]);
 
   const shown = filtered.slice(0, limit);
   const remaining = Math.max(0, filtered.length - shown.length);
@@ -84,8 +91,8 @@ export function GalleryPage({
       title={pageTitle}
       subtitle={
         <span className="tnum">
-          {filtered.length} visual run{filtered.length === 1 ? "" : "s"}
-          <span className="hidden md:inline"> · hover any card to preview motion</span>
+          {filtered.length} run{filtered.length === 1 ? "" : "s"}
+          <span className="hidden md:inline"> · hover a card to preview its output</span>
         </span>
       }
       actions={
@@ -124,7 +131,7 @@ export function GalleryPage({
       {error && <ErrorNote retry={() => void refetch()}>{error instanceof Error ? error.message : String(error)}</ErrorNote>}
 
       {/* Benchmark pills — horizontal scroll strip on phone */}
-      <div className="no-scrollbar -mx-4 flex flex-nowrap gap-1 overflow-x-auto px-4 pb-0.5 md:mx-0 md:flex-wrap md:px-0">
+      <div className="no-scrollbar -mx-4 flex flex-nowrap gap-1 overflow-x-auto px-4 pb-0.5 md:hidden">
         <button
           type="button"
           onClick={() => {
@@ -181,28 +188,16 @@ export function GalleryPage({
           />
           <Key className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2">/</Key>
         </div>
-        <div className="flex gap-2">
-          <select
-            className="field flex-1 sm:w-auto sm:min-w-[144px]"
-            value={backendFilter}
-            onChange={(e) => setBackendFilter(e.target.value)}
-          >
-            <option value="all">All backends</option>
-            {backends.map((b) => (
-              <option key={b} value={b}>
-                {b}
-              </option>
-            ))}
-          </select>
-          <select
-            className="field flex-1 sm:w-auto sm:min-w-[126px]"
-            value={sort}
-            onChange={(e) => setSort(e.target.value as "newest" | "model" | "fps")}
-          >
-            <option value="newest">Newest first</option>
-            <option value="model">Model A–Z</option>
-            <option value="fps">Highest FPS</option>
-          </select>
+        <div className="flex min-w-0 flex-wrap gap-2">
+          {profiles.length > 0 && <ChoiceMenu label="Profile" value={profileFilter} className="field max-w-56"
+            onChange={value => { setProfileFilter(value); setLimit(24); }}
+            options={[{ value: "", label: "All profiles" }, ...profiles.map(value => ({ value, label: value }))]} />}
+          <ChoiceMenu label="Backend" className="field flex-1 sm:w-auto sm:min-w-36"
+            value={backendFilter} onChange={value => { setBackendFilter(value); setLimit(24); }}
+            options={[{ value: "all", label: "All backends" }, ...backends.map(value => ({ value, label: value }))]} />
+          <ChoiceMenu label="Sort" className="field flex-1 sm:w-auto sm:min-w-32"
+            value={sort} onChange={value => setSort(value as typeof sort)}
+            options={[{ value: "newest", label: "Newest first" }, { value: "model", label: "Model A–Z" }, { value: "fps", label: "Highest FPS" }]} />
         </div>
       </div>
 
@@ -214,7 +209,7 @@ export function GalleryPage({
         </div>
       ) : shown.length === 0 ? (
         <div className="surface">
-          <Empty>No visual runs match the current filter.</Empty>
+          <Empty>No runs match the current filter.</Empty>
         </div>
       ) : (
         <>
@@ -263,8 +258,8 @@ function RunCard({
 }) {
   const hoverTimerRef = useRef<number | null>(null);
   const [livePreview, setLivePreview] = useState(false);
-  const backend = run.runner?.backendLabel ?? run.runner?.modelSource ?? "Unrecorded";
-  const fps = run.capture?.preview?.quality?.measuredFps ?? run.capture?.video?.quality?.measuredFps;
+  const backend = backendName(run);
+  const fps = previewFps(run);
 
   useEffect(() => {
     return () => {
@@ -331,7 +326,7 @@ function RunCard({
           >
             {picked ? "✓" : "+"}
           </button>
-          {fps && (
+          {fps && run.benchmark.id !== "ridgecrest" && (
             <span className="rounded-md bg-black/70 px-1.5 py-0.5 font-mono text-[11px] text-white/95 tnum">
               {fps} fps
             </span>
@@ -346,6 +341,16 @@ function RunCard({
           </span>
           {run.status === "failed" ? (
             <Badge tone="bad">Failed</Badge>
+          ) : run.status === "cancelled" ? (
+            <Badge tone="warn">Incomplete</Badge>
+          ) : run.review?.state === "reviewed" ? (
+            <Badge tone={run.review.disqualified ? "bad" : "neutral"}>
+              {run.review.disqualified ? "Disqualified" : `${run.review.total}/100`}
+            </Badge>
+          ) : run.benchmark.id === "ridgecrest" ? (
+            <Badge tone="neutral">{run.review ? "Check review" : "Ungraded"}</Badge>
+          ) : run.experiment ? (
+            <Badge>Private</Badge>
           ) : !IS_STATIC_MODE && !run.published ? (
             <span className="size-1.5 shrink-0 rounded-full bg-warn" title="Local only — not yet published" />
           ) : null}
@@ -353,7 +358,7 @@ function RunCard({
         <div className="flex min-w-0 items-center justify-between gap-2 text-label text-muted-foreground">
           <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
             <Badge tone="neutral">{backend}</Badge>
-            <span className="truncate">{run.benchmark.title}</span>
+            <span className="truncate">{run.experiment ? `${profileLabel(run)} · ${run.benchmark.title}` : run.benchmark.title}</span>
           </div>
           <span className="shrink-0 whitespace-nowrap tnum">{formatShortDate(run.createdAt)}</span>
         </div>

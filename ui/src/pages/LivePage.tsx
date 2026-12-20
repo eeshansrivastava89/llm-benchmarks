@@ -5,12 +5,14 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { api, queryClient, useLive } from "@/api";
-import { cn } from "@/lib/utils";
+import { previewFps, cn, experimentLabel } from "@/lib/utils";
+import { planProgress } from "@/lib/plan-report";
+import type { Plan } from "../../../server/run-queue.ts";
 import type { LiveStep } from "../../../server/pi-rpc-runner.ts";
 import { ScaledHtmlFrame } from "@/components/ScaledHtmlFrame";
 import { Badge, Btn, Count, Empty, ErrorNote, Key, Page, Status } from "@/components/shell";
 
-export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
+export function LivePage({ onOpenComposer, active, plans }: { onOpenComposer: () => void; active?: Plan; plans: Plan[] }) {
   const navigate = useNavigate();
   const { data, isLoading } = useLive();
   const live = data?.live;
@@ -33,6 +35,8 @@ export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
   // Reset per-step manual overrides when switching to a different live session
   useEffect(() => {
     setStepOverrides({});
+    setPreviewTab("html");
+    setError(null);
   }, [live?.sessionId]);
 
   const handleToggleAllThinking = () => {
@@ -124,6 +128,16 @@ export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
     }
   };
 
+  const experiment = live?.run?.experiment;
+  const plan = active ?? plans.find(p => p.id === experiment?.planId) ?? plans.find(p => p.status === "paused" &&
+    (!live?.runId || p.jobs.some(job => job.attempts.at(-1)?.runId === live.runId)));
+  const progress = plan && !plan.interactive ? planProgress(plan) : undefined;
+  const queueControl = plan && (
+    <Btn size="sm" variant={plan.status === "finished" ? "primary" : "outline"} onClick={() => void navigate({ to: "/plans", search: { plan: plan.id } })}>
+      {plan.status === "finished" ? "View results" : plan.status === "paused" ? "Review paused plan" : plan.interactive ? "View queue" : "View plan"}
+    </Btn>
+  );
+
   if (isLoading && !live) {
     return (
       <Page title="Live">
@@ -133,25 +147,26 @@ export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
   }
 
   if (!live || (live.status === "idle" && live.steps.length === 0)) {
+    const recent = !plan && plans.filter(p => p.status === "finished")
+      .sort((a,b) => (b.jobs.at(-1)?.attempts.at(-1)?.endedAt ?? 0) - (a.jobs.at(-1)?.attempts.at(-1)?.endedAt ?? 0))[0];
     return (
       <Page
         title="Live"
-        subtitle="Confined Pi RPC runner with live streaming trace and sandboxed HTML preview"
+        subtitle="Watch the current run and preview its output."
         actions={
-          <Btn variant="primary" size="sm" onClick={onOpenComposer}>
+          <>{queueControl}<Btn variant="primary" size="sm" onClick={onOpenComposer}>
             New run <Key className="border-primary-foreground/40 bg-transparent text-primary-foreground/85">n</Key>
-          </Btn>
+          </Btn></>
         }
       >
         <div className="surface flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
-          <p className="text-body font-medium">No active benchmark run</p>
+          <p className="text-body font-medium">{active ? "Preparing the next run…" : plan ? "Plan paused" : "No active benchmark run"}</p>
           <p className="max-w-md text-meta text-muted-foreground">
-            Start a new visual benchmark run to watch Pi think, write <code className="font-mono">index.html</code>,
-            self-verify, and auto-capture a snapshot and FPS into the gallery.
+            {plan ? plan.notice || plan.name : "Start a new run or open a saved plan from Plans."}
           </p>
-          <Btn variant="primary" size="sm" onClick={onOpenComposer}>
-            Start a benchmark run
-          </Btn>
+          {recent && <Btn onClick={() => void navigate({ to: "/plans", search: { plan: recent.id } })} className="max-w-full">
+            <span className="truncate">Latest plan results · {recent.name}</span><ChevronRight className="size-4 shrink-0" />
+          </Btn>}
         </div>
       </Page>
     );
@@ -165,16 +180,11 @@ export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
       ? Math.max(0, Math.floor((now - live.lastEventAt) / 1000))
       : 0;
   const isLocalBufferingProvider = live.provider === "omlx" || live.provider === "ollama";
-  const lastStep = live.steps.at(-1);
-  const hasActivelyStreamingStep =
-    lastStep !== undefined &&
-    ((lastStep.kind === "thinking" && Boolean(lastStep.streaming)) ||
-      (lastStep.kind === "text" && Boolean(lastStep.streaming)) ||
-      (lastStep.kind === "tool" && (lastStep.status === "streaming" || lastStep.status === "running")));
-  const showActivityRow =
-    isRunning &&
-    live.status !== "capturing" &&
-    (!hasActivelyStreamingStep || idleSec >= 8);
+  const showActivityRow = isRunning && idleSec >= 8;
+
+  const activity = live.status === "capturing" ? "Capturing snapshot…"
+    : idleSec >= 8 ? `No new events for ${idleSec}s`
+    : live.activity ?? "Waiting for model…";
 
   const relRunPath = live.runRelDir ? live.runRelDir.replace(/^runs\//, "") : null;
   const htmlUrl =
@@ -185,8 +195,7 @@ export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
     relRunPath && live.run?.assets?.preview
       ? `/media/${relRunPath.split("/").map(encodeURIComponent).join("/")}/${encodeURIComponent(live.run.assets.preview)}?rev=${live.previewRevision}`
       : null;
-  const measuredFps =
-    live.run?.capture?.preview?.quality?.measuredFps ?? live.run?.capture?.video?.quality?.measuredFps;
+  const measuredFps = previewFps(live.run);
 
   const statusBadge =
     live.status === "running" || live.status === "starting" ? (
@@ -204,7 +213,7 @@ export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
     ) : live.status === "stopped" ? (
       <Badge tone="warn">Stopped</Badge>
     ) : (
-      <Badge tone="good">Settled · Saved</Badge>
+      live.hasHtml ? <Badge tone="good">Saved</Badge> : <Badge tone="warn">No HTML</Badge>
     );
 
   return (
@@ -220,29 +229,36 @@ export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
       }
       subtitle={
         <span className="tnum">
-          Confined Pi RPC (sandbox-exec) · {live.tokens.toLocaleString()} tokens · {elapsedSec}s
+          {live.tokens.toLocaleString()} tokens in latest request
+          {live.generatedTokens != null && ` · ${live.generatedTokens.toLocaleString()} output tokens in completed replies`} · {elapsedSec}s
         </span>
       }
       actions={
         <div className="flex w-full gap-2 sm:w-auto">
+          {queueControl}
           {isRunning ? (
-            <Btn variant="bad" size="sm" className="flex-1 sm:flex-none" onClick={handleStop}>
-              Stop
+            <Btn variant="bad" size="sm" className="flex-1 sm:flex-none" disabled={live.status !== "running"} onClick={handleStop}>
+              {active ? "Stop & pause" : "Stop"}
             </Btn>
-          ) : (
+          ) : active ? null : (
             <>
               <Btn variant="outline" size="sm" className="flex-1 sm:flex-none" onClick={onOpenComposer}>
                 New run
               </Btn>
-              <Btn variant="good" size="sm" className="flex-1 sm:flex-none" onClick={() => void navigate({ to: "/" })}>
+              {!plan && <Btn variant="good" size="sm" className="flex-1 sm:flex-none" onClick={() => void navigate({ to: "/" })}>
                 Gallery
-              </Btn>
+              </Btn>}
             </>
           )}
         </div>
       }
     >
       {error && <ErrorNote>{error}</ErrorNote>}
+
+      {progress && <div role="status" className="surface flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3.5 py-2 text-meta">
+        <span className="font-medium text-primary-text">{progress.title}</span>
+        <span className="wrap-anywhere text-ink-2">{progress.detail}</span>
+      </div>}
 
       {/* Phone clean switcher between Agent trace and Output preview */}
       <div className="flex rounded-lg bg-muted p-0.5 md:hidden">
@@ -268,7 +284,7 @@ export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
         </button>
       </div>
 
-      {live.queue.length > 0 && (
+      {!progress && live.queue.length > 0 && (
         <div className="surface flex items-center gap-2 overflow-x-auto px-3 py-2 text-label">
           <span className="shrink-0 font-medium text-muted-foreground">Queued</span>
           {live.queue.map((q, i) => (
@@ -315,15 +331,7 @@ export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
               </Btn>
             </div>
             <Status tone={isRunning ? "accent" : live.sessionOpen ? "good" : "idle"} pulse={isRunning}>
-              {live.status === "capturing"
-                ? "Capturing snapshot…"
-                : isRunning && idleSec >= 8
-                  ? `Waiting on model · ${idleSec}s`
-                  : isRunning
-                    ? "Streaming RPC"
-                    : live.sessionOpen
-                      ? "Ready for follow-up"
-                      : "Session closed"}
+              {isRunning ? activity : live.sessionOpen ? "Ready for follow-up" : "Session closed"}
             </Status>
           </header>
 
@@ -352,23 +360,20 @@ export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
                   <span className="truncate font-medium text-ink-2">
                     {live.activity ?? "Waiting for model…"}
                   </span>
-                  {idleSec >= 6 && (
-                    <span className="hidden truncate text-faint sm:inline">
-                      ·{" "}
-                      {isLocalBufferingProvider
-                        ? "local server may be buffering a tool call"
-                        : "waiting for next stream chunk"}
-                    </span>
-                  )}
+                  <span className="hidden truncate text-faint sm:inline">
+                    · {live.steps.at(-1)?.kind === "tool" ? "waiting for a tool update" :
+                      isLocalBufferingProvider ? "local server may be buffering a tool call" : "waiting for model output"}
+                  </span>
                 </span>
-                {idleSec >= 3 && (
-                  <span className="shrink-0 font-mono text-[11px] text-faint tnum">{idleSec}s</span>
-                )}
               </div>
             ) : null}
           </div>
 
-          <form onSubmit={handleSend} className="flex shrink-0 flex-col gap-2 border-t bg-card px-3 py-2.5">
+          {experiment ? (
+            <div className="border-t px-3 py-2 text-label text-muted-foreground">
+              {progress && plan && plan.status !== "finished" ? `${plan.name} · Execution ${experiment.execution ?? 1} · Repeat ${experiment.repeat}` : experimentLabel(experiment)}
+            </div>
+          ) : <form onSubmit={handleSend} className="flex shrink-0 flex-col gap-2 border-t bg-card px-3 py-2.5">
             <div className="flex items-center gap-2">
               <input
                 className="field"
@@ -394,13 +399,13 @@ export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
             </div>
             <div className="flex items-center justify-between gap-2 text-micro text-muted-foreground">
               <span>Auto-recaptures after each settled follow-up.</span>
-              {live.sessionOpen && (
+              {live.sessionOpen && !isRunning && (
                 <Btn variant="ghost" size="xs" onClick={handleCloseSession}>
                   Finish &amp; close
                 </Btn>
               )}
             </div>
-          </form>
+          </form>}
         </section>
 
         {/* Right: Authentic 16:9 Sandboxed Output Preview */}
@@ -414,10 +419,15 @@ export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
             <div className="flex items-center gap-2 text-meta font-medium">
               <span>Output</span>
               <Badge tone={live.hasHtml ? "good" : "neutral"}>
-                {live.hasHtml ? "index.html" : "Waiting…"}
+                {live.hasHtml ? "index.html" : isRunning ? "Waiting…" : "No HTML"}
               </Badge>
             </div>
             <div className="flex items-center gap-1.5">
+              {live.benchmarkId === "ridgecrest" && htmlUrl && live.hasHtml && (
+                <a className="text-label font-medium text-primary hover:underline" href={htmlUrl} target="_blank" rel="noreferrer">
+                  Open app ↗
+                </a>
+              )}
               <div className="inline-flex rounded-lg bg-muted p-0.5">
                 <button
                   type="button"
@@ -453,7 +463,10 @@ export function LivePage({ onOpenComposer }: { onOpenComposer: () => void }) {
 
           <div className="grid min-h-0 flex-1 place-items-center overflow-hidden bg-well p-3 md:p-4">
             {!live.hasHtml ? (
-              <p className="text-meta text-muted-foreground">Waiting for Pi to write index.html…</p>
+              <div className="space-y-1 text-center text-meta">
+                {isRunning && <p className="font-medium md:hidden">{activity}</p>}
+                <p className="text-muted-foreground">{isRunning ? "The preview will appear when the model writes index.html." : "This run ended without an HTML file."}</p>
+              </div>
             ) : (
               <div
                 className={cn(
@@ -533,11 +546,7 @@ function TraceStep({
           <span className="shrink-0 font-medium text-ink-2">Thinking</span>
           <span className="min-w-0 flex-1 truncate">{step.summary}</span>
           <span className="shrink-0 text-micro text-faint tnum">
-            {step.streaming
-              ? step.chars >= 100
-                ? `streaming · ${(step.chars / 1000).toFixed(1)}k`
-                : "streaming…"
-              : `${(step.chars / 1000).toFixed(1)}k`}
+            {step.streaming && "Streaming · "}{step.chars.toLocaleString()} chars
           </span>
         </summary>
         <div className="max-h-44 overflow-y-auto border-t px-3 py-2 text-label whitespace-pre-wrap text-ink-2">

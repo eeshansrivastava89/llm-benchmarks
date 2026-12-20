@@ -32,7 +32,7 @@ loadDotEnv(rootDir);
 
 const port = Number(process.env.BENCH_PORT ?? 4321);
 const host = process.env.BENCH_HOST ?? "127.0.0.1";
-const { app, liveManager } = createApp({ rootDir });
+const { app, liveManager, queue } = createApp({ rootDir });
 
 const server = serve(
   {
@@ -46,6 +46,7 @@ const server = serve(
 );
 
 const shutdown = async () => {
+  queue.shutdown();
   await liveManager.dispose().catch(() => {});
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();

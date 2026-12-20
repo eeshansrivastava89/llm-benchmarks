@@ -151,7 +151,8 @@ async function captureOne(
     });
 
     if (result.captured) {
-      await markCaptureCompleted(result.run, options.now);
+      // A screenshot of an interrupted draft does not complete the run.
+      if (result.run.status !== "cancelled") await markCaptureCompleted(result.run, options.now);
       options.logger.log(`[capture] finished ${runLabel(run)}`);
       return { captured: 1, skipped: 0, failed: 0 };
     }
@@ -354,7 +355,7 @@ async function markCaptureFailed(
   };
 
   await writeUpdatedRunMetadata(run, {
-    status: "failed",
+    status: run.status === "cancelled" ? "cancelled" : "failed",
     failedAt: timestamp,
     completedAt: undefined,
     error: runError,

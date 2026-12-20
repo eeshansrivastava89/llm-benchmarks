@@ -1,5 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { lstatSync } from "node:fs";
+import { homedir } from "node:os";
 import { chmod, copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -60,6 +62,7 @@ export interface QueuedRunJob {
 }
 
 export interface LiveRunSnapshot {
+  cleanupWarning?: string;
   sessionId: string | null;
   status: LiveRunStatus;
   sessionOpen: boolean;
@@ -73,6 +76,11 @@ export interface LiveRunSnapshot {
   previewRevision: number;
   turn: number;
   tokens: number;
+  generatedTokens?: number;
+  inputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  firstHtmlMs?: number;
   startedAt: number | null;
   endedAt: number | null;
   lastEventAt: number | null;
@@ -103,7 +111,9 @@ export interface StartRunRequest {
     extensionProviders?: Set<string>;
     getAuth: (model: unknown, opts?: { signal?: AbortSignal }) => Promise<{ auth?: { apiKey?: string; baseUrl?: string }; env?: Record<string, string> } | null>;
   };
-  benchmarks: BenchmarkRecord[];
+  benchmark: BenchmarkRecord;
+  attemptId: string;
+  experiment?: { stamp: NonNullable<RunMetadata["experiment"]>; context: string };
 }
 
 export interface LiveRunnerOptions {
@@ -131,14 +141,9 @@ interface ActiveProcessContext {
     previewPath: string;
     supabaseConfigPath: string;
   };
+  htmlMtime?: number;
   reqSeq: number;
   closed: boolean;
-}
-
-interface PendingJob extends QueuedRunJob {
-  model: StartRunRequest["model"];
-  modelRuntime: StartRunRequest["modelRuntime"];
-  benchmark: BenchmarkRecord;
 }
 
 /**
@@ -172,7 +177,6 @@ export class LiveRunManager extends EventEmitter {
   private readonly onRunsChanged?: () => void;
 
   private active: ActiveProcessContext | null = null;
-  private pendingJobs: PendingJob[] = [];
   private snapshot: LiveRunSnapshot;
   private trace = new LiveTraceTracker();
   private pendingImageWrites = new Set<Promise<void>>();
@@ -197,53 +201,20 @@ export class LiveRunManager extends EventEmitter {
     return {
       ...this.snapshot,
       steps: [...this.snapshot.steps],
-      queue: this.pendingJobs.map(({ id, provider, modelId, benchmarkId, benchmarkTitle }) => ({
-        id,
-        provider,
-        modelId,
-        benchmarkId,
-        benchmarkTitle,
-      })),
     };
   }
 
-  async startRuns(request: StartRunRequest): Promise<LiveRunSnapshot> {
-    if (!request.benchmarks.length) {
-      throw new Error("Select at least one visual benchmark.");
-    }
-    const jobs: PendingJob[] = request.benchmarks.map((benchmark, idx) => ({
-      id: `${Date.now()}-${idx}-${benchmark.id}`,
-      provider: request.provider,
-      modelId: request.model.id,
-      benchmarkId: benchmark.id,
-      benchmarkTitle: benchmark.title,
-      model: request.model,
-      modelRuntime: request.modelRuntime,
-      benchmark,
-    }));
+  isBusy() {
+    return this.launching || this.settling || !!this.active || this.snapshot.sessionOpen ||
+      ["starting", "running", "capturing"].includes(this.snapshot.status);
+  }
 
-    // If an active run is currently starting/running/capturing, append to queue.
-    if (
-      this.launching ||
-      this.snapshot.status === "running" ||
-      this.snapshot.status === "capturing" ||
-      this.snapshot.status === "starting"
-    ) {
-      this.pendingJobs.push(...jobs);
-      this.emitState();
-      return this.getSnapshot();
-    }
-
+  // The queue owns ordering, persistence and handoff. This process runs exactly one job.
+  async startRun(request: StartRunRequest): Promise<LiveRunSnapshot> {
+    if (this.isBusy()) throw new Error("The previous Pi session has not closed.");
     this.launching = true;
     try {
-      // If an older session is sitting idle/settled waiting for follow-up, close it cleanly first.
-      if (this.active) {
-        await this.closeSession();
-      }
-
-      const [first, ...rest] = jobs;
-      this.pendingJobs = rest;
-      await this.launchJob(first);
+      await this.launchJob(request);
       return this.getSnapshot();
     } finally {
       this.launching = false;
@@ -263,6 +234,7 @@ export class LiveRunManager extends EventEmitter {
     }
     const runDir = resolve(input.runDirectory);
     const meta = JSON.parse(await readFile(join(runDir, "metadata.json"), "utf8")) as RunMetadata;
+    if (meta.experiment) throw new Error("Plan outputs are frozen. Use Run again in Plans.");
     const htmlExists = await fileExists(join(runDir, "index.html"));
     await this.spawnRpcForDirectory({
       model: input.model,
@@ -315,7 +287,6 @@ export class LiveRunManager extends EventEmitter {
   }
 
   async stopRun(): Promise<LiveRunSnapshot> {
-    this.pendingJobs = [];
     if (!this.active || this.active.closed) {
       this.snapshot.status = "stopped";
       this.emitState();
@@ -357,7 +328,10 @@ export class LiveRunManager extends EventEmitter {
     await shutdownChild(ctx.child);
     await retainDiagnostics(ctx.stagingDirectory, ctx.destinationDirectory).catch(() => {});
     await ctx.confinementCleanup().catch(() => {});
-    await ctx.lifecycleCleanup().catch(() => {});
+    const cleanup = await ctx.lifecycleCleanup().catch(() => ({ status: "failed" }));
+    const unsafe = cleanup && typeof cleanup === "object" && "status" in cleanup &&
+      (cleanup.status === "failed" || cleanup.status === "skipped");
+    if (unsafe) this.snapshot.cleanupWarning = "Local unload could not be verified. Check memory before resuming.";
 
     if (options.markCancelled) {
       const ts = new Date().toISOString();
@@ -365,6 +339,7 @@ export class LiveRunManager extends EventEmitter {
         status: "cancelled",
         updatedAt: ts,
         cancelledAt: ts,
+        runner: recordedRunner(this.snapshot),
       }).catch(() => {});
       this.onRunsChanged?.();
     }
@@ -375,8 +350,8 @@ export class LiveRunManager extends EventEmitter {
       id: `sys-close-${Date.now()}`,
       turn: this.snapshot.turn,
       kind: "system",
-      tone: "good",
-      body: "Closed Pi RPC session and released local runtime resources.",
+      tone: unsafe ? "warn" : "good",
+      body: this.snapshot.cleanupWarning ?? "Closed Pi RPC session and released local runtime resources.",
       at: Date.now(),
     });
     this.emitState();
@@ -385,13 +360,12 @@ export class LiveRunManager extends EventEmitter {
   }
 
   async dispose(): Promise<void> {
-    this.pendingJobs = [];
     if (this.active) {
       await this.closeSession();
     }
   }
 
-  private async launchJob(job: PendingJob): Promise<void> {
+  private async launchJob(job: StartRunRequest): Promise<void> {
     const modelMeta = modelMetadataFor(job.model);
     const prepared = await prepareRun({
       runsRoot: this.runsRoot,
@@ -400,6 +374,8 @@ export class LiveRunManager extends EventEmitter {
       modelId: job.model.id,
       baseUrl: job.model.baseUrl,
       ...modelMeta,
+      experiment: job.experiment?.stamp,
+      queueAttemptId: job.attemptId,
     });
     this.onRunsChanged?.();
 
@@ -410,6 +386,7 @@ export class LiveRunManager extends EventEmitter {
       run: prepared.run,
       paths: prepared.paths,
       initialPrompt: prepared.prompt,
+      context: job.experiment?.context,
       hasHtml: false,
     });
   }
@@ -421,6 +398,7 @@ export class LiveRunManager extends EventEmitter {
     run: RunMetadata;
     paths: ActiveProcessContext["paths"];
     initialPrompt: string | null;
+    context?: string;
     hasHtml: boolean;
   }): Promise<void> {
     this.trace.reset();
@@ -442,6 +420,11 @@ export class LiveRunManager extends EventEmitter {
       previewRevision: input.hasHtml ? 1 : 0,
       turn: 0,
       tokens: input.run.runner?.tokenMetrics?.totalTokens ?? 0,
+      generatedTokens: input.run.runner?.tokenMetrics?.generatedTokens,
+      inputTokens: input.run.runner?.tokenMetrics?.inputTokens,
+      cacheReadTokens: input.run.runner?.tokenMetrics?.cacheReadTokens,
+      cacheWriteTokens: input.run.runner?.tokenMetrics?.cacheWriteTokens,
+      firstHtmlMs: input.run.runner?.firstHtmlMs,
       startedAt: now,
       endedAt: input.initialPrompt ? null : now,
       lastEventAt: now,
@@ -463,7 +446,12 @@ export class LiveRunManager extends EventEmitter {
       });
       const connection = await resolveConnection(input.modelRuntime, input.model);
       const lifecycle = await prepareLocalModelLifecycle(input.model, connection, {});
-      if (lifecycle) lifecycleCleanup = () => lifecycle.cleanup();
+      if (lifecycle) {
+        lifecycleCleanup = () => lifecycle.cleanup();
+        if (input.run.experiment && lifecycle.warning) {
+          throw new Error("Could not check local model status before launch. Check the provider and retry.");
+        }
+      }
 
       const stagingDirectory = join(input.paths.runDirectory, DIAGNOSTIC_STAGING_DIR);
       const destinationDirectory = join(
@@ -477,6 +465,9 @@ export class LiveRunManager extends EventEmitter {
       await mkdir(stagingDirectory, { recursive: true, mode: 0o700 });
 
       const localExtensionPath = fileURLToPath(new URL("../src/pi-extensions/local-models.mjs", import.meta.url));
+      // Pi accepts a prompt file. Keep user instructions out of process listings.
+      const contextPath = join(stagingDirectory, "context.md");
+      if (input.context) await writeFile(contextPath, input.context, { mode: 0o600, flag: "wx" });
       const piArgs = [
         this.piCliPath,
         "--mode",
@@ -493,6 +484,7 @@ export class LiveRunManager extends EventEmitter {
         stagingDirectory,
         "--append-system-prompt",
         WRITE_BOUNDARY_PROMPT,
+        ...(input.context ? ["--append-system-prompt", contextPath] : []),
         "--provider",
         input.model.provider,
         "--model",
@@ -504,6 +496,16 @@ export class LiveRunManager extends EventEmitter {
       const isExt = input.modelRuntime?.extensionProviders?.has(input.model.provider) === true;
       const launch = await createWriteConfinementLaunch(process.execPath, piArgs, {
         runDirectory: input.paths.runDirectory,
+        hiddenDirectories: [
+          ...(input.run.experiment ? [join(this.rootDir, ".bench-runtime")] : []),
+          ...(input.benchmark.id === "ridgecrest"
+          ? [
+              fileURLToPath(new URL("../benchmarks/ridgecrest/evaluator", import.meta.url)),
+              // Mask the original standalone answer key on the Mac as well.
+              ...(process.platform === "darwin" ? [join(homedir(), "Downloads", "Ridgecrest-Benchmark", "evaluator")] : []),
+            ]
+          : []),
+        ],
         env: { ...this.env, ...connection?.env },
         localModel: input.model.localDiscovery || isExt
           ? { model: input.model, auth: connection?.auth }
@@ -514,11 +516,16 @@ export class LiveRunManager extends EventEmitter {
       });
       confinementCleanup = launch.cleanup;
 
-      await updateRunMetadata(input.paths as Parameters<typeof updateRunMetadata>[0], {
+      this.snapshot.run = await updateRunMetadata(input.paths as Parameters<typeof updateRunMetadata>[0], {
         runner: {
           ...input.run.runner,
           mode: "external",
           actualRunner: "Pi",
+          ...(input.run.experiment && { modelConfig: {
+            contextWindow: input.model.contextWindow,
+            reasoning: input.model.reasoning,
+            quantization: typeof input.model.quantization === "string" ? input.model.quantization : undefined,
+          } }),
           ...(input.model.localModelPolicy ? { settingsControl: input.model.localModelPolicy } : {}),
           isolation: writeConfinementMetadata(launch.runtime, "private-bench-runtime") as RunIsolationMetadata,
         },
@@ -661,12 +668,29 @@ export class LiveRunManager extends EventEmitter {
     if (type === "agent_settled") {
       this.snapshot.lastEventAt = Date.now();
       const aborted = Boolean(record.aborted);
-      void this.handleAgentSettled(ctx, aborted);
+      void this.handleAgentSettled(ctx, aborted).catch(error => {
+        if (!ctx.closed) return this.failActiveRun(ctx, error instanceof Error ? error.message : "Pi settlement failed.");
+      });
       return;
     }
 
     const result = this.trace.applyEvent(this.snapshot, record);
+    // Agents often assemble the self-contained app with a shell script.
+    // Check only at tool boundaries and preserve iframe state across unrelated calls.
+    if (type === "tool_execution_end" && (this.snapshot.benchmarkId === "ridgecrest" || this.snapshot.run?.experiment)) {
+      const html = lstatSync(ctx.paths.htmlPath, { throwIfNoEntry: false });
+      if (html?.isFile() && html.size && html.mtimeMs !== ctx.htmlMtime) {
+        ctx.htmlMtime = html.mtimeMs;
+        if (!result.previewUpdated) {
+          this.snapshot.hasHtml = true;
+          this.snapshot.previewRevision++;
+          result.previewUpdated = true;
+          result.emit = "immediate";
+        }
+      }
+    }
     if (result.previewUpdated) {
+      if (this.snapshot.startedAt && ctx.htmlMtime) this.snapshot.firstHtmlMs ??= Math.max(0, Date.now() - this.snapshot.startedAt);
       this.emit("preview", { revision: this.snapshot.previewRevision });
     }
     if (result.toolImages && result.toolImages.images.length > 0) {
@@ -715,6 +739,7 @@ export class LiveRunManager extends EventEmitter {
         return;
       }
 
+      if (ctx.closed) return;
       const htmlExists = await fileExists(ctx.paths.htmlPath);
       this.snapshot.hasHtml = htmlExists;
       if (htmlExists) {
@@ -727,13 +752,7 @@ export class LiveRunManager extends EventEmitter {
         status: htmlExists ? "completed" : "prepared",
         updatedAt: nowIso,
         ...(htmlExists ? { completedAt: nowIso } : {}),
-        runner: {
-          ...(this.snapshot.run?.runner ?? { mode: "external" }),
-          actualRunner: "Pi",
-          ...(this.snapshot.tokens > 0
-            ? { tokenMetrics: { reported: true, totalTokens: this.snapshot.tokens } }
-            : {}),
-        },
+        runner: recordedRunner(this.snapshot),
       });
       this.snapshot.run = updated;
 
@@ -771,6 +790,7 @@ export class LiveRunManager extends EventEmitter {
         }
       }
 
+      if (ctx.closed) return;
       this.snapshot.status = "settled";
       this.snapshot.endedAt = Date.now();
       this.snapshot.activity = null;
@@ -778,15 +798,9 @@ export class LiveRunManager extends EventEmitter {
         await Promise.allSettled([...this.pendingImageWrites]);
       }
       this.onRunsChanged?.();
-      this.emitState();
       await this.persistTrace().catch(() => {});
+      this.emitState();
 
-      // If more benchmarks are queued in a sweep, close this session and start the next one!
-      if (this.pendingJobs.length > 0) {
-        const nextJob = this.pendingJobs.shift()!;
-        await this.closeSession();
-        await this.launchJob(nextJob);
-      }
     } finally {
       this.settling = false;
     }
@@ -806,9 +820,11 @@ export class LiveRunManager extends EventEmitter {
       body: reason,
       at: Date.now(),
     });
+    await updateRunMetadata(ctx.paths as Parameters<typeof updateRunMetadata>[0], {
+      runner: recordedRunner(this.snapshot),
+    }).catch(() => {});
     await markRunFailed(ctx.paths as Parameters<typeof markRunFailed>[0], new Error(reason)).catch(() => {});
     this.onRunsChanged?.();
-    this.emitState();
     await this.closeSession();
   }
 
@@ -1184,10 +1200,23 @@ export class LiveTraceTracker {
     }
 
     if (type === "message_end") {
-      const msg = record.message as { role?: string; stopReason?: string; errorMessage?: string; usage?: { totalTokens?: number } } | undefined;
+      const msg = record.message as { role?: string; stopReason?: string; errorMessage?: string; usage?: { totalTokens?: number; output?: number; input?: number; cacheRead?: number; cacheWrite?: number } } | undefined;
       if (msg?.role === "assistant") {
         snapshot.lastEventAt = now;
-        const usageUpdated = updateSnapshotTokens(snapshot, msg.usage);
+        let usageUpdated = updateSnapshotTokens(snapshot, msg.usage);
+        // Pi reports input (including cache) + output per request. Count output
+        // once per completed response, never from streaming partials.
+        for (const [field, value] of [
+          ["inputTokens", msg.usage?.input], ["cacheReadTokens", msg.usage?.cacheRead], ["cacheWriteTokens", msg.usage?.cacheWrite],
+        ] as const) {
+          if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0)
+            snapshot[field] = (snapshot[field] ?? 0) + value;
+        }
+        const output = msg.usage?.output;
+        if (typeof output === "number" && Number.isSafeInteger(output) && output > 0) {
+          snapshot.generatedTokens = (snapshot.generatedTokens ?? 0) + output;
+          usageUpdated = true;
+        }
         this.lastAssistantStopReason = msg.stopReason ?? null;
         this.lastAssistantError = msg.errorMessage ?? null;
         let finalized = false;
@@ -1312,6 +1341,23 @@ function extractUsage(record: Record<string, unknown>): { totalTokens?: number }
   if (topUsage && typeof topUsage.totalTokens === "number") return topUsage;
   const ev = record.assistantMessageEvent as { partial?: { usage?: { totalTokens?: number } } } | undefined;
   return ev?.partial?.usage;
+}
+
+function recordedRunner(snapshot: LiveRunSnapshot): RunMetadata["runner"] {
+  const runner = snapshot.run?.runner ?? { mode: "external" };
+  return {
+    ...runner,
+    actualRunner: "Pi",
+    firstHtmlMs: snapshot.firstHtmlMs ?? runner.firstHtmlMs,
+    tokenMetrics: snapshot.tokens > 0 || snapshot.generatedTokens != null ? {
+      reported: true,
+      totalTokens: snapshot.tokens || undefined,
+      inputTokens: snapshot.inputTokens,
+      cacheReadTokens: snapshot.cacheReadTokens,
+      cacheWriteTokens: snapshot.cacheWriteTokens,
+      generatedTokens: snapshot.generatedTokens,
+    } : runner.tokenMetrics,
+  };
 }
 
 function updateSnapshotTokens(snapshot: LiveRunSnapshot, usage: { totalTokens?: number } | undefined): boolean {

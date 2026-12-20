@@ -13,6 +13,7 @@ import { checkDependencies, dependencyNotice, readCachedDependencyCheck } from "
 import { assertSafeRunAssetPath, isPathInside, resolveRunAssetPath } from "../src/lib/asset-paths.ts";
 import { backendIdentity, isBackendKey } from "../src/lib/backend-labels.ts";
 import { captureMissingRunMedia, captureSingleRunMedia } from "../src/lib/capture-media.ts";
+import { EXPORT_HTML_CSP } from "../src/lib/export.ts";
 import { slugModelId } from "../src/lib/paths.ts";
 import { deleteRunDirectory, listRunMetadata } from "../src/lib/runs.ts";
 import { getSystemStats } from "../src/lib/system-stats.ts";
@@ -21,6 +22,9 @@ import { discoverModels } from "../src/providers.mjs";
 import { assertWriteConfinementAvailable } from "../src/write-confinement.mjs";
 import { listVisualBenchmarks, saveVisualBenchmark } from "./benchmarks-store.ts";
 import { LiveRunManager, readLatestLiveTrace, type StartRunRequest } from "./pi-rpc-runner.ts";
+import { readRidgecrestReview } from "./ridgecrest-review.ts";
+import { availableModel, baseline, type ModelRef } from "../src/lib/run-config.ts";
+import { RunQueue } from "./run-queue.ts";
 import { getPublishStatus, runPublish } from "./publish.ts";
 
 const execFileAsync = promisify(execFile);
@@ -120,7 +124,6 @@ export function createApp(deps: ServerDeps = {}) {
       onRunsChanged: invalidateRuns,
     });
 
-  liveManager.on("state", (snapshot) => broadcast("live:state", snapshot));
   liveManager.on("preview", (payload) => broadcast("live:preview", payload));
 
   let providerCache: DiscoveredProviderCache | null = null;
@@ -146,6 +149,24 @@ export function createApp(deps: ServerDeps = {}) {
     return visual;
   }
 
+  async function resolveModel(ref: ModelRef, refresh = false) {
+    const { provider, modelId } = ref;
+    const catalog = await getProviders(refresh);
+    const model = availableModel(catalog.providers, ref);
+    if (!model) throw new Error(`${provider} / ${modelId} is unavailable. Check the provider and refresh its catalog.`);
+    return { provider, model, modelRuntime: catalog.modelRuntime };
+  }
+
+  const queue = new RunQueue(rootDir, {
+    live: liveManager, runs: getRuns, resolveModel,
+    benchmarks: () => listVisualBenchmarks(benchmarkDirectory),
+    onChange: () => {
+      broadcast("queue:changed", {});
+      if (liveManager.getSnapshot().status !== "idle") broadcast("live:state", snapshot());
+    },
+  });
+  const snapshot = () => ({ ...liveManager.getSnapshot(), queue: queue.pending });
+  liveManager.on("state", state => broadcast("live:state", { ...state, queue: queue.pending }));
   const app = new Hono();
 
   // Origin / CSRF guard on mutating API routes
@@ -169,6 +190,50 @@ export function createApp(deps: ServerDeps = {}) {
       }
     }
     await next();
+  });
+
+  // Only one control request can change the current session at a time.
+  let controlling = false;
+  app.use("/api/live/*", async (c, next) => {
+    if (c.req.method !== "POST") return next();
+    const action = c.req.path.split("/").at(-1);
+    const canAppend = queue.interactive && (action === "start" || action === "message");
+    if (controlling || (queue.busy && !canAppend && action !== "stop" && action !== "pause")) {
+      return c.json({ error: "Live is busy. Finish or pause the queue first." }, 409);
+    }
+    controlling = true;
+    try { await next(); } finally { controlling = false; }
+  });
+
+  app.get("/api/plans", async c => c.json(await queue.read()));
+  app.post("/api/plans", async c => {
+    const raw = await readBody(c);
+    const copy = z.object({ copy: z.string().uuid() }).strict().safeParse(raw);
+    await queue.read();
+    return c.json(copy.success ? queue.duplicate(copy.data.copy) : await queue.create(raw));
+  });
+  app.delete("/api/plans/:id", async c => {
+    const id = z.string().uuid().parse(c.req.param("id"));
+    const result = await queue.remove(id);
+    if (result === "missing") return c.json({ error: "Plan not found." }, 404);
+    if (result === "active") return c.json({ error: "Pause this plan before deleting it." }, 409);
+    return c.json({ ok: true });
+  });
+  app.post("/api/profiles", async c => c.json(await queue.edit(await readBody(c))));
+  app.post("/api/live/pause", async c => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(await readBody(c));
+    queue.pause(id);
+    return c.json({ live: snapshot() });
+  });
+
+  // Preserve bookmarks to previously saved plans.
+  app.get("/live", (c, next) => {
+    const id = c.req.query("plan");
+    return id ? c.redirect("/plans?plan=" + encodeURIComponent(id)) : next();
+  });
+  app.get("/experiments", c => {
+    const id = c.req.query("plan");
+    return c.redirect(id ? "/plans?plan=" + encodeURIComponent(id) : "/plans");
   });
 
   app.get("/api/health", (c) => c.json({ ok: true, buildId }));
@@ -233,7 +298,7 @@ export function createApp(deps: ServerDeps = {}) {
       if (!isAlive()) return;
 
       sseClients.add(send);
-      const currentLive = liveManager.getSnapshot();
+      const currentLive = snapshot();
       if (currentLive.status !== "idle" || currentLive.steps.length > 0) {
         send("live:state", currentLive);
       }
@@ -287,19 +352,20 @@ export function createApp(deps: ServerDeps = {}) {
       // no export yet
     }
 
-    const enriched = runs.map((run) => {
+    const enriched = await Promise.all(runs.map(async (run) => {
       const relDir = relative(runsRoot, resolve(run.runDirectory)).split(sep).join("/");
       const published = publishedSet.has(`${run.benchmark.id}::${run.runId}`);
       return {
         ...run,
         relDir,
         published,
+        review: await readRidgecrestReview(benchmarkDirectory, run),
         urls: {
           preview: run.assets.preview ? `/media/${encodePathSegments(relDir)}/${encodeURIComponent(run.assets.preview)}` : null,
           html: run.assets.html ? `/preview-html/${encodePathSegments(relDir)}/${encodeURIComponent(run.assets.html)}` : null,
         },
       };
-    });
+    }));
 
     return c.json({
       runs: enriched,
@@ -314,6 +380,7 @@ export function createApp(deps: ServerDeps = {}) {
     if (!isPathInside(runDir, runsRoot)) return c.json({ error: "Run directory outside runs root." }, 400);
     const metaPath = join(runDir, "metadata.json");
     const current = JSON.parse(await readFile(metaPath, "utf8")) as RunMetadata;
+    if (current.experiment) return c.json({ error: "Experiment metadata is frozen." }, 409);
     const modelId = parsed.data.modelId?.trim() || current.model.id;
     const backend = parsed.data.backend?.trim();
     const runnerPatch: Record<string, unknown> = {};
@@ -390,43 +457,35 @@ export function createApp(deps: ServerDeps = {}) {
   });
 
   app.get("/api/live", async (c) => {
-    const current = liveManager.getSnapshot();
+    const current = snapshot();
     if (current.status === "idle" && current.steps.length === 0) {
       const latest = await readLatestLiveTrace(rootDir);
-      if (latest) return c.json({ live: latest });
+      if (latest) return c.json({ live: { ...latest, queue: queue.pending } });
     }
     return c.json({ live: current });
   });
 
   app.post("/api/live/start", async (c) => {
-    const parsed = StartRunSchema.safeParse(await readBody(c));
-    if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? "Invalid run request" }, 400);
-
-    const [catalog, benchmarks] = await Promise.all([
-      getProviders(false),
-      listVisualBenchmarks(benchmarkDirectory),
-    ]);
-    const providerEntry = catalog.providers.find((p) => p.provider === parsed.data.provider);
-    if (!providerEntry) return c.json({ error: `Provider "${parsed.data.provider}" not found.` }, 404);
-    const model = providerEntry.models.find((m) => m.id === parsed.data.modelId);
-    if (!model) return c.json({ error: `Model "${parsed.data.modelId}" not found under ${parsed.data.provider}.` }, 404);
-    if ((model as { unavailableReason?: string }).unavailableReason) {
-      return c.json({ error: (model as { unavailableReason?: string }).unavailableReason }, 400);
+    const body = await readBody(c);
+    const saved = z.object({ id: z.string().uuid(), again: z.number().int().positive().optional() }).strict().safeParse(body);
+    await queue.read();
+    let id: string;
+    if (saved.success) {
+      id = saved.data.id;
+      await queue.start(id, saved.data.again);
+    } else {
+      // Existing API clients submit a single provider/model and a list of tasks.
+      const single = StartRunSchema.strict().safeParse(body);
+      const config = single.success ? {
+        name: single.data.modelId.slice(0, 100), benchmarks: single.data.benchmarkIds,
+        models: [{ provider: single.data.provider, modelId: single.data.modelId }],
+        profiles: [baseline], repeats: 1, shuffle: false,
+      } : body;
+      id = (await queue.create(config, "start")).id;
     }
-
-    const chosen = parsed.data.benchmarkIds.map((id) => {
-      const found = benchmarks.find((b) => b.id === id);
-      if (!found) throw new Error(`Benchmark "${id}" not found.`);
-      return found;
-    });
-
-    const snapshot = await liveManager.startRuns({
-      provider: providerEntry.provider,
-      model,
-      modelRuntime: catalog.modelRuntime,
-      benchmarks: chosen,
-    });
-    return c.json({ live: snapshot });
+    const plan = (await queue.read()).plans.find(p => p.id === id);
+    if (plan?.status === "paused" && plan.notice) return c.json({ error: plan.notice, id }, 409);
+    return c.json({ live: snapshot(), id });
   });
 
   app.post("/api/live/continue", async (c) => {
@@ -435,30 +494,22 @@ export function createApp(deps: ServerDeps = {}) {
     if (!isPathInside(resolve(parsed.data.runDirectory), runsRoot)) {
       return c.json({ error: "Run directory outside runs root." }, 400);
     }
-    const catalog = await getProviders(false);
-    const providerEntry = catalog.providers.find((p) => p.provider === parsed.data.provider);
-    if (!providerEntry) return c.json({ error: `Provider "${parsed.data.provider}" not found.` }, 404);
-    const model = providerEntry.models.find((m) => m.id === parsed.data.modelId);
-    if (!model) return c.json({ error: `Model "${parsed.data.modelId}" not found.` }, 404);
-
-    const snapshot = await liveManager.continueRun({
-      runDirectory: parsed.data.runDirectory,
-      model,
-      modelRuntime: catalog.modelRuntime,
-    });
-    return c.json({ live: snapshot });
+    const model = await resolveModel(parsed.data);
+    await liveManager.continueRun({ runDirectory: parsed.data.runDirectory, ...model });
+    return c.json({ live: snapshot() });
   });
 
   app.post("/api/live/message", async (c) => {
     const parsed = MessageSchema.safeParse(await readBody(c));
     if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? "Invalid message" }, 400);
-    const snapshot = await liveManager.sendMessage(parsed.data.message);
-    return c.json({ live: snapshot });
+    await liveManager.sendMessage(parsed.data.message);
+    return c.json({ live: snapshot() });
   });
 
   app.post("/api/live/stop", async (c) => {
-    const snapshot = await liveManager.stopRun();
-    return c.json({ live: snapshot });
+    if (queue.currentId) await queue.stop(queue.currentId);
+    else await liveManager.stopRun();
+    return c.json({ live: snapshot() });
   });
 
   app.post("/api/live/close", async (c) => {
@@ -587,7 +638,10 @@ export function createApp(deps: ServerDeps = {}) {
         status: 200,
         headers: {
           "content-type": "text/html; charset=utf-8",
-          "content-security-policy": "sandbox allow-scripts",
+          // The iframe stays download-restricted. Only the standalone app can export CSV.
+          "content-security-policy": relative(runsRoot, runDir).split(sep)[0] === "ridgecrest"
+            ? `sandbox allow-scripts allow-downloads; ${EXPORT_HTML_CSP}`
+            : "sandbox allow-scripts",
           "x-content-type-options": "nosniff",
           "cache-control": "no-store",
         },
@@ -620,11 +674,12 @@ export function createApp(deps: ServerDeps = {}) {
   });
 
   app.onError((err, c) => {
+    if (err instanceof z.ZodError) return c.json({ error: err.issues[0].message }, 400);
     const message = err instanceof Error ? err.message : String(err);
     return c.json({ error: message }, 500);
   });
 
-  return { app, liveManager };
+  return { app, liveManager, queue };
 }
 
 async function readBody(c: Context): Promise<unknown> {

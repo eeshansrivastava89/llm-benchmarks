@@ -76,6 +76,23 @@ describe("capture media metadata updates", () => {
     await expect(stat(join(run.runDirectory, "preview.png"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it.each([true, false])("keeps cancelled drafts cancelled on capture (success %s)", async (success) => {
+    const { runsRoot, run } = await writePreparedRun();
+    const path = join(run.runDirectory, "metadata.json");
+    const cancelledAt = "2026-05-08T11:30:00.000Z";
+    await writeFile(path, JSON.stringify({ ...run, status: "cancelled", cancelledAt }));
+    const result = await captureSingleRunMedia({
+      runsRoot, runDirectory: run.runDirectory, force: true,
+      captureRunMedia: async (current) => {
+        if (!success) throw new Error("no preview");
+        return { captured: true, run: current };
+      }
+    });
+    expect(result.captured).toBe(Number(success));
+    expect(result.failed).toBe(Number(!success));
+    expect(JSON.parse(await readFile(path, "utf8"))).toMatchObject({ status: "cancelled", cancelledAt });
+  });
+
   it("clears previous failure metadata when a later capture succeeds", async () => {
     const { runsRoot, run } = await writePreparedRun();
     await writeFile(

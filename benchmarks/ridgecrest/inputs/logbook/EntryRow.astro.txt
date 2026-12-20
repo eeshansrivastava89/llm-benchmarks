@@ -1,0 +1,36 @@
+---
+import { formatDate } from "@/lib/dates";
+import { minutes } from "@/data/writing";
+import Badge from "./Badge.astro";
+import { tracked } from "@/lib/analytics";
+
+interface Props {
+	feed: "blog" | "writing";
+	slug: string;
+	label: string;
+	title: string;
+	date: Date;
+	words: number;
+	excerpt?: string;
+	fullDate?: boolean;
+	placement?: "home_feed" | "feed" | "related";
+	topics?: string[];
+	heading?: "h2" | "h3";
+}
+const {heading: Heading = "h3", feed, slug, label, title, date, words, excerpt, fullDate, placement = "feed", topics} = Astro.props;
+const formatted = formatDate(date, fullDate ?? false);
+---
+<article class="entry" data-source={feed} data-topics={topics?.join(" ")}>
+	<a class:list={["entry-link", {"full-date": fullDate}]} href={`/${feed}/${slug}`}
+		{...tracked("content_clicked", {content_type: feed, placement, slug})}>
+		<time class="entry-date" datetime={date.toISOString()}>{formatted}</time>
+		<div class="entry-copy">
+			<Heading class="entry-title">{title}</Heading>
+			{excerpt && <p class="entry-excerpt">{excerpt}</p>}
+		</div>
+		<span class="entry-meta">
+			<Badge {feed}>{label}</Badge>
+			<span class="entry-time">{minutes(words)} min</span>
+		</span>
+	</a>
+</article>

@@ -59,3 +59,6 @@ app/**/*.webm
 
 # OS files
 .DS_Store
+
+# Local manual verdicts contain run-specific notes.
+/benchmarks/ridgecrest/evaluator/reviews/

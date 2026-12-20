@@ -15,6 +15,15 @@ export const EXPORT_HTML_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none';";
 export const EXPORT_HTML_CSP_TAG = `<meta http-equiv="Content-Security-Policy" content="${EXPORT_HTML_CSP}">`;
 
+// The generated app embeds the local observations and design references.
+export function isPublicBenchmark(benchmark: BenchmarkRecord): boolean {
+  return (benchmark.kind ?? "visual") === "visual" && benchmark.id !== "ridgecrest";
+}
+
+export function isPublicRun(run: RunMetadata): boolean {
+  return (run.kind ?? "visual") === "visual" && !run.experiment && isPublicBenchmark(run.benchmark);
+}
+
 export interface StaticExportManifest {
   version: 1;
   generatedAt: string;
@@ -72,11 +81,11 @@ export async function generateStaticExport(
     listRunMetadata(runsRoot)
   ]);
   const staticBenchmarks = benchmarks
-    .filter((benchmark) => (benchmark.kind ?? "visual") === "visual")
+    .filter(isPublicBenchmark)
     .map(toStaticBenchmark);
   const benchmarksById = new Map(staticBenchmarks.map((benchmark) => [benchmark.id, benchmark]));
 
-  const visualRuns = runs.filter((run) => (run.kind ?? "visual") === "visual");
+  const visualRuns = runs.filter(isPublicRun);
   const exportedRuns = await mapWithConcurrency(visualRuns, 8, (run) =>
     exportRunAssets(run, publicExportDirectory, benchmarksById.get(run.benchmark.id))
   );

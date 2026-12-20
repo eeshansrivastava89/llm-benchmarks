@@ -1,0 +1,105 @@
+---
+/** One template per stable detail key. Lists may show the same key in different orders. */
+---
+<dialog class="side" aria-labelledby="detail-title">
+	<div class="side-bar">
+		<span aria-live="polite"></span>
+		<button type="button" data-step="-1" aria-label="Previous">↑</button>
+		<button type="button" data-step="1" aria-label="Next">↓</button>
+		<button type="button" data-close aria-label="Close" autofocus>✕</button>
+	</div>
+	<div class="side-body" tabindex="0" role="region" aria-labelledby="detail-title"></div>
+	<slot />
+</dialog>
+<script>
+	const drawer = document.querySelector<HTMLDialogElement>("dialog.side")!;
+	const body = drawer.querySelector<HTMLElement>(".side-body")!;
+	const position = drawer.querySelector(".side-bar span")!;
+	const close = drawer.querySelector<HTMLButtonElement>("[data-close]")!;
+	const steps = drawer.querySelectorAll<HTMLButtonElement>("[data-step]");
+	const triggerSelector = "button[data-detail]:enabled";
+	let origin: HTMLButtonElement;
+	let items: HTMLButtonElement[];
+	let index: number;
+	let returnHash = "";
+
+	function setHash(hash: string, detailList?: string) {
+		const url = new URL(location.href);
+		url.hash = hash;
+		history.replaceState({ ...history.state, detailList }, "", url);
+	}
+
+	function show(i: number) {
+		index = (i + items.length) % items.length;
+		const key = items[index].dataset.detail!;
+		const template = drawer.querySelector<HTMLTemplateElement>(`template[data-key="${CSS.escape(key)}"]`);
+		if (!template) throw new Error(`Missing drawer template: ${key}`);
+		if (body.contains(document.activeElement)) close.focus();
+		body.replaceChildren(template.content.cloneNode(true));
+		body.querySelector("h2")!.id = "detail-title";
+		body.scrollTop = 0;
+		position.textContent = `${index + 1} / ${items.length}`;
+		const caption = body.querySelector("[data-caption]");
+		if (caption) position.append(" · ", caption);
+		for (const item of items) item.setAttribute("aria-current", String(item === items[index]));
+		setHash(key, origin.closest("section[id]")?.id);
+	}
+
+	function open(trigger: HTMLButtonElement) {
+		origin = trigger;
+		const list = trigger.closest("[data-list]")!;
+		items = [...list.querySelectorAll<HTMLButtonElement>(triggerSelector)].filter(b => b.getClientRects().length);
+		for (const button of steps) button.hidden = items.length === 1;
+		show(items.indexOf(trigger));
+		drawer.showModal();
+	}
+
+	document.addEventListener("click", e => {
+		const trigger = (e.target as Element).closest<HTMLButtonElement>(triggerSelector);
+		if (trigger) {
+			returnHash = location.hash;
+			open(trigger);
+		}
+	});
+	for (const button of steps) button.onclick = () => show(index + Number(button.dataset.step));
+	close.onclick = () => drawer.close();
+	drawer.addEventListener("click", e => {
+		if (e.target !== drawer) return;
+		const rect = drawer.getBoundingClientRect();
+		if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) drawer.close();
+	});
+	drawer.addEventListener("close", () => {
+		for (const item of items) item.removeAttribute("aria-current");
+		body.replaceChildren();
+		origin.focus({preventScroll:true});
+		if (location.hash === `#${items[index].dataset.detail}`) setHash(returnHash);
+	});
+	drawer.addEventListener("keydown", e => {
+		if (e.key === "Tab") {
+			const stops = [...drawer.querySelectorAll<HTMLElement>("button:enabled, a[href], video[controls], input:enabled, select:enabled, textarea:enabled, [tabindex='0']")].filter(el => el.getClientRects().length);
+			const first = stops[0], last = stops.at(-1)!;
+			if (e.target === (e.shiftKey ? first : last)) {
+				e.preventDefault();
+				(e.shiftKey ? last : first).focus();
+			}
+			return;
+		}
+		if ((e.target as Element).closest("video, input, select, textarea") || e.altKey || e.ctrlKey || e.metaKey) return;
+		if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+			e.preventDefault();
+			if (items.length > 1) show(index + (e.key === "ArrowUp" ? -1 : 1));
+		}
+	});
+
+	function fromHash() {
+		const scope = document.getElementById(history.state?.detailList) ?? document;
+		const trigger = [...scope.querySelectorAll<HTMLButtonElement>(triggerSelector)]
+			.find(b => b.dataset.detail === location.hash.slice(1) && b.getClientRects().length);
+		if (trigger) {
+			returnHash = "";
+			open(trigger);
+		} else if (drawer.open) drawer.close();
+	}
+	window.addEventListener("hashchange", fromHash);
+	window.addEventListener("load", fromHash, { once: true });
+</script>

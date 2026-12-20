@@ -1,5 +1,6 @@
 import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
-import { ArrowUpRight } from "lucide-react";
+import { DropdownMenu } from "radix-ui";
+import { ArrowUpRight, Check, ChevronDown } from "lucide-react";
 import { IS_STATIC_MODE } from "@/api";
 import { cn } from "@/lib/utils";
 
@@ -264,21 +265,54 @@ export function ErrorNote({ children, retry }: { children: ReactNode; retry?: ()
 }
 
 /** Desktop: centered modal over dimmed page (no blur, personal-app rule). Phone: native bottom sheet with grab handle. */
+export function ChoiceMenu({ label, value, options, onChange, className }: {
+  label: string;
+  value: string;
+  options: { value: string; label: string; detail?: string | number }[];
+  onChange: (value: string) => void;
+  className?: string;
+}) {
+  const selected = options.find(o => o.value === value)?.label ?? value;
+  return <DropdownMenu.Root>
+    <DropdownMenu.Trigger aria-label={`${label}, ${selected}`}
+      className={cn("flex shrink-0 items-center justify-between gap-2 rounded-lg text-meta font-medium hover:bg-muted data-[state=open]:bg-muted", className)}>
+      <span className="truncate">{selected}</span><ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+    </DropdownMenu.Trigger>
+    <DropdownMenu.Portal>
+      <DropdownMenu.Content align="end" sideOffset={5} collisionPadding={10}
+        className="z-[60] max-h-[min(500px,var(--radix-dropdown-menu-content-available-height))] max-w-[min(36rem,calc(100vw-24px))] min-w-[max(9rem,var(--radix-dropdown-menu-trigger-width))] overflow-y-auto overscroll-contain rounded-xl border bg-popover p-1 shadow-(--shadow-float)">
+        <DropdownMenu.RadioGroup value={value} onValueChange={onChange} aria-label={label}>
+          {options.map(o => <DropdownMenu.RadioItem key={o.value} value={o.value} textValue={o.label}
+            className="flex cursor-pointer items-center gap-2 rounded-lg py-2 pr-3 pl-2 text-meta outline-none select-none data-[highlighted]:bg-muted data-[state=checked]:text-primary-text">
+            <span className="size-3.5 shrink-0"><DropdownMenu.ItemIndicator><Check className="size-3.5" /></DropdownMenu.ItemIndicator></span>
+            <span className="min-w-0 wrap-anywhere">{o.label}</span>
+            {o.detail != null && <span className="ml-auto max-w-[50%] pl-3 text-label wrap-anywhere text-muted-foreground tnum">{o.detail}</span>}
+          </DropdownMenu.RadioItem>)}
+        </DropdownMenu.RadioGroup>
+      </DropdownMenu.Content>
+    </DropdownMenu.Portal>
+  </DropdownMenu.Root>;
+}
+
 export function ModalSheet({
   open,
   onClose,
   wide = false,
+  className,
+  label,
   children,
 }: {
   open: boolean;
   onClose: () => void;
   wide?: boolean;
+  label?: string;
+  className?: string;
   children: ReactNode;
 }) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !e.defaultPrevented) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -295,9 +329,11 @@ export function ModalSheet({
       <div
         role="dialog"
         aria-modal="true"
+        aria-label={label}
         className={cn(
           "flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[20px] bg-popover shadow-(--shadow-float) md:rounded-xl",
           wide ? "md:max-w-[1140px]" : "md:max-w-[900px]",
+          className,
         )}
       >
         <div className="mx-auto mt-2 mb-0.5 h-1 w-9 shrink-0 rounded-full bg-faint/60 md:hidden" />
